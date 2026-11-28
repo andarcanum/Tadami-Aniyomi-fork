@@ -190,9 +190,9 @@ internal class WebViewCloudflareChallengeResolver(
 
                 webview?.run {
                     stopLoading()
-                    // The solve WebView may be attached to an activity window as an invisible
-                    // overlay; destroying it while attached leaks the view hierarchy reference.
-                    (parent as? android.view.ViewGroup)?.removeView(this)
+                    // The solve WebView may be attached behind the activity's content in a
+                    // HiddenWebViewHost; destroying it while attached leaks the view hierarchy reference.
+                    detachWebViewFromWindow(this)
                     destroy()
                 }
             }

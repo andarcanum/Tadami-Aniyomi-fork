@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeDetector
 import eu.kanade.tachiyomi.network.interceptor.HttpErrorPageDetector
 import eu.kanade.tachiyomi.network.interceptor.attachWebViewToWindow
+import eu.kanade.tachiyomi.network.interceptor.detachWebViewFromWindow
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -154,59 +155,63 @@ internal object NovelWebViewFetchBridge {
         }
 
         synchronized(bridgeLock) {
-            logBridgeCookiePresence(url)
+            try {
+                logBridgeCookiePresence(url)
 
-            if (isGet && isRedirectUrl(url)) {
+                if (isGet && isRedirectUrl(url)) {
+                    try {
+                        navigateAndExtractPage(url)?.let { payload ->
+                            if (payload.status in 200..299) {
+                                lastPageUrl = payload.url
+                                val ttl = bridgeCacheTtlMs(url)
+                                cacheBridgeResponse(url, payload, ttl)
+                                cacheBridgeResponse(payload.url, payload, ttl)
+                            }
+                            return toFetchResponse(payload)
+                        }
+                    } finally {
+                        markHostDone(host)
+                    }
+                    return null
+                }
+
+                paceHost(host)
                 try {
-                    navigateAndExtractPage(url)?.let { payload ->
+                    if (!prepareOnMain(targetOrigin)) return null
+                    if (loadedOrigin != targetOrigin) return null
+
+                    runBridgeFetchWithRateLimitRetry(url, options)?.let { payload ->
+                        if (isGet && payload.status in 200..299) {
+                            lastPageUrl = url
+                            cacheBridgeResponse(url, payload, bridgeCacheTtlMs(url))
+                        }
+                        return toFetchResponse(payload)
+                    }
+
+                    // Same-origin fetch above may fail if a non-/extnu/ endpoint redirects cross-origin.
+                    // Navigate directly and extract DOM.
+                    if (!isGet) return null
+                    val finalUrl = navigateToUrl(url) ?: return null
+                    val originRoot = "$targetOrigin/"
+                    if (finalUrl == originRoot && url != originRoot) return null
+
+                    extractDomFromWebView(finalUrl)?.let { payload ->
                         if (payload.status in 200..299) {
                             lastPageUrl = payload.url
                             val ttl = bridgeCacheTtlMs(url)
                             cacheBridgeResponse(url, payload, ttl)
-                            cacheBridgeResponse(payload.url, payload, ttl)
+                            if (payload.url != url) {
+                                cacheBridgeResponse(payload.url, payload, ttl)
+                            }
                         }
                         return toFetchResponse(payload)
                     }
+                    return null
                 } finally {
                     markHostDone(host)
                 }
-                return null
-            }
-
-            paceHost(host)
-            try {
-                if (!prepareOnMain(targetOrigin)) return null
-                if (loadedOrigin != targetOrigin) return null
-
-                runBridgeFetchWithRateLimitRetry(url, options)?.let { payload ->
-                    if (isGet && payload.status in 200..299) {
-                        lastPageUrl = url
-                        cacheBridgeResponse(url, payload, bridgeCacheTtlMs(url))
-                    }
-                    return toFetchResponse(payload)
-                }
-
-                // Same-origin fetch above may fail if a non-/extnu/ endpoint redirects cross-origin.
-                // Navigate directly and extract DOM.
-                if (!isGet) return null
-                val finalUrl = navigateToUrl(url) ?: return null
-                val originRoot = "$targetOrigin/"
-                if (finalUrl == originRoot && url != originRoot) return null
-
-                extractDomFromWebView(finalUrl)?.let { payload ->
-                    if (payload.status in 200..299) {
-                        lastPageUrl = payload.url
-                        val ttl = bridgeCacheTtlMs(url)
-                        cacheBridgeResponse(url, payload, ttl)
-                        if (payload.url != url) {
-                            cacheBridgeResponse(payload.url, payload, ttl)
-                        }
-                    }
-                    return toFetchResponse(payload)
-                }
-                return null
             } finally {
-                markHostDone(host)
+                detachWebViewOnMain()
             }
         }
     }
@@ -381,7 +386,12 @@ internal object NovelWebViewFetchBridge {
         pendingCalls[token] = call
         try {
             val script = FETCH_SCRIPT.replace("__CFG__", buildBridgeConfigJson(token, url, options))
-            handler.post { webView?.evaluateJavascript(script, null) }
+            handler.post {
+                webView?.let { view ->
+                    attachWebViewToWindow(view)
+                    view.evaluateJavascript(script, null)
+                }
+            }
             if (!call.finished.await(FETCH_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                 logcat(priority = LogPriority.WARN, tag = TAG) { "fetch timed out url=$url" }
                 return null
@@ -447,7 +457,12 @@ internal object NovelWebViewFetchBridge {
         pendingCalls[token] = call
         try {
             val script = EXTRACT_PAGE_SCRIPT.replace("__TOKEN__", token)
-            handler.post { webView?.evaluateJavascript(script, null) }
+            handler.post {
+                webView?.let { view ->
+                    attachWebViewToWindow(view)
+                    view.evaluateJavascript(script, null)
+                }
+            }
             if (!call.finished.await(FETCH_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                 logcat(priority = LogPriority.WARN, tag = TAG) { "dom extraction timed out url=$landedUrl" }
                 return null
@@ -608,6 +623,12 @@ internal object NovelWebViewFetchBridge {
             "navigation completed=$completed landed=$landed from=$url expectRedirect=$expectRedirect"
         }
         return landed
+    }
+
+    private fun detachWebViewOnMain() {
+        handler.post {
+            webView?.let { detachWebViewFromWindow(it) }
+        }
     }
 
     /** Creates the hidden WebView when needed and parks it on [targetOrigin]. Main-thread safe. */
