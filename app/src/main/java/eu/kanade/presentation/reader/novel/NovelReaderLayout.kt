@@ -2898,6 +2898,38 @@ private fun resolveRichInlineImageMaxHeightPx(
     )
 }
 
+private fun buildPlainPageRenderBlockOrNull(
+    slice: PlainPageSlice.Text,
+    textBySourceBlockIndex: Map<Int, String>,
+    lastEmittedBlockIndex: Int?,
+    forceParagraphIndent: Boolean,
+    chapterTitle: String?,
+): PlainPageRenderBlock? {
+    val fullBlockText = textBySourceBlockIndex[slice.blockIndex] ?: return null
+    val safeStart = slice.range.start.coerceIn(0, fullBlockText.length)
+    val safeEnd = slice.range.endExclusive.coerceIn(safeStart, fullBlockText.length)
+    if (safeEnd <= safeStart) return null
+    val startsNewBlock = lastEmittedBlockIndex != null && lastEmittedBlockIndex != slice.blockIndex
+    val isTitleAtStart = chapterTitle != null &&
+        slice.blockIndex == 0 &&
+        safeStart == 0 &&
+        isNativeChapterTitleText(fullBlockText, chapterTitle)
+    return PlainPageRenderBlock(
+        sourceBlockIndex = slice.blockIndex,
+        text = fullBlockText.substring(safeStart, safeEnd),
+        sourceTextStart = safeStart,
+        sourceTextEndExclusive = safeEnd,
+        spacingBeforePx = if (startsNewBlock) slice.spacingBeforePx.coerceAtLeast(0) else 0,
+        firstLineIndentEm = if (forceParagraphIndent && safeStart == 0 && !isTitleAtStart) {
+            FORCED_PARAGRAPH_FIRST_LINE_INDENT_EM
+        } else {
+            null
+        },
+        isChapterTitle = isTitleAtStart,
+        measuredHeightPx = slice.measuredHeightPx,
+    )
+}
+
 internal fun buildPlainPageRenderBlocks(
     page: List<PlainPageSlice>,
     textBlocks: List<PlainPageReaderTextBlock>,
@@ -2907,37 +2939,53 @@ internal fun buildPlainPageRenderBlocks(
 ): List<PlainPageRenderBlock> {
     if (page.isEmpty()) return emptyList()
     val textBySourceBlockIndex = textBlocks.associateBy({ it.sourceBlockIndex }, { it.text })
-    val textSlices = page.filterIsInstance<PlainPageSlice.Text>()
-    return textSlices.mapIndexed { index, slice ->
-        val previousBlockIndex = textSlices.getOrNull(index - 1)?.blockIndex
-        val startsNewBlock = index > 0 && previousBlockIndex != slice.blockIndex
-        val fullBlockText = textBySourceBlockIndex[slice.blockIndex].orEmpty()
-        PlainPageRenderBlock(
-            sourceBlockIndex = slice.blockIndex,
-            text = fullBlockText.substring(slice.range.start, slice.range.endExclusive),
-            sourceTextStart = slice.range.start,
-            sourceTextEndExclusive = slice.range.endExclusive,
-            spacingBeforePx = if (startsNewBlock) slice.spacingBeforePx.coerceAtLeast(0) else 0,
-            firstLineIndentEm = if (
-                forceParagraphIndent &&
-                slice.range.start == 0 &&
-                !(
-                    chapterTitle != null &&
-                        slice.blockIndex == 0 &&
-                        isNativeChapterTitleText(fullBlockText, chapterTitle)
-                    )
-            ) {
-                FORCED_PARAGRAPH_FIRST_LINE_INDENT_EM
-            } else {
-                null
-            },
-            isChapterTitle = chapterTitle != null &&
-                slice.blockIndex == 0 &&
-                slice.range.start == 0 &&
-                isNativeChapterTitleText(fullBlockText, chapterTitle),
-            measuredHeightPx = slice.measuredHeightPx,
-        )
+    var lastEmittedBlockIndex: Int? = null
+    return page.filterIsInstance<PlainPageSlice.Text>().mapNotNull { slice ->
+        buildPlainPageRenderBlockOrNull(
+            slice = slice,
+            textBySourceBlockIndex = textBySourceBlockIndex,
+            lastEmittedBlockIndex = lastEmittedBlockIndex,
+            forceParagraphIndent = forceParagraphIndent,
+            chapterTitle = chapterTitle,
+        )?.also { lastEmittedBlockIndex = slice.blockIndex }
     }
+}
+
+private fun buildRichPageRenderBlockOrNull(
+    slice: RichPageSlice.Text,
+    blockTextBySourceBlockIndex: Map<Int, RichPageBlockText>,
+    lastEmittedBlockIndex: Int?,
+    chapterTitle: String?,
+    allowChapterTitleBlock: Boolean,
+): RichPageRenderBlock? {
+    val blockText = blockTextBySourceBlockIndex[slice.blockIndex] ?: return null
+    val fullText = blockText.text
+    val safeStart = slice.range.start.coerceIn(0, fullText.length)
+    val safeEnd = slice.range.endExclusive.coerceIn(safeStart, fullText.length)
+    if (safeEnd <= safeStart) return null
+    val startsNewBlock = lastEmittedBlockIndex != null && lastEmittedBlockIndex != slice.blockIndex
+    val isChapterTitle = allowChapterTitleBlock &&
+        chapterTitle != null &&
+        slice.blockIndex == 0 &&
+        safeStart == 0 &&
+        isNativeChapterTitleText(fullText.text, chapterTitle)
+    return RichPageRenderBlock(
+        sourceBlockIndex = slice.blockIndex,
+        text = fullText.subSequence(TextRange(safeStart, safeEnd)),
+        sourceTextStart = safeStart,
+        sourceTextEndExclusive = safeEnd,
+        spacingBeforePx = if (startsNewBlock) slice.spacingBeforePx.coerceAtLeast(0) else 0,
+        firstLineIndentEm = if (safeStart == 0 && !isChapterTitle) blockText.firstLineIndentEm else null,
+        sourceTextAlign = blockText.sourceTextAlign,
+        isChapterTitle = isChapterTitle,
+        measuredHeightPx = slice.measuredHeightPx,
+        fontSizeMultiplier = blockText.fontSizeMultiplier,
+        lineHeightMultiplier = blockText.lineHeightMultiplier,
+        baseTypefaceStyle = blockText.baseTypefaceStyle,
+        startIndentDp = if (isChapterTitle) 0 else blockText.startIndentDp,
+        isBlockQuote = !isChapterTitle && blockText.isBlockQuote,
+        isHorizontalRule = !isChapterTitle && blockText.isHorizontalRule,
+    )
 }
 
 internal fun buildRichPageRenderBlocks(
@@ -2952,32 +3000,15 @@ internal fun buildRichPageRenderBlocks(
         keySelector = { resolveRichPageBlockIndex(it.value.sourceBlockIndex, it.index) },
         valueTransform = { it.value },
     )
-    return page.mapIndexed { index, slice ->
-        val previousBlockIndex = page.getOrNull(index - 1)?.blockIndex
-        val startsNewBlock = index > 0 && previousBlockIndex != slice.blockIndex
-        val blockText = blockTextBySourceBlockIndex.getValue(slice.blockIndex)
-        val isChapterTitle = allowChapterTitleBlock &&
-            chapterTitle != null &&
-            slice.blockIndex == 0 &&
-            slice.range.start == 0 &&
-            isNativeChapterTitleText(blockText.text.text, chapterTitle)
-        RichPageRenderBlock(
-            sourceBlockIndex = slice.blockIndex,
-            text = blockText.text.subSequence(TextRange(slice.range.start, slice.range.endExclusive)),
-            sourceTextStart = slice.range.start,
-            sourceTextEndExclusive = slice.range.endExclusive,
-            spacingBeforePx = if (startsNewBlock) slice.spacingBeforePx.coerceAtLeast(0) else 0,
-            firstLineIndentEm = if (slice.range.start == 0 && !isChapterTitle) blockText.firstLineIndentEm else null,
-            sourceTextAlign = blockText.sourceTextAlign,
-            isChapterTitle = isChapterTitle,
-            measuredHeightPx = slice.measuredHeightPx,
-            fontSizeMultiplier = blockText.fontSizeMultiplier,
-            lineHeightMultiplier = blockText.lineHeightMultiplier,
-            baseTypefaceStyle = blockText.baseTypefaceStyle,
-            startIndentDp = if (isChapterTitle) 0 else blockText.startIndentDp,
-            isBlockQuote = !isChapterTitle && blockText.isBlockQuote,
-            isHorizontalRule = !isChapterTitle && blockText.isHorizontalRule,
-        )
+    var lastEmittedBlockIndex: Int? = null
+    return page.mapNotNull { slice ->
+        buildRichPageRenderBlockOrNull(
+            slice = slice,
+            blockTextBySourceBlockIndex = blockTextBySourceBlockIndex,
+            lastEmittedBlockIndex = lastEmittedBlockIndex,
+            chapterTitle = chapterTitle,
+            allowChapterTitleBlock = allowChapterTitleBlock,
+        )?.also { lastEmittedBlockIndex = slice.blockIndex }
     }
 }
 
@@ -2987,34 +3018,41 @@ private fun buildMixedRichPageContentBlocks(
     paragraphSpacingPx: Int,
     chapterTitle: String? = null,
 ): List<NovelPageContentBlock> {
-    val textBlocks = buildRichPageRenderBlocks(
-        page = page.filterIsInstance<RichPageSlice.Text>(),
-        blockTexts = blockTexts,
-        paragraphSpacingPx = paragraphSpacingPx,
-        chapterTitle = chapterTitle,
-    ).map { block ->
-        NovelPageContentBlock.Rich(
-            sourceBlockIndex = block.sourceBlockIndex,
-            text = block.text,
-            sourceTextStart = block.sourceTextStart,
-            sourceTextEndExclusive = block.sourceTextEndExclusive,
-            spacingBeforePx = block.spacingBeforePx,
-            firstLineIndentEm = block.firstLineIndentEm,
-            sourceTextAlign = block.sourceTextAlign,
-            isChapterTitle = block.isChapterTitle,
-            measuredHeightPx = block.measuredHeightPx,
-            fontSizeMultiplier = block.fontSizeMultiplier,
-            lineHeightMultiplier = block.lineHeightMultiplier,
-            baseTypefaceStyle = block.baseTypefaceStyle,
-            startIndentDp = block.startIndentDp,
-            isBlockQuote = block.isBlockQuote,
-            isHorizontalRule = block.isHorizontalRule,
-        )
-    }.iterator()
-
+    if (page.isEmpty()) return emptyList()
+    val blockTextBySourceBlockIndex = blockTexts.withIndex().associateBy(
+        keySelector = { resolveRichPageBlockIndex(it.value.sourceBlockIndex, it.index) },
+        valueTransform = { it.value },
+    )
+    var lastEmittedBlockIndex: Int? = null
     return page.mapNotNull { slice ->
         when (slice) {
-            is RichPageSlice.Text -> if (textBlocks.hasNext()) textBlocks.next() else null
+            is RichPageSlice.Text -> {
+                val block = buildRichPageRenderBlockOrNull(
+                    slice = slice,
+                    blockTextBySourceBlockIndex = blockTextBySourceBlockIndex,
+                    lastEmittedBlockIndex = lastEmittedBlockIndex,
+                    chapterTitle = chapterTitle,
+                    allowChapterTitleBlock = true,
+                ) ?: return@mapNotNull null
+                lastEmittedBlockIndex = slice.blockIndex
+                NovelPageContentBlock.Rich(
+                    sourceBlockIndex = block.sourceBlockIndex,
+                    text = block.text,
+                    sourceTextStart = block.sourceTextStart,
+                    sourceTextEndExclusive = block.sourceTextEndExclusive,
+                    spacingBeforePx = block.spacingBeforePx,
+                    firstLineIndentEm = block.firstLineIndentEm,
+                    sourceTextAlign = block.sourceTextAlign,
+                    isChapterTitle = block.isChapterTitle,
+                    measuredHeightPx = block.measuredHeightPx,
+                    fontSizeMultiplier = block.fontSizeMultiplier,
+                    lineHeightMultiplier = block.lineHeightMultiplier,
+                    baseTypefaceStyle = block.baseTypefaceStyle,
+                    startIndentDp = block.startIndentDp,
+                    isBlockQuote = block.isBlockQuote,
+                    isHorizontalRule = block.isHorizontalRule,
+                )
+            }
             is RichPageSlice.Image -> NovelPageContentBlock.Image(
                 imageUrl = slice.imageUrl,
                 contentDescription = slice.contentDescription,
@@ -3090,17 +3128,20 @@ private fun buildPlainPageContentBlocks(
     forceParagraphIndent: Boolean,
     chapterTitle: String? = null,
 ): List<NovelPageContentBlock> {
-    val renderBlocks = buildPlainPageRenderBlocks(
-        page = page,
-        textBlocks = textBlocks,
-        paragraphSpacingPx = paragraphSpacingPx,
-        forceParagraphIndent = forceParagraphIndent,
-        chapterTitle = chapterTitle,
-    ).iterator()
+    if (page.isEmpty()) return emptyList()
+    val textBySourceBlockIndex = textBlocks.associateBy({ it.sourceBlockIndex }, { it.text })
+    var lastEmittedBlockIndex: Int? = null
     return page.mapNotNull { slice ->
         when (slice) {
-            is PlainPageSlice.Text -> if (renderBlocks.hasNext()) {
-                val block = renderBlocks.next()
+            is PlainPageSlice.Text -> {
+                val block = buildPlainPageRenderBlockOrNull(
+                    slice = slice,
+                    textBySourceBlockIndex = textBySourceBlockIndex,
+                    lastEmittedBlockIndex = lastEmittedBlockIndex,
+                    forceParagraphIndent = forceParagraphIndent,
+                    chapterTitle = chapterTitle,
+                ) ?: return@mapNotNull null
+                lastEmittedBlockIndex = slice.blockIndex
                 NovelPageContentBlock.Plain(
                     sourceBlockIndex = block.sourceBlockIndex,
                     text = block.text,
@@ -3111,8 +3152,6 @@ private fun buildPlainPageContentBlocks(
                     isChapterTitle = block.isChapterTitle,
                     measuredHeightPx = block.measuredHeightPx,
                 )
-            } else {
-                null
             }
             is PlainPageSlice.Image -> NovelPageContentBlock.Image(
                 imageUrl = slice.imageUrl,

@@ -1803,6 +1803,7 @@ private class NovelReaderLayoutState(
     val ttsScrollTopPadding: androidx.compose.ui.unit.Dp,
     val scrollContentBlocks: List<NovelReaderScreenModel.ContentBlock>,
     val pageReaderTextBlocks: List<PlainPageReaderTextBlock>,
+    val plainPageReaderTextBlocks: List<PlainPageReaderTextBlock>,
     val richScrollBlocks: List<NovelRichContentBlock>,
     val effectivePageViewportSize: IntSize,
     val novelSpreadColumns: Int,
@@ -2150,6 +2151,7 @@ private fun rememberNovelReaderLayoutAndPaginationState(
         ttsScrollTopPadding = ttsScrollTopPadding,
         scrollContentBlocks = scrollContentBlocks,
         pageReaderTextBlocks = pageReaderTextBlocks,
+        plainPageReaderTextBlocks = chapterPagination.plainPageReaderTextBlocks,
         richScrollBlocks = richScrollBlocks,
         effectivePageViewportSize = effectivePageViewportSize,
         novelSpreadColumns = novelSpreadColumns,
@@ -2715,7 +2717,7 @@ private fun rememberNovelReaderTtsAndProgressState(
     val useRichPageReader = layout.useRichPageReader
     val pageReaderPages = layout.pageReaderPages
     val richPageReaderPages = layout.richPageReaderPages
-    val pageReaderTextBlocks = layout.pageReaderTextBlocks
+    val pageReaderTextBlocks = layout.plainPageReaderTextBlocks
     val richPageReaderBlockTexts = layout.richPageReaderBlockTexts
     val scrollContentBlocks = layout.scrollContentBlocks
     val richScrollBlocks = layout.richScrollBlocks
@@ -3260,6 +3262,7 @@ private class NovelChapterPaginationParams(
 
 private data class NovelChapterPaginationOutput(
     val pageReaderPages: List<List<PlainPageSlice>>,
+    val plainPageReaderTextBlocks: List<PlainPageReaderTextBlock>,
     val richPageReaderBlockTexts: List<RichPageBlockText>,
     val richPageReaderPages: List<List<RichPageSlice>>,
     val isPageReaderPaginationCompleted: Boolean,
@@ -3320,6 +3323,7 @@ private fun rememberNovelChapterPagination(
         if (pageReaderTextBlocks.isEmpty() && pageReaderImageBlocks.isEmpty()) {
             plainPaginationState = PlainPagePaginationResult(
                 chapterId = targetChapterId,
+                textBlocks = pageReaderTextBlocks,
                 pages = emptyList(),
                 completed = true,
             )
@@ -3335,6 +3339,7 @@ private fun rememberNovelChapterPagination(
         if (cachedPlain != null) {
             plainPaginationState = PlainPagePaginationResult(
                 chapterId = targetChapterId,
+                textBlocks = cachedPlain.textBlocks,
                 pages = cachedPlain.pages,
                 completed = true,
             )
@@ -3439,6 +3444,7 @@ private fun rememberNovelChapterPagination(
         )
         plainPaginationState = PlainPagePaginationResult(
             chapterId = targetChapterId,
+            textBlocks = pageReaderTextBlocks,
             pages = computedPages,
             completed = true,
         )
@@ -3564,9 +3570,12 @@ private fun rememberNovelChapterPagination(
         )
     }
 
+    val plainStateMatchesCurrentContent =
+        plainPaginationState.chapterId == state.chapter.id &&
+            plainPaginationState.textBlocks == pageReaderTextBlocks
     val promotedPlainPagination = if (
         shouldPaginatePlainForPageReader &&
-        plainPaginationState.chapterId != state.chapter.id
+        !plainStateMatchesCurrentContent
     ) {
         chapterPaginationCache.getPlain(
             chapterId = state.chapter.id,
@@ -3592,11 +3601,14 @@ private fun rememberNovelChapterPagination(
         null
     }
 
-    val pageReaderPages: List<List<PlainPageSlice>> = when {
-        plainPaginationState.chapterId == state.chapter.id -> plainPaginationState.pages
-        promotedPlainPagination != null -> promotedPlainPagination.pages
-        else -> emptyList()
-    }
+    val resolvedPlainPagination = resolveActivePlainPagePagination(
+        state = plainPaginationState,
+        currentChapterId = state.chapter.id,
+        currentTextBlocks = pageReaderTextBlocks,
+        promotedFromCache = promotedPlainPagination,
+    )
+    val pageReaderPages: List<List<PlainPageSlice>> = resolvedPlainPagination.pages
+    val plainPageReaderTextBlocks: List<PlainPageReaderTextBlock> = resolvedPlainPagination.textBlocks
     val richPageReaderPagination = when {
         richPaginationState.chapterId == state.chapter.id -> richPaginationState.pagination
         promotedRichPagination != null -> promotedRichPagination.pagination
@@ -3608,8 +3620,7 @@ private fun rememberNovelChapterPagination(
         (richPaginationState.chapterId == state.chapter.id && richPaginationState.completed) ||
             promotedRichPagination != null
     } else {
-        (plainPaginationState.chapterId == state.chapter.id && plainPaginationState.completed) ||
-            promotedPlainPagination != null
+        resolvedPlainPagination.completed
     }
     val usePageReader = shouldPaginatePageReader &&
         (!isPageReaderPaginationCompleted || pageReaderPages.isNotEmpty() || richPageReaderPages.isNotEmpty())
@@ -3618,7 +3629,7 @@ private fun rememberNovelChapterPagination(
         useRichPageReader,
         pageReaderPages,
         richPageReaderPages,
-        pageReaderTextBlocks,
+        plainPageReaderTextBlocks,
         richPageReaderBlockTexts,
     ) {
         if (useRichPageReader) {
@@ -3627,7 +3638,7 @@ private fun rememberNovelChapterPagination(
             }
         } else {
             pageReaderPages.map { page ->
-                plainPageReaderCharacterCount(page, pageReaderTextBlocks)
+                plainPageReaderCharacterCount(page, plainPageReaderTextBlocks)
             }
         }
     }
@@ -3635,7 +3646,7 @@ private fun rememberNovelChapterPagination(
         useRichPageReader,
         pageReaderPages,
         richPageReaderPages,
-        pageReaderTextBlocks,
+        plainPageReaderTextBlocks,
         richPageReaderBlockTexts,
         state.readerSettings.paragraphSpacing,
         state.readerSettings.forceParagraphIndent,
@@ -3646,7 +3657,7 @@ private fun rememberNovelChapterPagination(
             useRichPageReader = useRichPageReader,
             plainPages = pageReaderPages,
             richPages = richPageReaderPages,
-            plainTextBlocks = pageReaderTextBlocks,
+            plainTextBlocks = plainPageReaderTextBlocks,
             richBlockTexts = richPageReaderBlockTexts,
             paragraphSpacingPx = with(density) { state.readerSettings.paragraphSpacing.dp.roundToPx() },
             forceParagraphIndent = state.readerSettings.forceParagraphIndent,
@@ -3656,6 +3667,7 @@ private fun rememberNovelChapterPagination(
 
     return NovelChapterPaginationOutput(
         pageReaderPages = pageReaderPages,
+        plainPageReaderTextBlocks = plainPageReaderTextBlocks,
         richPageReaderBlockTexts = richPageReaderBlockTexts,
         richPageReaderPages = richPageReaderPages,
         isPageReaderPaginationCompleted = isPageReaderPaginationCompleted,
@@ -6772,11 +6784,50 @@ internal fun shouldTrackNativeScrollProgress(
     return totalItemsCount > 0 && hasVisibleItems && restoredChapterId == currentChapterId
 }
 
-private data class PlainPagePaginationResult(
+internal data class PlainPagePaginationResult(
     val chapterId: Long = -1L,
+    val textBlocks: List<PlainPageReaderTextBlock> = emptyList(),
     val pages: List<List<PlainPageSlice>> = emptyList(),
     val completed: Boolean = false,
 )
+
+internal data class ResolvedPlainPagePagination(
+    val pages: List<List<PlainPageSlice>>,
+    val textBlocks: List<PlainPageReaderTextBlock>,
+    val completed: Boolean,
+)
+
+internal fun resolveActivePlainPagePagination(
+    state: PlainPagePaginationResult,
+    currentChapterId: Long,
+    currentTextBlocks: List<PlainPageReaderTextBlock>,
+    promotedFromCache: CachedChapterPagePagination.Plain?,
+): ResolvedPlainPagePagination {
+    val stateMatchesCurrentContent =
+        state.chapterId == currentChapterId && state.textBlocks == currentTextBlocks
+    return when {
+        stateMatchesCurrentContent -> ResolvedPlainPagePagination(
+            pages = state.pages,
+            textBlocks = state.textBlocks,
+            completed = state.completed,
+        )
+        promotedFromCache != null -> ResolvedPlainPagePagination(
+            pages = promotedFromCache.pages,
+            textBlocks = promotedFromCache.textBlocks,
+            completed = true,
+        )
+        state.chapterId == currentChapterId -> ResolvedPlainPagePagination(
+            pages = state.pages,
+            textBlocks = state.textBlocks,
+            completed = false,
+        )
+        else -> ResolvedPlainPagePagination(
+            pages = emptyList(),
+            textBlocks = currentTextBlocks,
+            completed = false,
+        )
+    }
+}
 
 private data class RichPagePaginationResult(
     val chapterId: Long = -1L,
