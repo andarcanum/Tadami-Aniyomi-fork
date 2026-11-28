@@ -1842,6 +1842,7 @@ class ReelsFeedScreenModel(
                     customFeedsError = null,
                     isSourcePickerOpen = false,
                     error = null,
+                    errorRequiresAuth = false,
                     errorRes = null,
                     errorCounts = null,
                     retryAfterSec = 0,
@@ -2005,6 +2006,7 @@ class ReelsFeedScreenModel(
                 mixQualityStates = persistentHashMapOf(),
                 qualityState = null,
                 error = null,
+                errorRequiresAuth = false,
                 errorRes = null,
                 errorCounts = null,
                 pageError = null,
@@ -3558,6 +3560,7 @@ class ReelsFeedScreenModel(
                 current.copy(
                     isLoading = true,
                     error = null,
+                    errorRequiresAuth = false,
                     errorRes = null,
                     pageError = null,
                     nextPageIndex = 1,
@@ -3573,7 +3576,13 @@ class ReelsFeedScreenModel(
                     unseenScanStopped = false,
                 )
             } else {
-                current.copy(isLoading = true, error = null, errorRes = null, errorCounts = null)
+                current.copy(
+                    isLoading = true,
+                    error = null,
+                    errorRequiresAuth = false,
+                    errorRes = null,
+                    errorCounts = null,
+                )
             }
         }
         // Snapshot the per-request inputs on the calling (main) thread: the IO job below
@@ -4313,6 +4322,10 @@ class ReelsFeedScreenModel(
             val legacyText = unclassifiedFailures.joinToString("; ")
             // Same self-healing as loadFeed: a Cloudflare/dead-session failure inside the
             // creator streams re-lifts the web session through the bootstrap WebView.
+            if (authRequired) {
+                syncLoggedInAccount()
+                mutableState.update { it.copy(errorRequiresAuth = true) }
+            }
             maybeBumpBootstrap(authRequired || HTTP_SESSION_ERROR_REGEX.containsMatchIn(legacyText))
             // B1: a rate-limited shutdown (every stream 429'd) schedules the capped auto-retry;
             // a fully clean fan-out resets the budget.
@@ -5576,7 +5589,11 @@ class ReelsFeedScreenModel(
             // Expired cursors are handled by the caller (silent append stop); a reset load
             // has no cursor to expire and is surfaced as a regular terminal error.
             FeedError.ExpiredCursor -> Unit
-            FeedError.AuthRequired -> maybeBumpBootstrap(true)
+            FeedError.AuthRequired -> {
+                syncLoggedInAccount()
+                mutableState.update { it.copy(errorRequiresAuth = true) }
+                maybeBumpBootstrap(true)
+            }
             is FeedError.RateLimited -> scheduleRateLimitRetry(
                 seconds = verdict.retryAtEpochMillis
                     ?.let { ((it - System.currentTimeMillis() + 999) / 1000L).coerceIn(1L, 120L).toInt() }
@@ -5591,6 +5608,16 @@ class ReelsFeedScreenModel(
                 maybeBumpBootstrap(HTTP_SESSION_ERROR_REGEX.containsMatchIn(message))
                 maybeScheduleRateLimitRetry(message, reset)
             }
+        }
+    }
+
+    private fun syncLoggedInAccount() {
+        val loginSource = source as? AnimeFeedLoginSource ?: return
+        val account = runCatching {
+            loginSource.takeIf { it.isLoggedIn() }?.loggedInAccount()
+        }.getOrNull()
+        mutableState.update { current ->
+            if (current.loggedInAccount == account) current else current.copy(loggedInAccount = account)
         }
     }
 
@@ -6239,6 +6266,9 @@ class ReelsFeedScreenModel(
         // Stage-2 orchestration: first SPA import success arms the upgrade, the second closes.
         val webLoginPendingClose: Boolean = false,
         val error: String? = null,
+        // True when the active error was classified as FeedError.AuthRequired so the error
+        // surface can offer a direct login/verification action alongside Retry.
+        val errorRequiresAuth: Boolean = false,
         // Static, localizable feed failure chosen by the model (capability missing etc.);
         // the UI resolves it to its MR string. Transport failures stay in [error] (raw text).
         val errorRes: StringResource? = null,

@@ -93,7 +93,8 @@ fun ReelsWebLoginDialog(
             redirectHandled = false
             // An answer from the SPA phase must not land during the code exchange.
             pendingDump = null
-            webView?.loadUrl(freshStartUrl() ?: startUrl)
+            val target = freshStartUrl()?.takeIf { it.isNotBlank() } ?: startUrl
+            webView?.loadUrl(target)
         } else {
             isStage2Active = false
             redirectHandled = false
@@ -112,8 +113,17 @@ fun ReelsWebLoginDialog(
         pending.consumer(pending.cookies, storage)
     }
 
-    fun requestDump(view: WebView, consumer: (List<WebLoginCookie>, Map<String, String>) -> Unit) {
-        if (isStage2Active) return
+    fun requestDump(
+        view: WebView,
+        consumer: (List<WebLoginCookie>, Map<String, String>) -> Unit,
+        force: Boolean = false,
+    ) {
+        if (force) {
+            isStage2Active = false
+            redirectHandled = false
+        } else if (isStage2Active) {
+            return
+        }
         val requestId = ++dumpSeq
         pendingDump = PendingDump(
             id = requestId,
@@ -122,7 +132,11 @@ fun ReelsWebLoginDialog(
         )
         view.evaluateJavascript(localStorageDumpJs(requestId)) { raw ->
             val parsed = parseJsonStringMap(raw)
-            if (parsed.isNotEmpty()) deliverDump(requestId, parsed, view.url)
+            // Synchronous dump returns a JSON string (possibly "{}" on cookie-only sites);
+            // async window.kinde path returns JS undefined ("null") and answers via onJsPrompt.
+            if (parsed.isNotEmpty() || (raw != null && raw != "null")) {
+                deliverDump(requestId, parsed, view.url)
+            }
         }
     }
 
@@ -198,7 +212,7 @@ fun ReelsWebLoginDialog(
                             .weight(1f)
                             .padding(top = 8.dp),
                     )
-                    TextButton(onClick = { webView?.let { requestDump(it, onDoneSession) } }) {
+                    TextButton(onClick = { webView?.let { requestDump(it, onDoneSession, force = true) } }) {
                         Text(stringResource(MR.strings.reels_web_login_done))
                     }
                     TextButton(onClick = onDismiss) {

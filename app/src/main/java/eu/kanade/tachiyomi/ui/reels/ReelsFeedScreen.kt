@@ -927,6 +927,8 @@ data class ReelsFeedScreen(
                     ReelsFeedSkeletonShimmer(modifier = Modifier.fillMaxSize())
                 }
                 (state.error != null || state.errorRes != null) && state.items.isEmpty() && !state.isLoading -> {
+                    val canAuthFromError = state.errorRequiresAuth &&
+                        (state.isWebLoginCapable || state.isLoginCapable)
                     ReelsErrorState(
                         // The FOLLOWING all-failed summary is a localized count, not the raw
                         // "'creator': msg; …" concatenation (audit H11); detail stays in logs.
@@ -938,6 +940,16 @@ data class ReelsFeedScreen(
                             )
                         } ?: state.error.orEmpty(),
                         stringRes = state.errorRes,
+                        primaryActionLabel = if (canAuthFromError) {
+                            stringResource(MR.strings.reels_login)
+                        } else {
+                            null
+                        },
+                        onPrimaryAction = if (canAuthFromError) {
+                            screenModel::openLoginFlow
+                        } else {
+                            null
+                        },
                         onRetry = {
                             // Audit H5: with a rejected source (source=null) a plain loadFeed
                             // retry was a silent no-op. GLOBAL opens the source picker instead;

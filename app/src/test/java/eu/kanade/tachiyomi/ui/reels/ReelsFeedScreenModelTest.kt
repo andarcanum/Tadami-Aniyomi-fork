@@ -3782,6 +3782,96 @@ class ReelsFeedScreenModelTest {
         source.importedSessions.shouldHaveSize(2)
     }
 
+    @Test
+    fun `cookie-only checkpoint web login closes immediately on first verified import`() = runTest(testDispatcher) {
+        val source = object : FakeWebLoginSource(2102) {
+            override fun ownAuthorizeUrl(): String = "https://example.invalid/?code=nonce&state=own"
+            override fun isOwnLoginRedirect(url: String): Boolean =
+                url == "https://example.invalid/?code=nonce&state=own"
+        }
+        val model = buildModel(sourceId = 2102, manager = sourceManagerOf(source))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.openLoginFlow()
+        model.state.value.isWebLoginDialogOpen shouldBe true
+
+        // Tapping Done before CAPTCHA succeeds shows the hint without entering a dead stage-2 loop.
+        source.importResult = false
+        model.tryImportWebSessionStage2(
+            listOf(WebLoginCookie("https://example.invalid", "checkpoint", "pending")),
+            emptyMap(),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        model.state.value.isWebLoginDialogOpen shouldBe true
+        model.state.value.webLoginHint shouldBe true
+        model.state.value.webLoginStage2Attempt shouldBe 0
+
+        // Once CAPTCHA verifies, the first import closes the dialog immediately.
+        source.importResult = true
+        model.tryImportWebSession(
+            listOf(WebLoginCookie("https://example.invalid", "checkpoint", "valid")),
+            emptyMap(),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        model.state.value.isWebLoginDialogOpen shouldBe false
+        model.state.value.webLoginPendingClose shouldBe false
+        model.state.value.webLoginStage2Attempt shouldBe 0
+        model.state.value.loggedInAccount shouldBe "web@example.invalid"
+        source.importedSessions.shouldHaveSize(2)
+    }
+
+    @Test
+    fun `failed stage-2 redirect resets stage-2 state so manual Done stays usable`() = runTest(testDispatcher) {
+        val source = FakeWebLoginSource(2103)
+        val model = buildModel(sourceId = 2103, manager = sourceManagerOf(source))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.openLoginFlow()
+        model.tryImportWebSession(
+            listOf(WebLoginCookie("https://example.invalid", "sid", "1")),
+            mapOf("kinde" to """{"access_token":"t"}"""),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        model.state.value.webLoginStage2Attempt shouldBe 1
+        model.state.value.webLoginPendingClose shouldBe true
+
+        source.importResult = false
+        model.tryImportWebRedirect(
+            "https://example.invalid/callback?code=bad&state=own",
+            listOf(WebLoginCookie("https://example.invalid", "sid", "1")),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        model.state.value.isWebLoginDialogOpen shouldBe true
+        model.state.value.webLoginHint shouldBe true
+        model.state.value.webLoginStage2Attempt shouldBe 0
+        model.state.value.webLoginPendingClose shouldBe false
+    }
+
+    @Test
+    fun `AuthRequired feed error clears stale loggedInAccount and flags errorRequiresAuth`() = runTest(testDispatcher) {
+        var sessionValid = true
+        val source = object : FakeWebLoginSource(2104), AnimeFeedErrorClassifierSource {
+            init {
+                storedEmail = "Сессия сайта"
+            }
+
+            override fun isLoggedIn(): Boolean = sessionValid && storedEmail != null
+
+            override suspend fun getFeed(page: Int, cursor: String?, filters: AnimeFilterList): FeedPage {
+                sessionValid = false
+                throw java.io.IOException("Checkpoint required")
+            }
+
+            override fun classifyFeedError(error: Throwable): FeedError = FeedError.AuthRequired
+        }
+        val model = buildModel(sourceId = 2104, manager = sourceManagerOf(source))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.state.value.loggedInAccount shouldBe null
+        model.state.value.errorRequiresAuth shouldBe true
+        model.state.value.error shouldBe "Checkpoint required"
+    }
+
     // ---- Contract v20: content preferences ----
 
     private class FakePreferencesSource(
