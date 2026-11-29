@@ -3226,7 +3226,7 @@
     <string name="pref_webtoon_compact_transition_summary">Тонкая плашка вместо полного экрана перехода для бесшовного чтения</string>
     <string name="pref_zoom_lock">Удерживать масштаб между страницами</string>
     <string name="pref_zoom_lock_summary">Сохраняет настроенный пользователем зум при перелистывании</string>
-    <string name="pref_dual_page_smart_gutter">Умный поиск корешка (45%–55%)</string>
+    <string name="pref_dual_page_smart_gutter">Умный поиск корешка (45–55%)</string>
     <string name="pref_dual_page_smart_gutter_summary">Ищет линию переплёта по минимуму контраста, чтобы не резать баблы</string>
     <string name="aurora_reader_decoder_section">Декодер и память тайлов</string>
     <string name="pref_reader_hardware_tiles">Аппаратные тайлы GPU (HARDWARE)</string>

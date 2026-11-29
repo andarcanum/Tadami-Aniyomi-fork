@@ -3232,7 +3232,7 @@
     <string name="pref_webtoon_compact_transition_summary">Thin divider banner instead of full-height transition screen</string>
     <string name="pref_zoom_lock">Lock zoom across pages</string>
     <string name="pref_zoom_lock_summary">Keep custom zoom level when turning pages</string>
-    <string name="pref_dual_page_smart_gutter">Smart spine detection (45%–55%)</string>
+    <string name="pref_dual_page_smart_gutter">Smart spine detection (45–55%)</string>
     <string name="pref_dual_page_smart_gutter_summary">Finds the gutter by minimum contrast so speech bubbles are not cut</string>
     <string name="aurora_reader_decoder_section">Decoder &amp; tile memory</string>
     <string name="pref_reader_hardware_tiles">GPU hardware tiles (HARDWARE)</string>

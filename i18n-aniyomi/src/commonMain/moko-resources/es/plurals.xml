@@ -104,4 +104,28 @@
         <item quantity="one">Dentro de 1 minuto</item>
         <item quantity="other">Dentro de %1$d minutos</item>
     </plurals>
+    <plurals name="ai_translation_more_fragments">
+        <item quantity="one">Y %1$d parte más</item>
+        <item quantity="other">Y %1$d partes más</item>
+    </plurals>
+
+    <plurals name="anime_series_num_episodes">
+        <item quantity="one">%d episodio</item>
+        <item quantity="other">%d episodios</item>
+    </plurals>
+
+    <plurals name="anime_series_num_titles">
+        <item quantity="one">%d título</item>
+        <item quantity="other">%d títulos</item>
+    </plurals>
+
+    <plurals name="discovery_sources_weight">
+        <item quantity="one">%d título en la biblioteca</item>
+        <item quantity="other">%d títulos en la biblioteca</item>
+    </plurals>
+
+    <plurals name="updating_selected_entries">
+        <item quantity="one">Actualizando %1$d título seleccionado</item>
+        <item quantity="other">Actualizando %1$d títulos seleccionados</item>
+    </plurals>
 </resources>
