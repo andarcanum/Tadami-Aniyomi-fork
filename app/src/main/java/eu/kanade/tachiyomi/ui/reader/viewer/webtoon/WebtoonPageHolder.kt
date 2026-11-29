@@ -24,6 +24,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPreviewCache
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderScaleUtil
+import eu.kanade.tachiyomi.ui.reader.viewer.hasFileNotFoundCause
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
 import kotlinx.coroutines.CancellationException
@@ -128,7 +129,7 @@ class WebtoonPageHolder(
 
         viewer.registerPageFrame(frame)
         frame.onImageLoaded = { onImageDecoded() }
-        frame.onImageLoadError = { markDecodeError() }
+        frame.onImageLoadError = { handleImageLoadError(frame.lastImageLoadError) }
         frame.onTileLoadError = { handleTileLoadError() }
         frame.onScaleChanged = { viewer.activity.hideMenu() }
         frame.onHdrChanged = { isHdr ->
@@ -324,7 +325,15 @@ class WebtoonPageHolder(
      */
     private suspend fun loadPageAndProcessStatus() {
         val page = page ?: return
-        val loader = page.chapter.pageLoader ?: return
+        val loader = page.chapter.pageLoader
+        if (loader == null) {
+            if (page.status == Page.State.READY && page.stream != null) {
+                setImage()
+            } else {
+                setError()
+            }
+            return
+        }
         supervisorScope {
             launchIO {
                 loader.loadPage(page)
@@ -604,6 +613,19 @@ class WebtoonPageHolder(
     private fun setError() {
         progressContainer.isVisible = false
         initErrorLayout()
+    }
+
+    private fun handleImageLoadError(error: Throwable?) {
+        val currentPage = page ?: return
+        if (error.hasFileNotFoundCause() &&
+            !cacheEvictionRetried &&
+            currentPage.status == Page.State.READY
+        ) {
+            cacheEvictionRetried = true
+            currentPage.chapter.pageLoader?.retryPage(currentPage)
+            return
+        }
+        markDecodeError()
     }
 
     /**

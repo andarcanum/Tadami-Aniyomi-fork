@@ -830,4 +830,45 @@ class ReaderPageImageViewTest {
             controller.pause().stop().destroy()
         }
     }
+
+    @Test
+    fun streamBackedFileNotFoundExceptionSurfacesInLastImageLoadError() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        val root = FrameLayout(activity)
+        val pageView = ReaderPageImageView(activity, isWebtoon = true)
+        root.addView(pageView, FrameLayout.LayoutParams(400, 800))
+        activity.setContentView(root)
+        val canvasBitmap = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888)
+
+        var errorCount = 0
+        var sawFileNotFound = false
+        pageView.onImageLoadError = {
+            errorCount++
+            sawFileNotFound = pageView.lastImageLoadError.hasFileNotFoundCause()
+        }
+
+        try {
+            layoutAndDraw(root, 400, 800, canvasBitmap)
+            pageView.setImage(
+                streamFn = { throw java.io.FileNotFoundException("Evicted from ChapterCache") },
+                isAnimated = false,
+                config = ReaderPageImageView.Config(
+                    zoomDuration = 100,
+                    minimumScaleType = SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH,
+                ),
+            )
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
+            while (errorCount == 0 && System.nanoTime() < deadline) {
+                ShadowLooper.idleMainLooper()
+                Thread.sleep(10)
+            }
+            assertEquals(1, errorCount)
+            assertTrue(sawFileNotFound, "Evicted cache FileNotFoundException must be preserved for auto-retry")
+        } finally {
+            pageView.recycle()
+            canvasBitmap.recycle()
+            controller.pause().stop().destroy()
+        }
+    }
 }

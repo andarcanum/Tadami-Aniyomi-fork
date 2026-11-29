@@ -13,6 +13,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
+import okio.buffer
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -177,6 +178,57 @@ class ChapterCacheTest {
         cache.removeImageFromCache(url) shouldBe true
         cache.isImageInCache(url) shouldBe false
         cache.removeImageFromCache(url) shouldBe false
+    }
+
+    @Test
+    fun `concurrent putImageToCache for shared image url succeeds without edit collision`() {
+        val cache = createCache().also { this.cache = it }
+        val url = "https://example.org/shared-credit-banner.png"
+        val payload = ByteArray(16 * 1024) { 5 }
+        val firstWriteStarted = java.util.concurrent.CountDownLatch(1)
+        val releaseFirstWrite = java.util.concurrent.CountDownLatch(1)
+        val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+
+        val slowBody = object : ResponseBody() {
+            override fun contentType() = "image/png".toMediaType()
+            override fun contentLength() = payload.size.toLong()
+            override fun source(): okio.BufferedSource {
+                val delegate = Buffer().write(payload)
+                return object : okio.ForwardingSource(delegate) {
+                    override fun read(sink: Buffer, byteCount: Long): Long {
+                        firstWriteStarted.countDown()
+                        releaseFirstWrite.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                        return super.read(sink, byteCount)
+                    }
+                }.buffer()
+            }
+        }
+        val slowResponse = Response.Builder()
+            .request(Request.Builder().url(url).build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(200)
+            .message("OK")
+            .body(slowBody)
+            .build()
+
+        val t1 = Thread {
+            runCatching { cache.putImageToCache(url, slowResponse) }.onFailure { errors += it }
+        }
+        val t2 = Thread {
+            firstWriteStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            runCatching { cache.putImageToCache(url, createImageResponse(url, payload)) }.onFailure { errors += it }
+        }
+        t1.start()
+        t2.start()
+        firstWriteStarted.await(5, java.util.concurrent.TimeUnit.SECONDS)
+        Thread.sleep(50)
+        releaseFirstWrite.countDown()
+        t1.join(5_000)
+        t2.join(5_000)
+
+        errors shouldBe emptyList()
+        cache.isImageInCache(url) shouldBe true
+        cache.openImageStream(url).use { it.readBytes() } shouldBe payload
     }
 
     private fun createImageResponse(url: String, bytes: ByteArray): Response {

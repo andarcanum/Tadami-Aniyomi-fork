@@ -161,6 +161,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     private var tileLoadErrorDispatched: Boolean = false
 
+    var lastImageLoadError: Throwable? = null
+        private set
+
     var onImageLoaded: (() -> Unit)? = null
     var onImageLoadError: (() -> Unit)? = null
     var onTileLoadError: ((Exception) -> Unit)? = null
@@ -183,6 +186,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     @CallSuper
     open fun onImageLoaded() {
+        lastImageLoadError = null
         onImageLoaded?.invoke()
         background = pageBackground
     }
@@ -190,6 +194,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
     @CallSuper
     open fun onImageLoadError() {
         onImageLoadError?.invoke()
+    }
+
+    private fun dispatchImageLoadError(error: Throwable?) {
+        lastImageLoadError = error
+        onImageLoadError()
     }
 
     @CallSuper
@@ -242,7 +251,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
                         }
 
                         override fun onImageLoadError(e: Exception) {
-                            this@ReaderPageImageView.onImageLoadError()
+                            this@ReaderPageImageView.dispatchImageLoadError(e)
                         }
 
                         override fun onTileLoadError(e: Exception) {
@@ -308,6 +317,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
     fun setImage(drawable: Drawable, config: Config) {
         cancelLandscapeZoom()
         this.config = config
+        lastImageLoadError = null
         pendingSmartFit = null
         pendingAnimatedImage = null
         smartFitJob?.cancel()
@@ -333,6 +343,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
     private fun setImageInternal(data: Any, isAnimated: Boolean, config: Config) {
         cancelLandscapeZoom()
         this.config = config
+        lastImageLoadError = null
         tileLoadErrorDispatched = false
         pendingSmartFit = null
         pendingAnimatedImage = null
@@ -350,6 +361,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     open fun recycle() {
         isInViewport = true
+        lastImageLoadError = null
         tileLoadErrorDispatched = false
         pendingSmartFit = null
         pendingAnimatedImage = null
@@ -596,7 +608,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
                 }
 
                 override fun onImageLoadError(e: Exception) {
-                    this@ReaderPageImageView.onImageLoadError()
+                    this@ReaderPageImageView.dispatchImageLoadError(e)
                 }
 
                 override fun onTileLoadError(e: Exception) {
@@ -624,11 +636,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
                                 }
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (_: Throwable) {
+                            } catch (t: Throwable) {
                                 if (!isActive) return@launch
                                 pendingSmartFit = null
                                 smartFitJob = null
-                                onImageLoadError()
+                                dispatchImageLoadError(t)
                                 return@launch
                             }
                             pendingSmartFit = null
@@ -682,11 +694,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
                                 }
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (_: Throwable) {
+                            } catch (t: Throwable) {
                                 if (!isActive) return@launch
                                 pendingSmartFit = null
                                 smartFitJob = null
-                                onImageLoadError()
+                                dispatchImageLoadError(t)
                                 return@launch
                             }
                             pendingSmartFit = null
@@ -737,11 +749,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
                                 }
                             } catch (e: CancellationException) {
                                 throw e
-                            } catch (_: Throwable) {
+                            } catch (t: Throwable) {
                                 if (!isActive) return@launch
                                 pendingSmartFit = null
                                 smartFitJob = null
-                                onImageLoadError()
+                                dispatchImageLoadError(t)
                                 return@launch
                             }
                             pendingSmartFit = null
@@ -846,7 +858,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
                     this@ReaderPageImageView.pendingAnimatedImage = null
                     this@ReaderPageImageView.coilDisposable = null
                     this@ReaderPageImageView.onHdrChanged?.invoke(false)
-                    this@ReaderPageImageView.onImageLoadError()
+                    this@ReaderPageImageView.dispatchImageLoadError(null)
                 },
             )
             .crossfade(false)
@@ -894,6 +906,17 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     fun getImageView(): View? = pageView
+}
+
+internal fun Throwable?.hasFileNotFoundCause(): Boolean {
+    var current = this
+    var depth = 0
+    while (current != null && depth < 8) {
+        if (current is java.io.FileNotFoundException) return true
+        current = current.cause
+        depth++
+    }
+    return false
 }
 
 private const val MAX_ZOOM_SCALE = 5F

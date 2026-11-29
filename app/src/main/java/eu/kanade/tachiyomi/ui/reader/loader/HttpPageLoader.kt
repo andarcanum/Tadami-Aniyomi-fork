@@ -112,7 +112,12 @@ internal class HttpPageLoader(
                                 lastActivityMs = System.currentTimeMillis(),
                             )
                             val job = scope.launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
-                                internalLoadPage(page, activeEntry)
+                                try {
+                                    internalLoadPage(page, activeEntry)
+                                } finally {
+                                    removeQueuedPage(queuedPage)
+                                    inFlightEntries.remove(page, activeEntry)
+                                }
                             }
                             activeEntry.job = job
                             entry = activeEntry
@@ -161,11 +166,28 @@ internal class HttpPageLoader(
     override suspend fun loadPage(page: ReaderPage) = withIOContext {
         val imageUrl = page.imageUrl
 
+        // Wait for a finishing worker to clear its dequeued/inFlight bookkeeping before
+        // re-enqueueing ERROR or cache-evicted READY pages so offerPage() never drops the
+        // page on a stale dequeued entry.
+        if (page.status == Page.State.ERROR ||
+            (page.status == Page.State.READY && imageUrl != null && !chapterCache.isImageInCache(imageUrl))
+        ) {
+            inFlightEntries[page]?.job?.join()
+        }
+
+        // Recover pages stranded in LOAD_PAGE/DOWNLOAD_IMAGE without an active worker.
+        if ((page.status == Page.State.LOAD_PAGE || page.status == Page.State.DOWNLOAD_IMAGE) &&
+            inFlightEntries[page]?.job?.isActive != true
+        ) {
+            page.status = Page.State.QUEUE
+        }
+
         // Check if the image has been deleted
+        val currentImageUrl = page.imageUrl
         if (page.status == Page.State.READY &&
-            imageUrl != null &&
+            currentImageUrl != null &&
             !chapterCache.isImageInCache(
-                imageUrl,
+                currentImageUrl,
             )
         ) {
             page.status = Page.State.QUEUE
@@ -178,7 +200,7 @@ internal class HttpPageLoader(
             page.status = Page.State.QUEUE
         }
 
-        val offeredPages = mutableListOf<PriorityPage>()
+        val offeredPages = mutableListOf<PageSubscription>()
         if (page.status == Page.State.QUEUE) {
             offerPage(page, 1)?.let { offeredPages += it }
         }
@@ -188,7 +210,7 @@ internal class HttpPageLoader(
             continuation.invokeOnCancellation {
                 offeredPages.forEach {
                     if (it.page.status == Page.State.QUEUE) {
-                        cancelQueuedPage(it)
+                        cancelSubscription(it)
                     }
                 }
             }
@@ -296,7 +318,7 @@ internal class HttpPageLoader(
      *
      * @return a list of [PriorityPage] that were added to the [queue]
      */
-    private fun preloadAroundPage(currentPage: ReaderPage): List<PriorityPage> {
+    private fun preloadAroundPage(currentPage: ReaderPage): List<PageSubscription> {
         val pages = currentPage.chapter.pages ?: return emptyList()
 
         return ImagePreloadPlanner.pagesAround(
@@ -314,35 +336,49 @@ internal class HttpPageLoader(
             }
     }
 
-    private fun offerPage(page: ReaderPage, priority: Int): PriorityPage? {
+    private fun offerPage(page: ReaderPage, priority: Int): PageSubscription? {
         return synchronized(queuedPages) {
             val existing = queuedPages[page]
+            var carriedSubscribers = 0
+            var queueToken = Any()
             if (existing != null) {
                 if (existing.dequeued) {
-                    return@synchronized null
-                }
-                if (existing.priority >= priority) {
+                    if (inFlightEntries[page]?.job?.isActive == true) {
+                        return@synchronized null
+                    }
+                    queuedPages.remove(page)
+                } else if (existing.priority >= priority) {
                     existing.subscribers++
-                    return@synchronized existing
-                }
-                if (!queue.remove(existing)) {
+                    return@synchronized PageSubscription(page, existing.queueToken)
+                } else if (!queue.remove(existing)) {
                     return@synchronized null
+                } else {
+                    carriedSubscribers = existing.subscribers
+                    queueToken = existing.queueToken
                 }
             }
 
-            PriorityPage(page, priority).also {
+            PriorityPage(
+                page = page,
+                priority = priority,
+                subscribers = carriedSubscribers + 1,
+                queueToken = queueToken,
+            ).also {
                 queuedPages[page] = it
                 queue.offer(it)
             }
+            PageSubscription(page, queueToken)
         }
     }
 
-    private fun cancelQueuedPage(priorityPage: PriorityPage) {
+    private fun cancelSubscription(subscription: PageSubscription) {
+        if (!subscription.cancelled.compareAndSet(false, true)) return
         synchronized(queuedPages) {
-            if (queuedPages[priorityPage.page] === priorityPage && !priorityPage.dequeued) {
-                priorityPage.subscribers--
-                if (priorityPage.subscribers <= 0 && queue.remove(priorityPage)) {
-                    queuedPages.remove(priorityPage.page)
+            val current = queuedPages[subscription.page] ?: return
+            if (current.queueToken === subscription.queueToken && !current.dequeued) {
+                current.subscribers--
+                if (current.subscribers <= 0 && queue.remove(current)) {
+                    queuedPages.remove(subscription.page)
                 }
             }
         }
@@ -525,11 +561,18 @@ private class PageRetryCancellationException : CancellationException("Page retry
 
 private class PageStallTimeoutException(message: String) : CancellationException(message)
 
+private class PageSubscription(
+    val page: ReaderPage,
+    val queueToken: Any,
+    val cancelled: AtomicBoolean = AtomicBoolean(false),
+)
+
 private class PriorityPage(
     val page: ReaderPage,
     val priority: Int,
     var subscribers: Int = 1,
     var dequeued: Boolean = false,
+    val queueToken: Any = Any(),
 ) : Comparable<PriorityPage> {
     companion object {
         private val idGenerator = AtomicInteger()
@@ -557,6 +600,6 @@ internal fun hasSignedQueryToken(url: String?): Boolean {
  * (a stalled worker no longer starves the queue) against connection pressure on sources.
  */
 private const val PAGE_DOWNLOAD_WORKERS = 3
-private const val DEFAULT_LOAD_PAGE_TIMEOUT_MS = 30_000L
-private const val DEFAULT_DOWNLOAD_STALL_TIMEOUT_MS = 45_000L
+private const val DEFAULT_LOAD_PAGE_TIMEOUT_MS = 20_000L
+private const val DEFAULT_DOWNLOAD_STALL_TIMEOUT_MS = 20_000L
 private const val DEFAULT_STALL_RETRY_THRESHOLD_MS = 10_000L

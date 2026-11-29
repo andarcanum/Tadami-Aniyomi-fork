@@ -1136,9 +1136,9 @@ class WebtoonViewer(val activity: ReaderActivity, val hasPageGaps: Boolean = fal
     }
 }
 
-private const val RECYCLER_VIEW_CACHE_SIZE_LOW_RAM = 3
-private const val RECYCLER_VIEW_CACHE_SIZE_DEFAULT = 4
-private const val RECYCLER_VIEW_CACHE_SIZE_HIGH_RAM = 6
+private const val RECYCLER_VIEW_CACHE_SIZE_LOW_RAM = 2
+private const val RECYCLER_VIEW_CACHE_SIZE_DEFAULT = 2
+private const val RECYCLER_VIEW_CACHE_SIZE_HIGH_RAM = 3
 
 private data class PendingRelativeRestore(
     var adapterPosition: Int,

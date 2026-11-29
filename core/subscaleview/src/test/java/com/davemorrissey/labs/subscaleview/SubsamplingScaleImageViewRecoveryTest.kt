@@ -349,4 +349,46 @@ class SubsamplingScaleImageViewRecoveryTest {
             target.recycle()
         }
     }
+
+    @Test
+    fun baseTileIsNotCancelledByRetainViewportWhenSampleEqualsFullImageSampleSize() {
+        val executor = QueueExecutor()
+        // Small page whose full resolution fits TileQuality.PREVIEW_PIXELS so fullImageSampleSize == 1 == sampleSize.
+        val view = RecoveryTestView(ControllableDecoder(dimensions = Point(400, 400), baseSampleThreshold = 1)).apply {
+            setExecutor(executor)
+            setMaxTileSize(512)
+            setMinimumTileDpi(0)
+            setMinimumScaleType(SubsamplingScaleImageView.SCALE_TYPE_FIT_WIDTH)
+            setExternalViewport(RectF(0f, 0f, 400f, 400f), RectF(0f, 0f, 400f, 400f), RectF(0f, 0f, 400f, 400f), 1f)
+        }
+        var readyCount = 0
+        view.setOnImageEventListener(
+            object : SubsamplingScaleImageView.DefaultOnImageEventListener() {
+                override fun onReady() {
+                    readyCount++
+                }
+            },
+        )
+        val target = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888)
+        try {
+            view.setImage(ImageSource.inputStream(byteArrayOf(1).inputStream()))
+            // Complete TilesInitTask and run initial draw to create base tile task without finishing it yet.
+            assertTrue(executor.runNext(), "Expected TilesInitTask to run")
+            view.renderWithCanvas(target)
+            assertEquals(0, readyCount, "Base tile has not finished decoding yet")
+
+            // Simulate detach/re-attach pushing an empty prefetch viewport while retainViewport still overlaps.
+            view.setExternalViewport(RectF(), RectF(), RectF(0f, 0f, 400f, 400f), 1f)
+
+            // Drain remaining tasks: base tile must NOT have been cancelled and must complete onReady().
+            executor.drainAll()
+            view.renderWithCanvas(target)
+            assertEquals(1, readyCount, "Base tile must complete and fire onReady() when sampleSize == fullImageSampleSize")
+            assertTrue(view.isReady)
+        } finally {
+            view.recycle()
+            executor.drainAll()
+            target.recycle()
+        }
+    }
 }

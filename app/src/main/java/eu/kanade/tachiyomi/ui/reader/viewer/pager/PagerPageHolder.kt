@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.ui.reader.viewer.ProcessedPageImage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPreviewCache
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
+import eu.kanade.tachiyomi.ui.reader.viewer.hasFileNotFoundCause
 import eu.kanade.tachiyomi.ui.reader.viewer.panel.GuidedPanelController
 import eu.kanade.tachiyomi.ui.reader.viewer.panel.MangaPanelCache
 import eu.kanade.tachiyomi.ui.reader.viewer.panel.MangaPanelDetector
@@ -629,6 +630,14 @@ class PagerPageHolder(
      */
     override fun onImageLoadError() {
         super.onImageLoadError()
+        if (lastImageLoadError.hasFileNotFoundCause() &&
+            !cacheEvictionRetried &&
+            page.status == Page.State.READY
+        ) {
+            cacheEvictionRetried = true
+            page.chapter.pageLoader?.retryPage(page)
+            return
+        }
         markDecodeError()
     }
 

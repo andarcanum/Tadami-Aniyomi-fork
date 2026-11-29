@@ -45,6 +45,17 @@ class ChapterCache(
     )
 
     /**
+     * Striped per-key locks serialize concurrent writes to the same image URL across adjacent
+     * chapter loaders (e.g. shared scanlator credit/banner pages) so DiskLruCache.edit(key) does
+     * not fail with null ("Unable to edit key").
+     */
+    private val imageWriteLocks = Array(IMAGE_WRITE_LOCK_STRIPES) { Any() }
+
+    private fun imageWriteLock(key: String): Any {
+        return imageWriteLocks[key.hashCode() and (IMAGE_WRITE_LOCK_STRIPES - 1)]
+    }
+
+    /**
      * Returns directory of cache.
      */
     private val cacheDir: File = diskCache.directory
@@ -222,25 +233,36 @@ class ChapterCache(
                 throw IOException("Unexpected HTML response for image: $mediaType")
             }
 
-            // Get editor from md5 key.
+            // Get editor from md5 key. Serialize concurrent writers for the same key so
+            // duplicate image URLs across adjacent chapters reuse the committed entry instead
+            // of failing on DiskLruCache.edit(key) == null.
             val key = DiskUtil.hashKeyForDisk(imageUrl)
-            editor = diskCache.edit(key) ?: throw IOException("Unable to edit key")
+            synchronized(imageWriteLock(key)) {
+                if (isImageInCache(imageUrl)) {
+                    return
+                }
+                editor = diskCache.edit(key) ?: throw IOException("Unable to edit key")
+                try {
+                    // Write image body and verify we did not commit an empty or truncated payload.
+                    val expectedLength = response.body.contentLength()
+                    val bytesWritten = editor.newOutputStream(0).sink().buffer().use { sink ->
+                        val count = sink.writeAll(response.body.source())
+                        sink.flush()
+                        count
+                    }
+                    if (bytesWritten <= 0L) {
+                        throw IOException("Empty image response")
+                    }
+                    if (expectedLength > 0L && bytesWritten < expectedLength) {
+                        throw IOException("Truncated image response ($bytesWritten/$expectedLength bytes)")
+                    }
 
-            // Write image body and verify we did not commit an empty or truncated payload.
-            val expectedLength = response.body.contentLength()
-            val bytesWritten = editor.newOutputStream(0).sink().buffer().use { sink ->
-                val count = sink.writeAll(response.body.source())
-                sink.flush()
-                count
+                    editor.commit()
+                } finally {
+                    editor.abortUnlessCommitted()
+                    editor = null
+                }
             }
-            if (bytesWritten <= 0L) {
-                throw IOException("Empty image response")
-            }
-            if (expectedLength > 0L && bytesWritten < expectedLength) {
-                throw IOException("Truncated image response ($bytesWritten/$expectedLength bytes)")
-            }
-
-            editor.commit()
         } finally {
             response.body.close()
             editor?.abortUnlessCommitted()
@@ -311,6 +333,7 @@ private const val BYTES_PER_MEGABYTE = 1024L * 1024L
 private const val MINIMUM_CACHE_SIZE_BYTES = 1L * BYTES_PER_MEGABYTE
 private const val PARAMETER_CACHE_SIZE = 100L * BYTES_PER_MEGABYTE
 private const val DEFAULT_PAGE_LIST_TTL_MS = 12L * 60L * 60L * 1000L
+private const val IMAGE_WRITE_LOCK_STRIPES = 64
 
 @Serializable
 private data class CachedPageList(
