@@ -92,6 +92,7 @@ import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.reader.novel.NovelReaderBackdropSession
 import eu.kanade.presentation.util.AssistContentScreen
 import eu.kanade.presentation.util.DefaultNavigatorScreenTransition
+import eu.kanade.presentation.util.ProvideBoundedNavigatorSaver
 import eu.kanade.tachiyomi.animesource.model.Hoster
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.core.common.Constants
@@ -265,13 +266,14 @@ class MainActivity : BaseActivity() {
                 val theme by uiPreferences.appTheme().collectAsStateWithLifecycle()
                 val isAurora = theme.isAuroraStyle
 
-                Navigator(
-                    screen = HomeScreen,
-                    disposeBehavior = NavigatorDisposeBehavior(
-                        disposeNestedNavigators = false,
-                        disposeSteps = true,
-                    ),
-                ) { navigator ->
+                ProvideBoundedNavigatorSaver {
+                    Navigator(
+                        screen = HomeScreen,
+                        disposeBehavior = NavigatorDisposeBehavior(
+                            disposeNestedNavigators = false,
+                            disposeSteps = true,
+                        ),
+                    ) { navigator ->
 
                     // Make splash dismiss as soon as the main home content starts rendering its first (light) frame.
                     // Previously ready was set only at the end of handleIntentAction, which delayed splash removal.
@@ -694,6 +696,7 @@ class MainActivity : BaseActivity() {
                             incognito = effectiveIncognito,
                         )
                     } // end deferSideEffects
+                }
                 }
             }
         }

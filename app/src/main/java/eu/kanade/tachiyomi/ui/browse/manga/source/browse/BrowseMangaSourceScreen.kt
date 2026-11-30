@@ -266,7 +266,7 @@ data class BrowseMangaSourceScreen(
                             navigator.push(MangaScreen(manga.id, true))
                         } else {
                             navigator.push(
-                                TitleCarouselScreen(
+                                TitleCarouselScreen.create(
                                     type = TitleCarouselType.Manga,
                                     sourceId = screenModel.source.id,
                                     initialTitleIds = snapshot,

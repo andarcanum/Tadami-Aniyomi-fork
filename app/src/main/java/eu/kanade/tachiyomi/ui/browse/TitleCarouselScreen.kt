@@ -44,6 +44,7 @@ import tachiyomi.domain.source.novel.interactor.GetRemoteNovel
 import tachiyomi.domain.source.novel.service.NovelSourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Which title flavour a carousel page hosts.
@@ -75,13 +76,47 @@ internal enum class TitleCarouselType {
 internal class TitleCarouselScreen(
     private val type: TitleCarouselType,
     private val sourceId: Long,
-    private val initialTitleIds: List<Long>,
-    private val initialIndex: Int,
+    private val initialTitleId: Long,
     private val listingQuery: String?,
-    private val filtersJson: String? = null,
+    private val launchToken: String? = null,
     // CONTROL-7: was a bare Voyager Screen (key = class name) - two carousels in the stack
     // shared one ScreenModelStore holder key; presentation.util.Screen gives a uniqueScreenKey.
 ) : Screen() {
+
+    companion object {
+        /**
+         * Creates a carousel screen keeping unbounded payloads (`initialTitleIds` and serialized
+         * `filtersJson`) out of the Voyager [Screen] saved state. Voyager Java-serializes every
+         * stacked [Screen] into the Activity Bundle on `onStop`; carrying the full paging snapshot
+         * and source filter tree blew the Binder transaction limit (`TransactionTooLargeException`).
+         * After process death, the screen falls back cleanly to [initialTitleId].
+         */
+        fun create(
+            type: TitleCarouselType,
+            sourceId: Long,
+            initialTitleIds: List<Long>,
+            initialIndex: Int,
+            listingQuery: String?,
+            filtersJson: String? = null,
+        ): TitleCarouselScreen {
+            val safeIndex = initialIndex.coerceIn(0, initialTitleIds.lastIndex.coerceAtLeast(0))
+            val initialTitleId = initialTitleIds.getOrNull(safeIndex) ?: -1L
+            val token = TitleCarouselLaunchStore.put(
+                TitleCarouselLaunchPayload(
+                    initialTitleIds = initialTitleIds.toList(),
+                    initialIndex = safeIndex,
+                    filtersJson = filtersJson,
+                ),
+            )
+            return TitleCarouselScreen(
+                type = type,
+                sourceId = sourceId,
+                initialTitleId = initialTitleId,
+                listingQuery = listingQuery,
+                launchToken = token,
+            )
+        }
+    }
 
     @Composable
     override fun Content() {
@@ -92,21 +127,28 @@ internal class TitleCarouselScreen(
         // list reset to initialTitleIds while rememberPagerState restored currentPage: the
         // restore effect then loaded page 1, every id was already known, appended=false set
         // endReached and the carousel stayed permanently truncated after a rotation.
-        // The state lives in a ScreenModel, NOT in the saved instance state: the id list grows
-        // with every listing page fetched, and parceling it into the activity bundle exceeded
-        // the binder transaction limit (TransactionTooLargeException) on long sessions.
+        // The state lives in a ScreenModel, NOT in the saved instance state: both the initial
+        // snapshot and the growing id list + serialized filters can be large and must never be
+        // parceled into the activity bundle (TransactionTooLargeException).
         val state = rememberScreenModel {
+            val launch = TitleCarouselLaunchStore.consume(launchToken)
             TitleCarouselState().apply {
-                titleIds.addAll(initialTitleIds)
-                currentPage = initialIndex
+                if (launch != null && launch.initialTitleIds.isNotEmpty()) {
+                    titleIds.addAll(launch.initialTitleIds)
+                    currentPage = launch.initialIndex.coerceIn(0, launch.initialTitleIds.lastIndex)
+                    filtersJson = launch.filtersJson
+                } else if (initialTitleId >= 0L) {
+                    titleIds.add(initialTitleId)
+                    currentPage = 0
+                }
             }
         }
         val titleIds = state.titleIds
         val pagerState = rememberPagerState(
             initialPage = state.currentPage.coerceIn(0, titleIds.size.coerceAtLeast(1) - 1),
         ) { titleIds.size.coerceAtLeast(1) }
-        val loader = remember(type, sourceId, listingQuery, filtersJson) {
-            TitleCarouselListingLoader(type, sourceId, listingQuery, filtersJson).apply {
+        val loader = remember(type, sourceId, listingQuery, state.filtersJson) {
+            TitleCarouselListingLoader(type, sourceId, listingQuery, state.filtersJson).apply {
                 nextPageKey = state.nextPageKey
                 exhausted = state.exhausted
             }
@@ -218,10 +260,49 @@ internal class TitleCarouselScreen(
  */
 private class TitleCarouselState : ScreenModel {
     val titleIds = mutableStateListOf<Long>()
+    var filtersJson: String? = null
     var nextPageKey: Long = 1L
     var exhausted = false
     var endReached = false
     var currentPage = 0
+}
+
+internal data class TitleCarouselLaunchPayload(
+    val initialTitleIds: List<Long>,
+    val initialIndex: Int,
+    val filtersJson: String?,
+)
+
+/**
+ * Bounded in-memory handoff store for [TitleCarouselScreen] launch payloads so large paging
+ * snapshots and serialized filter trees never enter Voyager's Activity saved-state Bundle.
+ */
+internal object TitleCarouselLaunchStore {
+    private const val MAX_ENTRIES = 16
+    private val nextId = AtomicLong(1L)
+    private val payloads = object : LinkedHashMap<String, TitleCarouselLaunchPayload>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(
+            eldest: MutableMap.MutableEntry<String, TitleCarouselLaunchPayload>?,
+        ): Boolean = size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun put(payload: TitleCarouselLaunchPayload): String {
+        val token = "tc-${nextId.getAndIncrement()}"
+        payloads[token] = payload
+        return token
+    }
+
+    @Synchronized
+    fun consume(token: String?): TitleCarouselLaunchPayload? {
+        if (token == null) return null
+        return payloads.remove(token)
+    }
+
+    @Synchronized
+    fun clear() {
+        payloads.clear()
+    }
 }
 
 /**
