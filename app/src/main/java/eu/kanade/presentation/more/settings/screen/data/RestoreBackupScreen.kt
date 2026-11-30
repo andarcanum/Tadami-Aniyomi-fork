@@ -2,15 +2,20 @@ package eu.kanade.presentation.more.settings.screen.data
 
 import android.content.Context
 import android.net.Uri
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -18,12 +23,15 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.rememberScreenModel
+import cafe.adriel.voyager.core.model.screenModelScope
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.WarningBanner
 import eu.kanade.presentation.more.settings.SettingsScaffold
+import eu.kanade.presentation.more.settings.SettingsUiStyle
 import eu.kanade.presentation.more.settings.canScroll
 import eu.kanade.presentation.more.settings.rememberResolvedSettingsUiStyle
+import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.backup.BackupFileValidator
 import eu.kanade.tachiyomi.data.backup.BackupInspection
@@ -31,7 +39,11 @@ import eu.kanade.tachiyomi.data.backup.BackupOrigin
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestoreJob
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import eu.kanade.tachiyomi.util.system.DeviceUtil
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.LabeledCheckbox
@@ -61,7 +73,7 @@ class RestoreBackupScreen(
                 contentPadding = contentPadding,
                 state = listState,
                 actionLabel = stringResource(MR.strings.action_restore),
-                actionEnabled = state.canRestore && state.options.canRestore(),
+                actionEnabled = !state.isValidating && state.canRestore && state.options.canRestore(),
                 onClickAction = {
                     model.startRestore()
                     navigator.pop()
@@ -70,6 +82,25 @@ class RestoreBackupScreen(
                 if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
                     item {
                         WarningBanner(MR.strings.restore_miui_warning)
+                    }
+                }
+
+                if (state.isValidating) {
+                    item {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 32.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            CircularProgressIndicator(
+                                color = if (uiStyle == SettingsUiStyle.Aurora) {
+                                    AuroraTheme.colors.accent
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -276,6 +307,8 @@ private class RestoreBackupScreenModel(
     private val uri: String,
 ) : StateScreenModel<RestoreBackupScreenModel.State>(State()) {
 
+    private var validateJob: Job? = null
+
     init {
         validate(uri.toUri())
     }
@@ -306,29 +339,43 @@ private class RestoreBackupScreenModel(
     }
 
     private fun validate(uri: Uri) {
-        val results = try {
-            BackupFileValidator(context).validate(uri, state.value.options.importPolicy())
-        } catch (e: Exception) {
-            mutableState.update {
-                it.copy(
-                    error = InvalidRestore(uri, humanReadableError(e)),
-                    canRestore = false,
-                    inspection = null,
-                )
-            }
-            return
-        }
-
+        validateJob?.cancel()
         mutableState.update {
             it.copy(
-                error = if (results.missingSources.isNotEmpty() || results.missingTrackers.isNotEmpty()) {
-                    MissingRestoreComponents(uri, results.missingSources, results.missingTrackers)
-                } else {
-                    null
-                },
-                canRestore = true,
-                inspection = results.inspection,
+                isValidating = true,
+                canRestore = false,
+                error = null,
             )
+        }
+        validateJob = screenModelScope.launch(Dispatchers.IO) {
+            val results = try {
+                BackupFileValidator(context).validate(uri, state.value.options.importPolicy())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                mutableState.update {
+                    it.copy(
+                        isValidating = false,
+                        error = InvalidRestore(uri, humanReadableError(e)),
+                        canRestore = false,
+                        inspection = null,
+                    )
+                }
+                return@launch
+            }
+
+            mutableState.update {
+                it.copy(
+                    isValidating = false,
+                    error = if (results.missingSources.isNotEmpty() || results.missingTrackers.isNotEmpty()) {
+                        MissingRestoreComponents(uri, results.missingSources, results.missingTrackers)
+                    } else {
+                        null
+                    },
+                    canRestore = true,
+                    inspection = results.inspection,
+                )
+            }
         }
     }
 
@@ -352,6 +399,7 @@ private class RestoreBackupScreenModel(
 
     @Immutable
     data class State(
+        val isValidating: Boolean = true,
         val error: Any? = null,
         val canRestore: Boolean = false,
         val options: RestoreOptions = RestoreOptions(),

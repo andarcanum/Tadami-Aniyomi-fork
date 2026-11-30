@@ -21,9 +21,17 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 import tachiyomi.i18n.R as I18nR
 
-class BackupNotifier(private val context: Context) {
+class BackupNotifier(
+    private val context: Context,
+    private val clockMs: () -> Long = System::currentTimeMillis,
+    private val minProgressNotifyIntervalMs: Long = 200L,
+) {
 
     private val preferences: SecurityPreferences by injectLazy()
+    private val progressLock = Any()
+
+    @Volatile
+    private var lastRestoreNotifyAtMs = 0L
 
     private val progressNotificationBuilder = context.notificationBuilder(
         Notifications.CHANNEL_BACKUP_RESTORE_PROGRESS,
@@ -101,35 +109,56 @@ class BackupNotifier(private val context: Context) {
         maxAmount: Int = 100,
         sync: Boolean = false,
     ): NotificationCompat.Builder {
-        val builder = with(progressNotificationBuilder) {
-            val contentTitle = if (sync) {
-                context.stringResource(MR.strings.syncing_library)
+        val contentTitle = if (sync) {
+            context.stringResource(MR.strings.syncing_library)
+        } else {
+            context.stringResource(MR.strings.restoring_backup)
+        }
+        val hideContent = preferences.hideNotificationContent().get()
+        val cancelText = context.stringResource(MR.strings.action_cancel)
+        val cancelIntent = NotificationReceiver.cancelRestorePendingBroadcast(
+            context,
+            Notifications.ID_RESTORE_PROGRESS,
+        )
+
+        val notificationToPost = synchronized(progressLock) {
+            with(progressNotificationBuilder) {
+                setContentTitle(contentTitle)
+
+                if (!hideContent) {
+                    setContentText(content)
+                }
+
+                setProgress(maxAmount, progress, false)
+                setOnlyAlertOnce(true)
+
+                clearActions()
+                addAction(
+                    R.drawable.ic_close_24dp,
+                    cancelText,
+                    cancelIntent,
+                )
+            }
+
+            val notification = progressNotificationBuilder.build()
+            val now = clockMs()
+            val shouldNotify = progress <= 1 ||
+                maxAmount <= 0 ||
+                progress >= maxAmount ||
+                (now - lastRestoreNotifyAtMs) >= minProgressNotifyIntervalMs
+            if (shouldNotify) {
+                lastRestoreNotifyAtMs = now
+                notification
             } else {
-                context.stringResource(MR.strings.restoring_backup)
+                null
             }
-            setContentTitle(contentTitle)
-
-            if (!preferences.hideNotificationContent().get()) {
-                setContentText(content)
-            }
-
-            setProgress(maxAmount, progress, false)
-            setOnlyAlertOnce(true)
-
-            clearActions()
-            addAction(
-                R.drawable.ic_close_24dp,
-                context.stringResource(MR.strings.action_cancel),
-                NotificationReceiver.cancelRestorePendingBroadcast(
-                    context,
-                    Notifications.ID_RESTORE_PROGRESS,
-                ),
-            )
         }
 
-        builder.show(Notifications.ID_RESTORE_PROGRESS)
+        if (notificationToPost != null) {
+            context.notify(Notifications.ID_RESTORE_PROGRESS, notificationToPost)
+        }
 
-        return builder
+        return progressNotificationBuilder
     }
 
     fun showRestoreError(error: String?) {

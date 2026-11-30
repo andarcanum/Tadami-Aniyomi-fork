@@ -172,13 +172,19 @@ class AchievementRestorer(
             backupActivityLog.forEach { backupActivity ->
                 try {
                     val params = backupActivity.toDatabaseParams()
+                    val isLegacyOnlyActivity = backupActivity.level > 0 &&
+                        params.chaptersRead == 0 &&
+                        params.episodesWatched == 0 &&
+                        params.appOpens == 0 &&
+                        params.achievementsUnlocked == 0 &&
+                        params.durationMs == 0L
 
-                    // Use upsertActivityData which handles merging/accumulation
-                    activityDataRepository.upsertActivityData(
+                    // Merge using MAX per field so restoring a backup never overwrites higher local counts
+                    activityDataRepository.mergeActivityData(
                         date = params.date,
                         chaptersRead = params.chaptersRead,
                         episodesWatched = params.episodesWatched,
-                        appOpens = params.appOpens,
+                        appOpens = if (isLegacyOnlyActivity) 1 else params.appOpens,
                         achievementsUnlocked = params.achievementsUnlocked,
                         durationMs = params.durationMs,
                     )

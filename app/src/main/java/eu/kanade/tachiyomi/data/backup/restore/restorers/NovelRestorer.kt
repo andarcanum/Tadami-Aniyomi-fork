@@ -12,6 +12,8 @@ import tachiyomi.data.handlers.novel.NovelDatabaseHandler
 import tachiyomi.domain.book.novel.interactor.UpsertNovelBookState
 import tachiyomi.domain.book.novel.model.NovelBookState
 import tachiyomi.domain.category.novel.interactor.GetNovelCategories
+import tachiyomi.domain.discovery.model.DiscoveryMediaType
+import tachiyomi.domain.discovery.service.DiscoveryMutationFence
 import tachiyomi.domain.entries.novel.interactor.GetNovelByUrlAndSourceId
 import tachiyomi.domain.entries.novel.interactor.NovelFetchInterval
 import tachiyomi.domain.entries.novel.model.Novel
@@ -51,26 +53,31 @@ class NovelRestorer(
         backupNovel: BackupNovel,
         backupCategories: List<BackupCategory>,
     ) {
-        handler.await(inTransaction = true) { db ->
-            val dbNovel = findExistingNovel(backupNovel)
-            val novel = backupNovel.getNovelImpl()
-            val restoredNovel = if (dbNovel == null) {
-                restoreNewNovel(novel)
-            } else {
-                restoreExistingNovel(backupNovel, novel, dbNovel)
-            }
+        val restoredNovel = DiscoveryMutationFence.withMutation(DiscoveryMediaType.NOVEL) {
+            handler.await(inTransaction = true) { db ->
+                val dbNovel = findExistingNovel(backupNovel)
+                val novel = backupNovel.getNovelImpl()
+                val restoredNovel = if (dbNovel == null) {
+                    restoreNewNovel(novel)
+                } else {
+                    restoreExistingNovel(backupNovel, novel, dbNovel)
+                }
 
-            restoreNovelDetails(
-                novel = restoredNovel,
-                chapters = backupNovel.chapters,
-                categories = backupNovel.categories,
-                backupCategories = backupCategories,
-                history = backupNovel.history,
-                excludedScanlators = backupNovel.excludedScanlators,
-                bookState = backupNovel.bookState,
-                highlights = backupNovel.highlights,
-            )
+                restoreNovelDetails(
+                    novel = restoredNovel,
+                    chapters = backupNovel.chapters,
+                    categories = backupNovel.categories,
+                    backupCategories = backupCategories,
+                    history = backupNovel.history,
+                    excludedScanlators = backupNovel.excludedScanlators,
+                    bookState = backupNovel.bookState,
+                    highlights = backupNovel.highlights,
+                )
+            }
         }
+        // Recompute the expected next release date from the restored chapter rhythm so restored
+        // novels appear in the Upcoming calendar right away (parity with MangaRestorer).
+        updateNovelUseCase.awaitUpdateFetchInterval(restoredNovel, now, currentFetchWindow)
     }
 
     private suspend fun findExistingNovel(backupNovel: BackupNovel): Novel? {
@@ -320,9 +327,6 @@ class NovelRestorer(
         restoreExcludedScanlators(novel, excludedScanlators)
         restoreBookState(novel, bookState)
         restoreHighlights(novel, highlights)
-        // Recompute the expected next release date from the restored chapter rhythm so restored
-        // novels appear in the Upcoming calendar right away (parity with MangaRestorer).
-        updateNovelUseCase.awaitUpdateFetchInterval(novel, now, currentFetchWindow)
         return novel
     }
 

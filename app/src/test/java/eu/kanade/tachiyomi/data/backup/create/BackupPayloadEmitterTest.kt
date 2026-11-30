@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.backup.create
 
+import eu.kanade.tachiyomi.data.backup.BackupDetector
 import eu.kanade.tachiyomi.data.backup.BackupOrigin
 import eu.kanade.tachiyomi.data.backup.contentSummary
 import eu.kanade.tachiyomi.data.backup.models.Backup
@@ -29,10 +30,12 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
 import eu.kanade.tachiyomi.data.backup.models.BackupStats
 import eu.kanade.tachiyomi.data.backup.models.BackupUserProfile
 import eu.kanade.tachiyomi.data.backup.models.BooleanPreferenceValue
+import eu.kanade.tachiyomi.data.backup.models.MediaRoutingPolicy
 import eu.kanade.tachiyomi.data.backup.models.MihonBackup
 import eu.kanade.tachiyomi.data.backup.models.toMihonBackup
 import kotlinx.serialization.protobuf.ProtoBuf
 import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.ByteArrayOutputStream
@@ -87,6 +90,28 @@ class BackupPayloadEmitterTest {
             expected = backup.contentSummary(),
             expectedOrigin = BackupOrigin.TADAMI,
         )
+    }
+
+    @Test
+    fun `sister stream with manga and novels restores separate manga and novel lists via manifest`() {
+        val backup = Backup(
+            backupManga = listOf(BackupManga(source = 1, url = "/manga", title = "Manga title")),
+            backupNovel = listOf(BackupNovel(source = 3, url = "/novel", title = "Novel title")),
+        )
+        val streamed = ByteArrayOutputStream()
+            .also { BackupPayloadEmitter.emitSister(backup, ProtoBuf, it) }
+            .toByteArray()
+
+        assertEquals(BackupOrigin.TADAMI_SISTER, BackupDetector.detectOrigin(streamed))
+
+        val decoded = ProtoBuf.decodeFromByteArray(MihonBackup.serializer(), streamed)
+        val routed = MediaRoutingPolicy
+            .RestoreFromTadamiManifest(decoded.validManifestHints().orEmpty())
+            .route(decoded.toTadamiBackup())
+
+        assertEquals(0, routed.ambiguousEntries)
+        assertEquals(listOf("Manga title"), routed.backup.backupManga.map { it.title })
+        assertEquals(listOf("Novel title"), routed.backup.backupNovel.map { it.title })
     }
 
     private fun store(prefix: String) = BackupExtensionStore(

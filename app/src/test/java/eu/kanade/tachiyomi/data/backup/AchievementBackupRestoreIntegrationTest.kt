@@ -539,6 +539,69 @@ class AchievementBackupRestoreIntegrationTest {
         }
     }
 
+    @Test
+    fun `restoreActivityLog uses MAX merge and does not overwrite higher local counts`() = runTest {
+        val today = LocalDate.now()
+        activityRepository.upsertActivityData(
+            date = today,
+            chaptersRead = 20,
+            episodesWatched = 10,
+            appOpens = 5,
+            achievementsUnlocked = 1,
+            durationMs = 1200000L,
+        )
+
+        val backupActivity = listOf(
+            BackupDayActivity(
+                date = today.toString(),
+                level = 2,
+                type = 2,
+                chaptersRead = 5,
+                episodesWatched = 15,
+                appOpens = 2,
+                achievementsUnlocked = 0,
+                durationMs = 300000L,
+            ),
+        )
+
+        restorer.restoreAchievements(
+            backupAchievements = emptyList(),
+            backupUserProfile = null,
+            backupActivityLog = backupActivity,
+            backupStats = null,
+        )
+
+        val record = database.activityLogQueries.getActivityForDate(today.toString()).executeAsOne()
+        assertEquals(20, record.chapters_read.toInt())
+        assertEquals(15, record.episodes_watched.toInt())
+        assertEquals(5, record.app_opens.toInt())
+        assertEquals(1, record.achievements_unlocked.toInt())
+        assertEquals(1200000L, record.duration_ms)
+    }
+
+    @Test
+    fun `restoreActivityLog preserves legacy level greater than zero days`() = runTest {
+        val today = LocalDate.now()
+        val legacyActivity = listOf(
+            BackupDayActivity(
+                date = today.toString(),
+                level = 3,
+                type = 1,
+            ),
+        )
+
+        restorer.restoreAchievements(
+            backupAchievements = emptyList(),
+            backupUserProfile = null,
+            backupActivityLog = legacyActivity,
+            backupStats = null,
+        )
+
+        val restored = activityRepository.getActivityData(days = 1).first()
+        assertEquals(1, restored.size)
+        assertTrue(restored.single().level > 0)
+    }
+
     // Helper methods
     private fun createTestAchievement(id: String): Achievement {
         return Achievement(

@@ -27,5 +27,20 @@ interface ActivityDataRepository {
         achievementsUnlocked: Int,
         durationMs: Long,
     )
+    suspend fun mergeActivityData(
+        date: LocalDate,
+        chaptersRead: Int,
+        episodesWatched: Int,
+        appOpens: Int,
+        achievementsUnlocked: Int,
+        durationMs: Long,
+    ) = upsertActivityData(
+        date = date,
+        chaptersRead = chaptersRead,
+        episodesWatched = episodesWatched,
+        appOpens = appOpens,
+        achievementsUnlocked = achievementsUnlocked,
+        durationMs = durationMs,
+    )
     suspend fun deleteAllActivityData()
 }

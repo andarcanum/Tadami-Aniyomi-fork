@@ -108,4 +108,27 @@ class BackupOptionsTest {
 
         options.canCreate() shouldBe true
     }
+
+    @Test
+    fun `canCreate returns true when only extensions is enabled`() {
+        val options = BackupOptions(
+            libraryEntries = false,
+            backupManga = false,
+            backupAnime = false,
+            backupNovel = false,
+            categories = false,
+            appSettings = false,
+            extensionRepoSettings = false,
+            customButton = false,
+            sourceSettings = false,
+            extensions = true,
+            achievements = false,
+            stats = false,
+            reelsFavorites = false,
+            reelsFollows = false,
+            discoveryData = false,
+        )
+
+        options.canCreate() shouldBe true
+    }
 }

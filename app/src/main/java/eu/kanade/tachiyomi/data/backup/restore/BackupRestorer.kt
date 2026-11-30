@@ -123,6 +123,16 @@ class BackupRestorer(
 
     private fun advanceProgress(): Int = restoreProgress.incrementAndGet()
 
+    private fun notifyRestoreProgressSafely(content: String, progress: Int, maxAmount: Int) {
+        try {
+            notifier.showRestoreProgress(content, progress, maxAmount, isSync)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Notification failures must not abort an in-progress restore.
+        }
+    }
+
     private fun expect(type: String, amount: Int) {
         if (amount <= 0) return
         expectedByType.getOrPut(type) { AtomicInteger(0) }.addAndGet(amount)
@@ -186,6 +196,13 @@ class BackupRestorer(
     }
 
     internal suspend fun restoreFromFile(uri: Uri, options: RestoreOptions) {
+        restoreAmount = 0
+        restoreProgress.set(0)
+        errors.clear()
+        expectedByType.clear()
+        restoredByType.clear()
+        failedByType.clear()
+
         val decoded = decodeBackup(uri, options.importPolicy())
         val backup = decoded.backup
 
@@ -208,27 +225,30 @@ class BackupRestorer(
         val shouldRestoreManga = options.libraryEntries && options.restoreManga
         val shouldRestoreAnime = options.libraryEntries && options.restoreAnime
         val shouldRestoreNovel = options.libraryEntries && options.restoreNovel
-        val includeAllCategories = !options.libraryEntries
-        val shouldRestoreMangaCategories = options.categories && (includeAllCategories || options.restoreManga)
-        val shouldRestoreAnimeCategories = options.categories && (includeAllCategories || options.restoreAnime)
-        val shouldRestoreNovelCategories = options.categories && (includeAllCategories || options.restoreNovel)
+        val includeAllMediaTypes = !options.libraryEntries
+        val shouldRestoreMangaCategories = options.categories && (includeAllMediaTypes || options.restoreManga)
+        val shouldRestoreAnimeCategories = options.categories && (includeAllMediaTypes || options.restoreAnime)
+        val shouldRestoreNovelCategories = options.categories && (includeAllMediaTypes || options.restoreNovel)
 
         // Stores are written to both the store fields and the legacy repo fields so an older build
         // can still read them; replaying both would insert every store twice.
-        val animeExtensionStoreBackups = if (options.restoreAnime) backup.backupAnimeExtensionStore else emptyList()
-        val mangaExtensionStoreBackups = if (options.restoreManga) backup.backupMangaExtensionStore else emptyList()
-        val novelExtensionStoreBackups = if (options.restoreNovel) backup.backupNovelExtensionStore else emptyList()
-        val animeExtensionRepoBackups = if (options.restoreAnime) {
+        val animeExtensionStoreBackups =
+            if (includeAllMediaTypes || options.restoreAnime) backup.backupAnimeExtensionStore else emptyList()
+        val mangaExtensionStoreBackups =
+            if (includeAllMediaTypes || options.restoreManga) backup.backupMangaExtensionStore else emptyList()
+        val novelExtensionStoreBackups =
+            if (includeAllMediaTypes || options.restoreNovel) backup.backupNovelExtensionStore else emptyList()
+        val animeExtensionRepoBackups = if (includeAllMediaTypes || options.restoreAnime) {
             legacyExtensionRepoBackupsToRestore(backup.backupAnimeExtensionRepo, animeExtensionStoreBackups)
         } else {
             emptyList()
         }
-        val mangaExtensionRepoBackups = if (options.restoreManga) {
+        val mangaExtensionRepoBackups = if (includeAllMediaTypes || options.restoreManga) {
             legacyExtensionRepoBackupsToRestore(backup.backupMangaExtensionRepo, mangaExtensionStoreBackups)
         } else {
             emptyList()
         }
-        val novelExtensionRepoBackups = if (options.restoreNovel) {
+        val novelExtensionRepoBackups = if (includeAllMediaTypes || options.restoreNovel) {
             legacyExtensionRepoBackupsToRestore(backup.backupNovelExtensionRepo, novelExtensionStoreBackups)
         } else {
             emptyList()
@@ -474,33 +494,30 @@ class BackupRestorer(
             if (backupAnimeCategories.isNotEmpty()) {
                 animeCategoriesRestorer(backupAnimeCategories)
             }
-            notifier.showRestoreProgress(
+            notifyRestoreProgressSafely(
                 context.stringResource(MR.strings.categories),
                 advanceProgress(),
                 restoreAmount,
-                isSync,
             )
         }
         if (restoreMangaCategories) {
             if (backupMangaCategories.isNotEmpty()) {
                 mangaCategoriesRestorer(backupMangaCategories)
             }
-            notifier.showRestoreProgress(
+            notifyRestoreProgressSafely(
                 context.stringResource(MR.strings.categories),
                 advanceProgress(),
                 restoreAmount,
-                isSync,
             )
         }
         if (restoreNovelCategories) {
             if (backupNovelCategories.isNotEmpty()) {
                 novelCategoriesRestorer(backupNovelCategories)
             }
-            notifier.showRestoreProgress(
+            notifyRestoreProgressSafely(
                 context.stringResource(MR.strings.categories),
                 advanceProgress(),
                 restoreAmount,
-                isSync,
             )
         }
     }
@@ -509,23 +526,31 @@ class BackupRestorer(
         backupAnimes: List<BackupAnime>,
         backupAnimeCategories: List<BackupCategory>,
     ) = launch {
-        animeRestorer.sortByNew(backupAnimes)
-            .forEach {
-                ensureActive()
+        val seasonsByParentId = backupAnimes
+            .filter { it.parentId != null }
+            .groupBy { it.parentId!! }
+        val orderedAnimes = animeRestorer.sortByNew(backupAnimes)
+            .sortedBy { it.parentId != null }
+        val restoredIdByBackupId = mutableMapOf<Long, Long>()
 
-                val seasons = backupAnimes.filter { s -> s.parentId == it.id }
-                try {
-                    animeRestorer.restore(it, backupAnimeCategories, seasons)
-                    markRestored(TYPE_ANIME)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    markFailed(TYPE_ANIME)
-                    val sourceName = animeSourceMapping[it.source] ?: it.source.toString()
-                    errors.add(Date() to "${it.title} [$sourceName]: ${e.message}")
-                }
+        orderedAnimes.forEach {
+            ensureActive()
 
-                notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+            val seasons = it.id?.let(seasonsByParentId::get).orEmpty()
+            val resolvedParentId = it.parentId?.let(restoredIdByBackupId::get)
+            try {
+                val restoredId = animeRestorer.restore(it, backupAnimeCategories, seasons, resolvedParentId)
+                it.id?.let { oldId -> restoredIdByBackupId[oldId] = restoredId }
+                markRestored(TYPE_ANIME)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                markFailed(TYPE_ANIME)
+                val sourceName = animeSourceMapping[it.source] ?: it.source.toString()
+                errors.add(Date() to "${it.title} [$sourceName]: ${e.message}")
             }
+
+            notifyRestoreProgressSafely(it.title, advanceProgress(), restoreAmount)
+        }
     }
 
     private fun CoroutineScope.restoreManga(
@@ -546,7 +571,7 @@ class BackupRestorer(
                     errors.add(Date() to "${it.title} [$sourceName]: ${e.message}")
                 }
 
-                notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+                notifyRestoreProgressSafely(it.title, advanceProgress(), restoreAmount)
             }
     }
 
@@ -568,7 +593,7 @@ class BackupRestorer(
                     errors.add(Date() to "${it.title} [$sourceName]: ${e.message}")
                 }
 
-                notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+                notifyRestoreProgressSafely(it.title, advanceProgress(), restoreAmount)
             }
     }
 
@@ -585,7 +610,7 @@ class BackupRestorer(
                     Date() to "Anime series '${it.title}': ${e.message}",
                 )
             }
-            notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+            notifyRestoreProgressSafely(it.title, advanceProgress(), restoreAmount)
         }
     }
 
@@ -602,7 +627,7 @@ class BackupRestorer(
                     Date() to "Manga series '${it.title}': ${e.message}",
                 )
             }
-            notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+            notifyRestoreProgressSafely(it.title, advanceProgress(), restoreAmount)
         }
     }
 
@@ -619,7 +644,7 @@ class BackupRestorer(
                     Date() to "Novel series '${it.title}': ${e.message}",
                 )
             }
-            notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+            notifyRestoreProgressSafely(it.title, advanceProgress(), restoreAmount)
         }
     }
 
@@ -658,11 +683,10 @@ class BackupRestorer(
             errors.add(Date() to "AI translator: configuration could not be restored")
         }
         if (backup != null) {
-            notifier.showRestoreProgress(
+            notifyRestoreProgressSafely(
                 context.stringResource(MR.strings.app_settings),
                 advanceProgress(),
                 restoreAmount,
-                isSync,
             )
         }
     }
@@ -681,11 +705,10 @@ class BackupRestorer(
             backupNovelCategories = novelCategories,
         )
 
-        notifier.showRestoreProgress(
+        notifyRestoreProgressSafely(
             context.stringResource(MR.strings.app_settings),
             advanceProgress(),
             restoreAmount,
-            isSync,
         )
     }
 
@@ -693,11 +716,10 @@ class BackupRestorer(
         ensureActive()
         preferenceRestorer.restoreSource(preferences)
 
-        notifier.showRestoreProgress(
+        notifyRestoreProgressSafely(
             context.stringResource(MR.strings.source_settings),
             advanceProgress(),
             restoreAmount,
-            isSync,
         )
     }
 
@@ -719,11 +741,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
 
@@ -740,11 +761,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
 
@@ -761,11 +781,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
     }
@@ -788,11 +807,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
 
@@ -809,11 +827,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
 
@@ -830,11 +847,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
     }
@@ -843,11 +859,10 @@ class BackupRestorer(
         ensureActive()
         customButtonRestorer(customButtons)
 
-        notifier.showRestoreProgress(
+        notifyRestoreProgressSafely(
             context.stringResource(AYMR.strings.custom_button_settings),
             advanceProgress(),
             restoreAmount,
-            isSync,
         )
     }
 
@@ -855,11 +870,10 @@ class BackupRestorer(
         ensureActive()
         extensionsRestorer.restoreExtensions(extensions)
 
-        notifier.showRestoreProgress(
+        notifyRestoreProgressSafely(
             context.stringResource(MR.strings.source_settings),
             advanceProgress(),
             restoreAmount,
-            isSync,
         )
     }
 

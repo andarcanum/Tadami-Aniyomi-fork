@@ -43,6 +43,11 @@ data class BackupInspection(
     val hasExtensions: Boolean,
     val hasAchievements: Boolean,
     val hasExtensionRepos: Boolean,
+    val hasDiscoveryData: Boolean = false,
+    val hasReelsData: Boolean = false,
+    val hasCustomButtons: Boolean = false,
+    val hasFeeds: Boolean = false,
+    val hasTranslationConfig: Boolean = false,
     val ambiguousSourceIds: Int = 0,
 ) {
 
@@ -55,7 +60,12 @@ data class BackupInspection(
             !hasSourceSettings &&
             !hasExtensions &&
             !hasAchievements &&
-            !hasExtensionRepos
+            !hasExtensionRepos &&
+            !hasDiscoveryData &&
+            !hasReelsData &&
+            !hasCustomButtons &&
+            !hasFeeds &&
+            !hasTranslationConfig
 
     /**
      * Whether the "this is an old Tadami sister backup" opt-in may be offered for this file.
@@ -90,6 +100,16 @@ data class BackupInspection(
                     backup.backupMangaExtensionStore.isNotEmpty() ||
                     backup.backupAnimeExtensionStore.isNotEmpty() ||
                     backup.backupNovelExtensionStore.isNotEmpty(),
+                hasDiscoveryData = backup.backupDiscoveryHidden.isNotEmpty() ||
+                    backup.backupDiscoveryBlacklistTags.isNotEmpty() ||
+                    backup.backupDiscoverySignals.isNotEmpty() ||
+                    backup.backupDiscoveryTitleMemory.isNotEmpty() ||
+                    backup.backupDiscoveryTasteResetEpochs.isNotEmpty(),
+                hasReelsData = backup.backupReelsFavorites.isNotEmpty() ||
+                    backup.backupReelsFollows.isNotEmpty(),
+                hasCustomButtons = backup.backupCustomButton.isNotEmpty(),
+                hasFeeds = backup.backupFeeds.isNotEmpty(),
+                hasTranslationConfig = backup.backupTranslationConfiguration != null,
                 ambiguousSourceIds = ambiguousSourceIds,
             )
         }
