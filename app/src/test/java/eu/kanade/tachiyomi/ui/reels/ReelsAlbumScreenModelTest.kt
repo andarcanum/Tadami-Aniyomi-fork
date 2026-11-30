@@ -31,6 +31,7 @@ import tachiyomi.domain.reels.anime.repository.ReelsAlbumRepository
 import tachiyomi.domain.reels.anime.repository.ReelsWatchRepository
 import tachiyomi.domain.source.anime.model.StubAnimeSource
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
+import java.util.Date
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReelsAlbumScreenModelTest {
@@ -88,12 +89,13 @@ class ReelsAlbumScreenModelTest {
     private fun buildModel(
         source: AnimeSource,
         albumRepository: ReelsAlbumRepository = FakeAlbumRepository(),
+        watchRepository: ReelsWatchRepository = FakeReelsWatchRepository(),
     ) = ReelsAlbumScreenModel(
         sourceId = source.id,
         albumId = "album-1",
         albumName = "Album One",
         albumRepository = albumRepository,
-        watchRepository = FakeReelsWatchRepository(),
+        watchRepository = watchRepository,
         sourceManager = sourceManagerOf(source),
         ioDispatcher = testDispatcher,
     )
@@ -265,6 +267,204 @@ class ReelsAlbumScreenModelTest {
             model.state.value.canLoadMore shouldBe false
         }
 
+    @Test
+    fun `refresh prepends new head videos without wiping old items or resetting bottom pagination`() =
+        runTest(testDispatcher) {
+            var refreshTriggered = false
+            val source = RecordingAlbumSource { page, _ ->
+                if (!refreshTriggered) {
+                    when (page) {
+                        1 -> FeedPage(listOf(videoItem("a1"), videoItem("a2")), hasNextPage = true, nextCursor = "C2")
+                        else -> FeedPage(listOf(videoItem("a3")), hasNextPage = false)
+                    }
+                } else {
+                    when (page) {
+                        1 -> FeedPage(
+                            listOf(videoItem("n1"), videoItem("n2"), videoItem("a1")),
+                            hasNextPage = true,
+                            nextCursor = "C_NEW",
+                        )
+                        else -> FeedPage(listOf(videoItem("a3")), hasNextPage = false)
+                    }
+                }
+            }
+            val model = buildModel(source)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            model.state.value.items.map { it.id } shouldBe listOf("a1", "a2")
+            model.state.value.nextPage shouldBe 2
+            model.state.value.nextCursor shouldBe "C2"
+            model.state.value.canLoadMore shouldBe true
+
+            refreshTriggered = true
+            model.refresh()
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            model.state.value.items.map { it.id } shouldBe listOf("n1", "n2", "a1", "a2")
+            model.state.value.refreshResult?.addedCount shouldBe 2
+            model.state.value.refreshError shouldBe null
+            model.state.value.isRefreshing shouldBe false
+            model.state.value.nextPage shouldBe 2
+            model.state.value.nextCursor shouldBe "C2"
+            model.state.value.canLoadMore shouldBe true
+
+            // Bottom pagination continues from page 2 / cursor C2 without duplicates.
+            model.loadMore()
+            testDispatcher.scheduler.advanceUntilIdle()
+            model.state.value.items.map { it.id } shouldBe listOf("n1", "n2", "a1", "a2", "a3")
+            model.state.value.canLoadMore shouldBe false
+        }
+
+    @Test
+    fun `refresh walks multiple head pages until hitting a known video and respects the page cap`() =
+        runTest(testDispatcher) {
+            var headUpdated = false
+            val source = RecordingAlbumSource { page, _ ->
+                if (!headUpdated) {
+                    FeedPage(listOf(videoItem("old1")), hasNextPage = true)
+                } else {
+                    when (page) {
+                        1 -> FeedPage(listOf(videoItem("new1"), videoItem("new2")), hasNextPage = true)
+                        2 -> FeedPage(listOf(videoItem("new3"), videoItem("new4")), hasNextPage = true)
+                        3 -> FeedPage(listOf(videoItem("new5"), videoItem("new6")), hasNextPage = true)
+                        else -> FeedPage(listOf(videoItem("new7")), hasNextPage = false)
+                    }
+                }
+            }
+            val model = buildModel(source)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            headUpdated = true
+            model.refresh()
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            // Capped at 3 head pages; old1 remains at the bottom.
+            model.state.value.items.map { it.id } shouldBe
+                listOf("new1", "new2", "new3", "new4", "new5", "new6", "old1")
+            model.state.value.refreshResult?.addedCount shouldBe 6
+        }
+
+    @Test
+    fun `refresh with no new videos preserves items and reports zero addedCount`() = runTest(testDispatcher) {
+        val source = RecordingAlbumSource { _, _ ->
+            FeedPage(listOf(videoItem("a1"), videoItem("a2")), hasNextPage = false)
+        }
+        val model = buildModel(source)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.refresh()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.state.value.items.map { it.id } shouldBe listOf("a1", "a2")
+        model.state.value.refreshResult?.addedCount shouldBe 0
+        model.state.value.isRefreshing shouldBe false
+    }
+
+    @Test
+    fun `refresh failure keeps existing items intact and surfaces refreshError`() = runTest(testDispatcher) {
+        var shouldFail = false
+        val source = RecordingAlbumSource { _, _ ->
+            if (shouldFail) throw IllegalStateException("refresh failed")
+            FeedPage(listOf(videoItem("a1"), videoItem("a2")), hasNextPage = true)
+        }
+        val model = buildModel(source)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        shouldFail = true
+        model.refresh()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.state.value.items.map { it.id } shouldBe listOf("a1", "a2")
+        model.state.value.refreshError shouldBe "refresh failed"
+        model.state.value.isRefreshing shouldBe false
+        model.state.value.canLoadMore shouldBe true
+
+        model.onRefreshErrorShown()
+        model.state.value.refreshError shouldBe null
+    }
+
+    @Test
+    fun `refresh on empty album populates items and initializes pagination`() = runTest(testDispatcher) {
+        var emptyInitial = true
+        val source = RecordingAlbumSource { page, _ ->
+            if (emptyInitial) {
+                FeedPage(emptyList(), hasNextPage = false)
+            } else {
+                when (page) {
+                    1 -> FeedPage(listOf(videoItem("a1")), hasNextPage = true, nextCursor = "C1")
+                    else -> FeedPage(listOf(videoItem("a2")), hasNextPage = false)
+                }
+            }
+        }
+        val model = buildModel(source)
+        testDispatcher.scheduler.advanceUntilIdle()
+        model.state.value.items.shouldBeEmpty()
+
+        emptyInitial = false
+        model.refresh()
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.state.value.items.map { it.id } shouldBe listOf("a1")
+        model.state.value.refreshResult?.addedCount shouldBe 1
+        model.state.value.nextPage shouldBe 2
+        model.state.value.nextCursor shouldBe "C1"
+        model.state.value.canLoadMore shouldBe true
+    }
+
+    @Test
+    fun `watch history populates fallback watchDurations for same source only`() = runTest(testDispatcher) {
+        val watchRepo = FakeReelsWatchRepository()
+        val source = RecordingAlbumSource { _, _ ->
+            FeedPage(listOf(videoItem("v1"), videoItem("v2")), hasNextPage = false)
+        }
+        val model = buildModel(source, watchRepository = watchRepo)
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        watchRepo.upsert(
+            ReelsWatchEntry(
+                videoId = "v1",
+                sourceId = source.id,
+                title = "V1",
+                author = null,
+                videoUrl = "https://example.com/v1.mp4",
+                posterUrl = null,
+                webUrl = null,
+                positionMs = 5_000L,
+                durationSec = 42.0,
+                watchedAt = Date(),
+            ),
+        )
+        watchRepo.upsert(
+            ReelsWatchEntry(
+                videoId = "v2",
+                sourceId = source.id + 1,
+                title = "Other Source",
+                author = null,
+                videoUrl = "https://example.com/v2.mp4",
+                posterUrl = null,
+                webUrl = null,
+                positionMs = 1_000L,
+                durationSec = 99.0,
+                watchedAt = Date(),
+            ),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.state.value.watchDurations shouldBe mapOf("v1" to 42.0f)
+    }
+
+    @Test
+    fun `formatReelsDuration handles null, non-positive, sub-second, mm_ss, and h_mm_ss`() {
+        formatReelsDuration(null) shouldBe null
+        formatReelsDuration(0f) shouldBe null
+        formatReelsDuration(-5f) shouldBe null
+        formatReelsDuration(Float.NaN) shouldBe null
+        formatReelsDuration(0.4f) shouldBe "0:01"
+        formatReelsDuration(15f) shouldBe "0:15"
+        formatReelsDuration(75f) shouldBe "1:15"
+        formatReelsDuration(3661f) shouldBe "1:01:01"
+    }
+
     private class FakeAlbumRepository : ReelsAlbumRepository {
         private val albums = mutableMapOf<Pair<String, Long>, ReelsAlbum>()
         private val bySource = mutableMapOf<Long, MutableStateFlow<List<ReelsAlbum>>>()
@@ -307,20 +507,26 @@ class ReelsAlbumScreenModelTest {
 
     private class FakeReelsWatchRepository : ReelsWatchRepository {
         private val entries = mutableMapOf<Pair<String, Long>, ReelsWatchEntry>()
+        private val flow = MutableStateFlow<List<ReelsWatchEntry>>(emptyList())
 
-        override fun subscribeAll(): Flow<List<ReelsWatchEntry>> = MutableStateFlow(entries.values.toList())
+        override fun subscribeAll(): Flow<List<ReelsWatchEntry>> = flow
 
         override suspend fun getByVideo(videoId: String, sourceId: Long): ReelsWatchEntry? =
             entries[videoId to sourceId]
 
         override suspend fun upsert(entry: ReelsWatchEntry) {
             entries[entry.videoId to entry.sourceId] = entry
+            flow.value = entries.values.toList()
         }
 
         override suspend fun delete(videoId: String, sourceId: Long) {
             entries.remove(videoId to sourceId)
+            flow.value = entries.values.toList()
         }
 
-        override suspend fun deleteAll() = entries.clear()
+        override suspend fun deleteAll() {
+            entries.clear()
+            flow.value = emptyList()
+        }
     }
 }

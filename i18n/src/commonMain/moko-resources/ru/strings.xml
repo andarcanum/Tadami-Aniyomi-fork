@@ -1884,6 +1884,9 @@
     <string name="reels_album_search_loaded">Загружено видео: %1$d · есть ещё</string>
     <string name="reels_album_search_empty">Среди загруженных видео нет совпадений</string>
     <string name="reels_album_search_load_more">Загрузить ещё видео</string>
+    <string name="reels_album_refresh_added">Добавлено новых видео: %1$d</string>
+    <string name="reels_album_refresh_no_new">Новых видео нет</string>
+    <string name="reels_album_refresh_error">Не удалось обновить альбом</string>
     <string name="reels_filter_title">Фильтры и сортировка</string>
     <string name="reels_filter_source_filters">Фильтры источника</string>
     <string name="reels_filter_section_sort">Сортировка</string>

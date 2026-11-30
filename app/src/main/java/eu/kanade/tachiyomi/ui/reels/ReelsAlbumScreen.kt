@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.reels
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,9 +50,13 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -62,13 +67,18 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import coil3.compose.AsyncImage
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.animesource.model.ShortVideoItem
 import eu.kanade.tachiyomi.ui.browse.anime.source.browse.SourceFilterAnimeDialog
 import eu.kanade.tachiyomi.ui.reels.components.ReelsErrorState
 import eu.kanade.tachiyomi.ui.reels.components.ReelsLocalFilterSheet
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
+import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * One saved album's content (device feature, sign-off prototype): a 3-column preview grid of
@@ -168,8 +178,11 @@ data class ReelsAlbumScreen(
                     }
                 }
         }
+        val context = LocalContext.current
         val snackbarHostState = remember { SnackbarHostState() }
         val retryLabel = stringResource(MR.strings.action_retry)
+        val noNewVideosLabel = stringResource(MR.strings.reels_album_refresh_no_new)
+        val refreshErrorFallback = stringResource(MR.strings.reels_album_refresh_error)
         // Append failures keep the loaded grid: they surface transiently with an explicit
         // retry of the SAME page/cursor (pagination inputs were not advanced).
         LaunchedEffect(state.pageError) {
@@ -181,6 +194,39 @@ data class ReelsAlbumScreen(
                 )
                 screenModel.onPageErrorShown()
                 if (result == SnackbarResult.ActionPerformed) screenModel.loadMore()
+            }
+        }
+        LaunchedEffect(state.refreshResult) {
+            state.refreshResult?.let { result ->
+                try {
+                    if (result.addedCount > 0) {
+                        if (filtered.isNotEmpty()) {
+                            gridState.animateScrollToItem(0)
+                        }
+                        snackbarHostState.showSnackbar(
+                            message = context.stringResource(MR.strings.reels_album_refresh_added, result.addedCount),
+                            duration = SnackbarDuration.Short,
+                        )
+                    } else {
+                        snackbarHostState.showSnackbar(
+                            message = noNewVideosLabel,
+                            duration = SnackbarDuration.Short,
+                        )
+                    }
+                } finally {
+                    screenModel.onRefreshResultShown()
+                }
+            }
+        }
+        LaunchedEffect(state.refreshError) {
+            state.refreshError?.let { message ->
+                val result = snackbarHostState.showSnackbar(
+                    message = message.ifBlank { refreshErrorFallback },
+                    actionLabel = retryLabel,
+                    duration = SnackbarDuration.Long,
+                )
+                screenModel.onRefreshErrorShown()
+                if (result == SnackbarResult.ActionPerformed) screenModel.refresh()
             }
         }
 
@@ -287,107 +333,124 @@ data class ReelsAlbumScreen(
                     onRetry = screenModel::loadMore,
                     modifier = Modifier.padding(paddingValues),
                 )
-                state.items.isEmpty() -> EmptyScreen(
-                    stringRes = MR.strings.reels_feed_empty,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                else -> LazyVerticalGrid(
-                    columns = GridCells.Fixed(3),
-                    state = gridState,
+                state.items.isEmpty() -> PullRefresh(
+                    refreshing = state.isRefreshing,
+                    enabled = !state.unsupported,
+                    onRefresh = screenModel::refresh,
                     modifier = Modifier.fillMaxSize().padding(paddingValues),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (hasLocalConstraint) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
-                            val headerText = if (filtered.size != state.items.size) {
-                                "${filtered.size} / ${stringResource(
-                                    MR.strings.reels_album_search_loaded,
-                                    state.items.size,
-                                )}"
-                            } else {
-                                stringResource(MR.strings.reels_album_search_loaded, filtered.size)
+                    EmptyScreen(
+                        stringRes = MR.strings.reels_feed_empty,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                else -> PullRefresh(
+                    refreshing = state.isRefreshing,
+                    enabled = !state.unsupported,
+                    onRefresh = screenModel::refresh,
+                    modifier = Modifier.fillMaxSize().padding(paddingValues),
+                ) {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(3),
+                        state = gridState,
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (hasLocalConstraint) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                val headerText = if (filtered.size != state.items.size) {
+                                    "${filtered.size} / ${stringResource(
+                                        MR.strings.reels_album_search_loaded,
+                                        state.items.size,
+                                    )}"
+                                } else {
+                                    stringResource(MR.strings.reels_album_search_loaded, filtered.size)
+                                }
+                                Text(
+                                    text = headerText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                                )
                             }
-                            Text(
-                                text = headerText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+                        }
+                        items(filtered, key = { it.id }) { item ->
+                            val progress = state.progress[item.id] ?: 0f
+                            val watched = item.id in state.watched || progress >= 0.9f
+                            val durationSec = item.durationSec?.takeIf { it.isFinite() && it > 0f }
+                                ?: state.watchDurations[item.id]
+                            AlbumItemCard(
+                                item = item,
+                                progress = progress,
+                                watched = watched,
+                                durationSec = durationSec,
+                                onClick = {
+                                    ReelsAlbumFeedSeedStore.pending = ReelsAlbumFeedSeed(
+                                        albumId = albumId,
+                                        items = filtered,
+                                        targetVideoId = item.id,
+                                        nextPage = state.nextPage,
+                                        nextCursor = state.nextCursor,
+                                        cursorMode = state.cursorMode,
+                                        canLoadMore = state.canLoadMore,
+                                        sourceId = sourceId,
+                                        rawItems = state.items,
+                                        localFilter = state.localFilter,
+                                    )
+                                    navigator.push(
+                                        ReelsFeedScreen(
+                                            sourceId = sourceId,
+                                            nicheId = albumId,
+                                            nicheName = albumName,
+                                            initialVideoId = item.id,
+                                            // Report fix: resume the saved watch position of the
+                                            // tapped clip inside the album feed.
+                                            resumeVideoId = item.id,
+                                        ),
+                                    )
+                                },
+                                onLongClick = { menuItem = item },
                             )
                         }
-                    }
-                    items(filtered, key = { it.id }) { item ->
-                        val progress = state.progress[item.id] ?: 0f
-                        val watched = item.id in state.watched || progress >= 0.9f
-                        AlbumItemCard(
-                            item = item,
-                            progress = progress,
-                            watched = watched,
-                            onClick = {
-                                ReelsAlbumFeedSeedStore.pending = ReelsAlbumFeedSeed(
-                                    albumId = albumId,
-                                    items = filtered,
-                                    targetVideoId = item.id,
-                                    nextPage = state.nextPage,
-                                    nextCursor = state.nextCursor,
-                                    cursorMode = state.cursorMode,
-                                    canLoadMore = state.canLoadMore,
-                                    sourceId = sourceId,
-                                    rawItems = state.items,
-                                    localFilter = state.localFilter,
-                                )
-                                navigator.push(
-                                    ReelsFeedScreen(
-                                        sourceId = sourceId,
-                                        nicheId = albumId,
-                                        nicheName = albumName,
-                                        initialVideoId = item.id,
-                                        // Report fix: resume the saved watch position of the
-                                        // tapped clip inside the album feed.
-                                        resumeVideoId = item.id,
-                                    ),
-                                )
-                            },
-                            onLongClick = { menuItem = item },
-                        )
-                    }
-                    if (state.isLoading) {
-                        item {
-                            Box(
-                                modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                contentAlignment = Alignment.Center,
-                            ) { CircularProgressIndicator() }
-                        }
-                    }
-                    if (hasLocalConstraint) {
-                        if (filtered.isEmpty() && !state.isLoading) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                        if (state.isLoading) {
+                            item {
                                 Box(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
                                     contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = stringResource(MR.strings.reels_album_search_empty),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                }
+                                ) { CircularProgressIndicator() }
                             }
                         }
-                        if (state.canLoadMore) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(4.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    TextButton(
-                                        onClick = {
-                                            targetFilteredCount = filtered.size + ALBUM_FILTER_MIN_VISIBLE_ITEMS
-                                            searchAutoPages = 0
-                                            screenModel.loadMore()
-                                        },
+                        if (hasLocalConstraint) {
+                            if (filtered.isEmpty() && !state.isLoading) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Text(stringResource(MR.strings.reels_album_search_load_more))
+                                        Text(
+                                            text = stringResource(MR.strings.reels_album_search_empty),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    }
+                                }
+                            }
+                            if (state.canLoadMore) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(4.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        TextButton(
+                                            onClick = {
+                                                targetFilteredCount = filtered.size + ALBUM_FILTER_MIN_VISIBLE_ITEMS
+                                                searchAutoPages = 0
+                                                screenModel.loadMore()
+                                            },
+                                        ) {
+                                            Text(stringResource(MR.strings.reels_album_search_load_more))
+                                        }
                                     }
                                 }
                             }
@@ -479,9 +542,12 @@ data class ReelsAlbumScreen(
         item: ShortVideoItem,
         progress: Float,
         watched: Boolean,
+        durationSec: Float?,
         onClick: () -> Unit,
         onLongClick: () -> Unit,
     ) {
+        val auroraColors = AuroraTheme.colors
+        val durationLabel = remember(durationSec) { formatReelsDuration(durationSec) }
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -509,6 +575,44 @@ data class ReelsAlbumScreen(
                         modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
                     )
                 }
+                if (durationLabel != null) {
+                    val badgeShape = RoundedCornerShape(6.dp)
+                    val badgeBg = if (auroraColors.isEInk) {
+                        auroraColors.surface
+                    } else {
+                        Color.Black.copy(alpha = 0.72f)
+                    }
+                    val badgeText = if (auroraColors.isEInk) {
+                        auroraColors.textPrimary
+                    } else {
+                        Color.White
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 4.dp, bottom = 7.dp)
+                            .clip(badgeShape)
+                            .background(badgeBg)
+                            .then(
+                                if (auroraColors.isEInk) {
+                                    Modifier.border(1.dp, auroraColors.divider, badgeShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = durationLabel,
+                            color = badgeText,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
@@ -532,6 +636,19 @@ data class ReelsAlbumScreen(
                 modifier = Modifier.padding(top = 4.dp),
             )
         }
+    }
+}
+
+internal fun formatReelsDuration(durationSec: Float?): String? {
+    if (durationSec == null || !durationSec.isFinite() || durationSec <= 0f) return null
+    val totalSeconds = durationSec.roundToInt().coerceAtLeast(1)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(Locale.US, hours, minutes, seconds)
+    } else {
+        "%d:%02d".format(Locale.US, minutes, seconds)
     }
 }
 
