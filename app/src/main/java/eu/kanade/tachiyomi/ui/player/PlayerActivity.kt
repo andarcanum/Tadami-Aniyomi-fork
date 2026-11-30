@@ -280,7 +280,7 @@ class PlayerActivity : BaseActivity() {
         viewModel.saveCurrentEpisodeWatchingProgress()
 
         initJob?.cancel()
-        initJob = lifecycleScope.launch {
+        initJob = lifecycleScope.launchIO {
             viewModel.updateIsLoadingEpisode(true)
             viewModel.updateIsLoadingHosters(true)
 
@@ -295,12 +295,12 @@ class PlayerActivity : BaseActivity() {
                 withUIContext {
                     setInitialEpisodeError(exception)
                 }
-                return@launch
+                return@launchIO
             }
 
             viewModel.updateIsLoadingHosters(false)
 
-            val source = viewModel.currentSource.value ?: return@launch
+            val source = viewModel.currentSource.value ?: return@launchIO
             viewModel.loadHosters(
                 source = source,
                 hosterList = initResult.first.hosterList ?: emptyList(),
