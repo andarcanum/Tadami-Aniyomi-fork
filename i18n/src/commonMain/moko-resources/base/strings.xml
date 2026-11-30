@@ -2076,6 +2076,12 @@
     <string name="reels_album_refresh_added">Added %1$d new videos</string>
     <string name="reels_album_refresh_no_new">No new videos</string>
     <string name="reels_album_refresh_error">Failed to refresh album</string>
+    <string name="reels_album_loaded_count">Loaded: %1$d</string>
+    <string name="reels_album_load_batch">+%1$d</string>
+    <string name="reels_album_load_more_batch">Load more (+%1$d)</string>
+    <string name="reels_album_batch_loaded">Loaded +%1$d videos</string>
+    <string name="reels_album_badge_new">NEW</string>
+    <string name="reels_album_stop_loading">Stop</string>
     <string name="reels_filter_title">Filters &amp; sort</string>
     <string name="reels_filter_source_filters">Source filters</string>
     <string name="reels_filter_section_sort">Sort by</string>

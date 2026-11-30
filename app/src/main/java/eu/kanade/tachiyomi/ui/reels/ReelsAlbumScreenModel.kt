@@ -63,9 +63,17 @@ class ReelsAlbumScreenModel(
     )
 
     @Immutable
+    data class BatchLoadResult(
+        val eventId: Long,
+        val addedCount: Int,
+        val scrollToNew: Boolean,
+    )
+
+    @Immutable
     data class State(
         val items: ImmutableList<ShortVideoItem> = persistentListOf(),
         val isLoading: Boolean = false,
+        val isBatchLoading: Boolean = false,
         val isRefreshing: Boolean = false,
         val canLoadMore: Boolean = true,
         // First-load failure: nothing is rendered yet, retry reloads the SAME page/cursor.
@@ -75,6 +83,9 @@ class ReelsAlbumScreenModel(
         // Pull-to-refresh failure: keeps existing items & pagination intact.
         val refreshError: String? = null,
         val refreshResult: RefreshResult? = null,
+        val batchLoadResult: BatchLoadResult? = null,
+        val newlyLoadedIds: Set<String> = emptySet(),
+        val resetCount: Int = 0,
         // The source lost the browse capability (or was uninstalled): not an empty album.
         val unsupported: Boolean = false,
         val nextPage: Int = 1,
@@ -93,7 +104,9 @@ class ReelsAlbumScreenModel(
     private val resetGeneration = AtomicInteger(0)
     private val loadGeneration = AtomicInteger(0)
     private val refreshEventCounter = AtomicLong(0L)
+    private val batchEventCounter = AtomicLong(0L)
     private var loadJob: Job? = null
+    private var batchJob: Job? = null
     private var refreshJob: Job? = null
 
     init {
@@ -201,17 +214,22 @@ class ReelsAlbumScreenModel(
         resetGeneration.incrementAndGet()
         loadGeneration.incrementAndGet()
         loadJob?.cancel()
+        batchJob?.cancel()
         refreshJob?.cancel()
         mutableState.update {
             it.copy(
                 items = persistentListOf(),
                 isLoading = false,
+                isBatchLoading = false,
                 isRefreshing = false,
                 canLoadMore = true,
                 error = null,
                 pageError = null,
                 refreshError = null,
                 refreshResult = null,
+                batchLoadResult = null,
+                newlyLoadedIds = emptySet(),
+                resetCount = it.resetCount + 1,
                 nextPage = 1,
                 nextCursor = null,
                 cursorMode = false,
@@ -260,7 +278,7 @@ class ReelsAlbumScreenModel(
     /** Appends the next category-feed page; sticky-cursor protocol per contract v17. */
     fun loadMore() {
         val snapshot = state.value
-        if (snapshot.isLoading || !snapshot.canLoadMore || snapshot.unsupported) return
+        if (snapshot.isLoading || snapshot.isBatchLoading || !snapshot.canLoadMore || snapshot.unsupported) return
         if (snapshot.items.isEmpty() && snapshot.isRefreshing) return
         val rawSource = sourceManager.get(sourceId)
         val browse = rawSource as? AnimeFeedBrowseSource
@@ -325,13 +343,175 @@ class ReelsAlbumScreenModel(
     }
 
     /**
+     * Incrementally loads up to [targetAdditionalItems] new videos across at most [maxPages] pages.
+     * Used both for smooth initial preload after page 1 and for explicit `+100` batch loads.
+     */
+    fun loadMoreBatch(
+        targetAdditionalItems: Int = ALBUM_BATCH_LOAD_TARGET,
+        maxPages: Int = ALBUM_BATCH_MAX_PAGES,
+        silentErrors: Boolean = false,
+        highlightNew: Boolean = true,
+        scrollToNew: Boolean = false,
+    ) {
+        if (targetAdditionalItems <= 0 || maxPages <= 0) return
+        val snapshot = state.value
+        if (snapshot.isLoading || snapshot.isBatchLoading || !snapshot.canLoadMore || snapshot.unsupported) return
+        val rawSource = sourceManager.get(sourceId)
+        val browse = rawSource as? AnimeFeedBrowseSource
+        val creatorSource = rawSource as? AnimeCreatorFeedSource
+        if (browse == null && creatorSource == null) {
+            mutableState.update {
+                it.copy(
+                    isLoading = false,
+                    isBatchLoading = false,
+                    canLoadMore = false,
+                    error = null,
+                    pageError = null,
+                    unsupported = true,
+                )
+            }
+            return
+        }
+        val gen = resetGeneration.get()
+        val loadGen = loadGeneration.incrementAndGet()
+        mutableState.update { it.copy(isLoading = true, isBatchLoading = true, error = null, pageError = null) }
+        batchJob = screenModelScope.launch(ioDispatcher) {
+            try {
+                val batchAddedIds = LinkedHashSet<String>()
+                var pagesFetched = 0
+
+                while (batchAddedIds.size < targetAdditionalItems && pagesFetched < maxPages) {
+                    val current = state.value
+                    if (resetGeneration.get() != gen || loadGeneration.get() != loadGen || !current.canLoadMore) {
+                        break
+                    }
+                    val cursor = if (current.cursorMode) current.nextCursor else null
+                    val page = try {
+                        fetchAlbumPage(browse, creatorSource, current.nextPage, cursor, current.sourceFilters)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (t: Throwable) {
+                        if (resetGeneration.get() != gen || loadGeneration.get() != loadGen) return@launch
+                        logcat(LogPriority.ERROR, throwable = t) {
+                            "Batch load failed on album $albumId page ${current.nextPage}"
+                        }
+                        if (pagesFetched == 0 && !silentErrors) {
+                            mutableState.update { st ->
+                                if (resetGeneration.get() != gen || loadGeneration.get() != loadGen) return@update st
+                                if (st.items.isEmpty()) {
+                                    st.copy(
+                                        isLoading = false,
+                                        isBatchLoading = false,
+                                        error = t.localizedMessage.orEmpty(),
+                                    )
+                                } else {
+                                    st.copy(
+                                        isLoading = false,
+                                        isBatchLoading = false,
+                                        pageError = t.localizedMessage.orEmpty(),
+                                    )
+                                }
+                            }
+                            return@launch
+                        } else {
+                            break
+                        }
+                    }
+
+                    if (resetGeneration.get() != gen || loadGeneration.get() != loadGen) return@launch
+                    pagesFetched++
+
+                    val beforeIds = state.value.items.mapTo(HashSet(state.value.items.size)) { it.id }
+                    val pageIdSet = page.videos.mapTo(HashSet(page.videos.size)) { it.id }
+
+                    mutableState.update { st ->
+                        if (resetGeneration.get() != gen || loadGeneration.get() != loadGen) return@update st
+                        val existingIds = st.items.mapTo(HashSet(st.items.size)) { it.id }
+                        val fresh = page.videos.filter { existingIds.add(it.id) }
+                        val step = ReelsPagination(
+                            nextPage = st.nextPage,
+                            nextCursor = st.nextCursor,
+                            cursorMode = st.cursorMode,
+                            canLoadMore = st.canLoadMore,
+                        ).advance(page.hasNextPage, page.nextCursor)
+                        if (step.cursorLost) {
+                            logcat(LogPriority.WARN) {
+                                "Album $albumId dropped its cursor mid-feed; stopping pagination (contract v17)."
+                            }
+                        }
+                        st.copy(
+                            items = (st.items + fresh).toImmutableList(),
+                            canLoadMore = step.pagination.canLoadMore,
+                            nextPage = step.pagination.nextPage,
+                            nextCursor = step.pagination.nextCursor,
+                            cursorMode = step.pagination.cursorMode,
+                        )
+                    }
+
+                    page.videos.forEach { v ->
+                        if (v.id !in beforeIds && v.id in pageIdSet) {
+                            batchAddedIds.add(v.id)
+                        }
+                    }
+
+                    if (page.videos.isEmpty()) break
+                }
+
+                if (resetGeneration.get() != gen || loadGeneration.get() != loadGen) return@launch
+                val eventId = if (highlightNew) batchEventCounter.incrementAndGet() else 0L
+                mutableState.update { st ->
+                    if (resetGeneration.get() != gen || loadGeneration.get() != loadGen) return@update st
+                    if (highlightNew) {
+                        st.copy(
+                            isLoading = false,
+                            isBatchLoading = false,
+                            newlyLoadedIds = if (batchAddedIds.isNotEmpty()) {
+                                batchAddedIds.toSet()
+                            } else {
+                                st.newlyLoadedIds
+                            },
+                            batchLoadResult = BatchLoadResult(
+                                eventId = eventId,
+                                addedCount = batchAddedIds.size,
+                                scrollToNew = scrollToNew,
+                            ),
+                        )
+                    } else {
+                        st.copy(
+                            isLoading = false,
+                            isBatchLoading = false,
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            }
+        }
+    }
+
+    fun cancelBatchLoad() {
+        loadGeneration.incrementAndGet()
+        batchJob?.cancel()
+        mutableState.update { it.copy(isLoading = false, isBatchLoading = false) }
+    }
+
+    fun onBatchLoadResultShown() {
+        mutableState.update { it.copy(batchLoadResult = null) }
+    }
+
+    fun markNewItemSeen(videoId: String) {
+        if (videoId !in state.value.newlyLoadedIds) return
+        mutableState.update { it.copy(newlyLoadedIds = it.newlyLoadedIds - videoId) }
+    }
+
+    /**
      * Incrementally checks head pages for newly added videos and prepends them above existing
      * items without wiping already-loaded pages or resetting bottom pagination.
      */
     fun refresh() {
         val snapshot = state.value
         if (snapshot.isRefreshing || snapshot.unsupported) return
-        if (snapshot.items.isEmpty() && snapshot.isLoading) return
+        if (snapshot.items.isEmpty() && (snapshot.isLoading || snapshot.isBatchLoading)) return
         val rawSource = sourceManager.get(sourceId)
         val browse = rawSource as? AnimeFeedBrowseSource
         val creatorSource = rawSource as? AnimeCreatorFeedSource
@@ -428,6 +608,11 @@ class ReelsAlbumScreenModel(
                             isRefreshing = false,
                             refreshError = null,
                             refreshResult = RefreshResult(eventId, fresh.size),
+                            newlyLoadedIds = if (fresh.isNotEmpty()) {
+                                fresh.mapTo(HashSet(fresh.size)) { it.id }
+                            } else {
+                                current.newlyLoadedIds
+                            },
                         )
                     }
                 }
@@ -488,3 +673,7 @@ class ReelsAlbumScreenModel(
 }
 
 private const val ALBUM_REFRESH_MAX_PAGES = 3
+internal const val ALBUM_INITIAL_PRELOAD_TARGET = 100
+internal const val ALBUM_INITIAL_PRELOAD_MAX_PAGES = 5
+internal const val ALBUM_BATCH_LOAD_TARGET = 100
+internal const val ALBUM_BATCH_MAX_PAGES = 5

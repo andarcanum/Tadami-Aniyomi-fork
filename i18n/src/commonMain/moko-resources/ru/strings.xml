@@ -1887,6 +1887,12 @@
     <string name="reels_album_refresh_added">Добавлено новых видео: %1$d</string>
     <string name="reels_album_refresh_no_new">Новых видео нет</string>
     <string name="reels_album_refresh_error">Не удалось обновить альбом</string>
+    <string name="reels_album_loaded_count">Загружено: %1$d</string>
+    <string name="reels_album_load_batch">+%1$d</string>
+    <string name="reels_album_load_more_batch">Загрузить ещё (+%1$d)</string>
+    <string name="reels_album_batch_loaded">Загружено ещё %1$d видео</string>
+    <string name="reels_album_badge_new">НОВОЕ</string>
+    <string name="reels_album_stop_loading">Стоп</string>
     <string name="reels_filter_title">Фильтры и сортировка</string>
     <string name="reels_filter_source_filters">Фильтры источника</string>
     <string name="reels_filter_section_sort">Сортировка</string>

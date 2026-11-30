@@ -3,21 +3,27 @@ package eu.kanade.tachiyomi.ui.reels
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
@@ -118,6 +124,7 @@ data class ReelsAlbumScreen(
             )
         }
         val hasLocalConstraint = query.isNotBlank() || state.localFilter.isActive
+        val isSorted = state.localFilter.sort != ReelsVideoSort.Default
 
         val gridState = rememberLazyGridState()
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -130,6 +137,39 @@ data class ReelsAlbumScreen(
             }
             lifecycleOwner.lifecycle.addObserver(observer)
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+        var initialPreloadTriggered by remember(state.resetCount) { mutableStateOf(false) }
+        LaunchedEffect(
+            isLifecycleStarted,
+            initialPreloadTriggered,
+            state.resetCount,
+            state.items.size,
+            state.isLoading,
+            state.isBatchLoading,
+            state.canLoadMore,
+            state.unsupported,
+        ) {
+            if (
+                isLifecycleStarted &&
+                !initialPreloadTriggered &&
+                state.items.isNotEmpty() &&
+                !state.isLoading &&
+                !state.isBatchLoading &&
+                state.canLoadMore &&
+                !state.unsupported
+            ) {
+                initialPreloadTriggered = true
+                val remaining = ALBUM_INITIAL_PRELOAD_TARGET - state.items.size
+                if (remaining > 0) {
+                    screenModel.loadMoreBatch(
+                        targetAdditionalItems = remaining,
+                        maxPages = ALBUM_INITIAL_PRELOAD_MAX_PAGES,
+                        silentErrors = true,
+                        highlightNew = false,
+                        scrollToNew = false,
+                    )
+                }
+            }
         }
         // F03: local search/filters must paginate in FILTERED coordinates. Auto-fill is capped per
         // constraint; beyond the cap the user pulls more pages explicitly, so a miss cannot chain
@@ -145,6 +185,7 @@ data class ReelsAlbumScreen(
             state.items.size,
             state.canLoadMore,
             state.isLoading,
+            state.isBatchLoading,
             query,
             state.localFilter,
             targetFilteredCount,
@@ -156,16 +197,18 @@ data class ReelsAlbumScreen(
                 filtered.size < targetFilteredCount &&
                 state.canLoadMore &&
                 !state.isLoading &&
+                !state.isBatchLoading &&
                 searchAutoPages < ALBUM_SEARCH_AUTO_PAGES
             ) {
                 searchAutoPages++
                 screenModel.loadMore()
             }
         }
-        LaunchedEffect(gridState, state.items.size, filtered.size, query, state.localFilter) {
+        LaunchedEffect(gridState, state.items.size, filtered.size, query, state.localFilter, isSorted, state.isBatchLoading) {
             snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
                 .collect { lastVisible ->
                     if (lastVisible < filtered.size - 6) return@collect
+                    if (isSorted || state.isBatchLoading) return@collect
                     if (!hasLocalConstraint) {
                         screenModel.loadMore()
                     } else if (
@@ -227,6 +270,27 @@ data class ReelsAlbumScreen(
                 )
                 screenModel.onRefreshErrorShown()
                 if (result == SnackbarResult.ActionPerformed) screenModel.refresh()
+            }
+        }
+        LaunchedEffect(state.batchLoadResult) {
+            state.batchLoadResult?.let { result ->
+                try {
+                    if (result.addedCount > 0) {
+                        if (result.scrollToNew && filtered.isNotEmpty()) {
+                            val firstNewIndex = filtered.indexOfFirst { it.id in state.newlyLoadedIds }
+                            val visibleIndices = gridState.layoutInfo.visibleItemsInfo.map { it.index }
+                            if (firstNewIndex >= 0 && firstNewIndex !in visibleIndices) {
+                                gridState.animateScrollToItem(firstNewIndex)
+                            }
+                        }
+                        snackbarHostState.showSnackbar(
+                            message = context.stringResource(MR.strings.reels_album_batch_loaded, result.addedCount),
+                            duration = SnackbarDuration.Short,
+                        )
+                    }
+                } finally {
+                    screenModel.onBatchLoadResultShown()
+                }
             }
         }
 
@@ -316,6 +380,24 @@ data class ReelsAlbumScreen(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                     }
+                    if (state.items.isNotEmpty()) {
+                        AlbumBatchControlBar(
+                            loadedCount = state.items.size,
+                            filteredCount = filtered.size,
+                            canLoadMore = state.canLoadMore,
+                            isBatchLoading = state.isBatchLoading,
+                            onLoadBatch = {
+                                screenModel.loadMoreBatch(
+                                    targetAdditionalItems = ALBUM_BATCH_LOAD_TARGET,
+                                    maxPages = ALBUM_BATCH_MAX_PAGES,
+                                    silentErrors = false,
+                                    highlightNew = true,
+                                    scrollToNew = isSorted,
+                                )
+                            },
+                            onCancelBatch = screenModel::cancelBatchLoad,
+                        )
+                    }
                 }
             },
         ) { paddingValues ->
@@ -358,35 +440,20 @@ data class ReelsAlbumScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        if (hasLocalConstraint) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                val headerText = if (filtered.size != state.items.size) {
-                                    "${filtered.size} / ${stringResource(
-                                        MR.strings.reels_album_search_loaded,
-                                        state.items.size,
-                                    )}"
-                                } else {
-                                    stringResource(MR.strings.reels_album_search_loaded, filtered.size)
-                                }
-                                Text(
-                                    text = headerText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
-                                )
-                            }
-                        }
                         items(filtered, key = { it.id }) { item ->
                             val progress = state.progress[item.id] ?: 0f
                             val watched = item.id in state.watched || progress >= 0.9f
                             val durationSec = item.durationSec?.takeIf { it.isFinite() && it > 0f }
                                 ?: state.watchDurations[item.id]
+                            val isNew = item.id in state.newlyLoadedIds
                             AlbumItemCard(
                                 item = item,
                                 progress = progress,
                                 watched = watched,
                                 durationSec = durationSec,
+                                isNew = isNew,
                                 onClick = {
+                                    screenModel.markNewItemSeen(item.id)
                                     ReelsAlbumFeedSeedStore.pending = ReelsAlbumFeedSeed(
                                         albumId = albumId,
                                         items = filtered,
@@ -414,7 +481,7 @@ data class ReelsAlbumScreen(
                                 onLongClick = { menuItem = item },
                             )
                         }
-                        if (state.isLoading) {
+                        if (state.isLoading && !state.isBatchLoading) {
                             item {
                                 Box(
                                     modifier = Modifier.fillMaxWidth().padding(12.dp),
@@ -422,35 +489,46 @@ data class ReelsAlbumScreen(
                                 ) { CircularProgressIndicator() }
                             }
                         }
-                        if (hasLocalConstraint) {
-                            if (filtered.isEmpty() && !state.isLoading) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = stringResource(MR.strings.reels_album_search_empty),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                    }
+                        if (hasLocalConstraint && filtered.isEmpty() && !state.isLoading) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = stringResource(MR.strings.reels_album_search_empty),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
                                 }
                             }
-                            if (state.canLoadMore) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(4.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        TextButton(
-                                            onClick = {
+                        }
+                        if (state.canLoadMore && !state.isLoading && !state.isBatchLoading && (hasLocalConstraint || isSorted)) {
+                            item(span = { GridItemSpan(maxLineSpan) }) {
+                                Box(
+                                    modifier = Modifier.fillMaxWidth().padding(4.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    TextButton(
+                                        onClick = {
+                                            if (hasLocalConstraint) {
                                                 targetFilteredCount = filtered.size + ALBUM_FILTER_MIN_VISIBLE_ITEMS
                                                 searchAutoPages = 0
-                                                screenModel.loadMore()
-                                            },
-                                        ) {
-                                            Text(stringResource(MR.strings.reels_album_search_load_more))
-                                        }
+                                            }
+                                            screenModel.loadMoreBatch(
+                                                targetAdditionalItems = ALBUM_BATCH_LOAD_TARGET,
+                                                maxPages = ALBUM_BATCH_MAX_PAGES,
+                                                silentErrors = false,
+                                                highlightNew = true,
+                                                scrollToNew = isSorted,
+                                            )
+                                        },
+                                    ) {
+                                        Text(
+                                            stringResource(
+                                                MR.strings.reels_album_load_more_batch,
+                                                ALBUM_BATCH_LOAD_TARGET,
+                                            ),
+                                        )
                                     }
                                 }
                             }
@@ -536,6 +614,93 @@ data class ReelsAlbumScreen(
         }
     }
 
+    @Composable
+    private fun AlbumBatchControlBar(
+        loadedCount: Int,
+        filteredCount: Int,
+        canLoadMore: Boolean,
+        isBatchLoading: Boolean,
+        onLoadBatch: () -> Unit,
+        onCancelBatch: () -> Unit,
+    ) {
+        val auroraColors = AuroraTheme.colors
+        val countText = if (filteredCount != loadedCount) {
+            "$filteredCount / ${stringResource(MR.strings.reels_album_loaded_count, loadedCount)}"
+        } else {
+            stringResource(MR.strings.reels_album_loaded_count, loadedCount)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = countText,
+                style = MaterialTheme.typography.labelMedium,
+                color = auroraColors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (isBatchLoading) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp,
+                        color = if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.accent,
+                    )
+                    TextButton(
+                        onClick = onCancelBatch,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(MR.strings.reels_album_stop_loading),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+            } else if (canLoadMore) {
+                val pillBg = if (auroraColors.isEInk) {
+                    auroraColors.surface
+                } else {
+                    auroraColors.accent.copy(alpha = 0.14f)
+                }
+                val pillBorder = if (auroraColors.isEInk) {
+                    auroraColors.divider
+                } else {
+                    auroraColors.accent.copy(alpha = 0.45f)
+                }
+                val pillText = if (auroraColors.isEInk) {
+                    auroraColors.textPrimary
+                } else {
+                    auroraColors.accent
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(pillBg)
+                        .border(1.dp, pillBorder, CircleShape)
+                        .clickable(onClick = onLoadBatch)
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(MR.strings.reels_album_load_batch, ALBUM_BATCH_LOAD_TARGET),
+                        color = pillText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+
     @OptIn(ExperimentalFoundationApi::class)
     @Composable
     private fun AlbumItemCard(
@@ -543,23 +708,33 @@ data class ReelsAlbumScreen(
         progress: Float,
         watched: Boolean,
         durationSec: Float?,
+        isNew: Boolean,
         onClick: () -> Unit,
         onLongClick: () -> Unit,
     ) {
         val auroraColors = AuroraTheme.colors
         val durationLabel = remember(durationSec) { formatReelsDuration(durationSec) }
+        val cardShape = RoundedCornerShape(10.dp)
+        val newAccent = if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.accent
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
+                .clip(cardShape)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(3f / 4f)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                    .clip(cardShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .then(
+                        if (isNew) {
+                            Modifier.border(1.5.dp, newAccent, cardShape)
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 AsyncImage(
                     model = item.posterUrl,
@@ -567,6 +742,27 @@ data class ReelsAlbumScreen(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (isNew) {
+                    val newBadgeShape = RoundedCornerShape(6.dp)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(4.dp)
+                            .clip(newBadgeShape)
+                            .background(newAccent)
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(MR.strings.reels_album_badge_new),
+                            color = auroraColors.textOnAccent,
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
                 if (watched) {
                     Icon(
                         imageVector = Icons.Filled.Done,

@@ -465,6 +465,184 @@ class ReelsAlbumScreenModelTest {
         formatReelsDuration(3661f) shouldBe "1:01:01"
     }
 
+    @Test
+    fun `loadMoreBatch fetches multiple pages up to targetAdditionalItems and highlights newly loaded ids`() =
+        runTest(testDispatcher) {
+            val source = RecordingAlbumSource { page, _ ->
+                when (page) {
+                    1 -> FeedPage(listOf(videoItem("p1_1"), videoItem("p1_2")), hasNextPage = true, nextCursor = "C2")
+                    2 -> FeedPage(listOf(videoItem("p2_1"), videoItem("p2_2")), hasNextPage = true, nextCursor = "C3")
+                    3 -> FeedPage(listOf(videoItem("p3_1"), videoItem("p3_2")), hasNextPage = true, nextCursor = "C4")
+                    else -> FeedPage(listOf(videoItem("p4_1")), hasNextPage = false)
+                }
+            }
+            val model = buildModel(source)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            model.state.value.items.map { it.id } shouldBe listOf("p1_1", "p1_2")
+
+            model.loadMoreBatch(
+                targetAdditionalItems = 4,
+                maxPages = 5,
+                silentErrors = false,
+                highlightNew = true,
+                scrollToNew = true,
+            )
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            source.requests shouldBe listOf(1 to null, 2 to "C2", 3 to "C3")
+            model.state.value.items.map { it.id } shouldBe listOf("p1_1", "p1_2", "p2_1", "p2_2", "p3_1", "p3_2")
+            model.state.value.newlyLoadedIds shouldBe setOf("p2_1", "p2_2", "p3_1", "p3_2")
+            model.state.value.batchLoadResult?.addedCount shouldBe 4
+            model.state.value.batchLoadResult?.scrollToNew shouldBe true
+            model.state.value.isBatchLoading shouldBe false
+            model.state.value.isLoading shouldBe false
+            model.state.value.canLoadMore shouldBe true
+        }
+
+    @Test
+    fun `loadMoreBatch respects maxPages cap and stops when canLoadMore becomes false`() =
+        runTest(testDispatcher) {
+            val source = RecordingAlbumSource { page, _ ->
+                when (page) {
+                    1 -> FeedPage(listOf(videoItem("p1")), hasNextPage = true)
+                    2 -> FeedPage(listOf(videoItem("p2")), hasNextPage = true)
+                    3 -> FeedPage(listOf(videoItem("p3")), hasNextPage = false)
+                    else -> FeedPage(listOf(videoItem("p4")), hasNextPage = false)
+                }
+            }
+            val model = buildModel(source)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            model.loadMoreBatch(targetAdditionalItems = 100, maxPages = 5)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            source.requests shouldBe listOf(1 to null, 2 to null, 3 to null)
+            model.state.value.items.map { it.id } shouldBe listOf("p1", "p2", "p3")
+            model.state.value.canLoadMore shouldBe false
+            model.state.value.batchLoadResult?.addedCount shouldBe 2
+        }
+
+    @Test
+    fun `loadMoreBatch with highlightNew false skips newlyLoadedIds and batchLoadResult`() =
+        runTest(testDispatcher) {
+            val source = RecordingAlbumSource { page, _ ->
+                when (page) {
+                    1 -> FeedPage(listOf(videoItem("p1")), hasNextPage = true)
+                    else -> FeedPage(listOf(videoItem("p2")), hasNextPage = false)
+                }
+            }
+            val model = buildModel(source)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            model.loadMoreBatch(
+                targetAdditionalItems = 10,
+                maxPages = 2,
+                silentErrors = true,
+                highlightNew = false,
+                scrollToNew = false,
+            )
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            model.state.value.items.map { it.id } shouldBe listOf("p1", "p2")
+            model.state.value.newlyLoadedIds shouldBe emptySet()
+            model.state.value.batchLoadResult shouldBe null
+        }
+
+    @Test
+    fun `loadMoreBatch partial error keeps loaded pages and emits partial batchLoadResult`() =
+        runTest(testDispatcher) {
+            val source = RecordingAlbumSource { page, _ ->
+                when (page) {
+                    1 -> FeedPage(listOf(videoItem("p1")), hasNextPage = true)
+                    2 -> FeedPage(listOf(videoItem("p2")), hasNextPage = true)
+                    else -> throw IllegalStateException("network drop")
+                }
+            }
+            val model = buildModel(source)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            model.loadMoreBatch(targetAdditionalItems = 10, maxPages = 5, silentErrors = false, highlightNew = true)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            model.state.value.items.map { it.id } shouldBe listOf("p1", "p2")
+            model.state.value.newlyLoadedIds shouldBe setOf("p2")
+            model.state.value.batchLoadResult?.addedCount shouldBe 1
+            model.state.value.pageError shouldBe null
+            model.state.value.isBatchLoading shouldBe false
+        }
+
+    @Test
+    fun `loadMoreBatch first-page error surfaces pageError unless silentErrors is true`() =
+        runTest(testDispatcher) {
+            var failCount = 0
+            val source = RecordingAlbumSource { page, _ ->
+                if (page == 1) {
+                    FeedPage(listOf(videoItem("p1")), hasNextPage = true)
+                } else {
+                    failCount++
+                    throw IllegalStateException("rate limited")
+                }
+            }
+            val model = buildModel(source)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            // Silent error: no pageError surfaced
+            model.loadMoreBatch(targetAdditionalItems = 10, maxPages = 5, silentErrors = true)
+            testDispatcher.scheduler.advanceUntilIdle()
+            model.state.value.pageError shouldBe null
+            model.state.value.isBatchLoading shouldBe false
+
+            // Non-silent error: pageError surfaced
+            model.loadMoreBatch(targetAdditionalItems = 10, maxPages = 5, silentErrors = false)
+            testDispatcher.scheduler.advanceUntilIdle()
+            model.state.value.pageError shouldBe "rate limited"
+            model.state.value.isBatchLoading shouldBe false
+            failCount shouldBe 2
+        }
+
+    @Test
+    fun `markNewItemSeen clears only the tapped video id from newlyLoadedIds`() =
+        runTest(testDispatcher) {
+            val source = RecordingAlbumSource { page, _ ->
+                when (page) {
+                    1 -> FeedPage(listOf(videoItem("p1")), hasNextPage = true)
+                    else -> FeedPage(listOf(videoItem("p2"), videoItem("p3")), hasNextPage = false)
+                }
+            }
+            val model = buildModel(source)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            model.loadMoreBatch(targetAdditionalItems = 10, maxPages = 2, highlightNew = true)
+            testDispatcher.scheduler.advanceUntilIdle()
+            model.state.value.newlyLoadedIds shouldBe setOf("p2", "p3")
+
+            model.markNewItemSeen("p2")
+            model.state.value.newlyLoadedIds shouldBe setOf("p3")
+        }
+
+    @Test
+    fun `refresh with new videos updates newlyLoadedIds with prepended video ids`() =
+        runTest(testDispatcher) {
+            var updated = false
+            val source = RecordingAlbumSource { _, _ ->
+                if (!updated) {
+                    FeedPage(listOf(videoItem("a1")), hasNextPage = false)
+                } else {
+                    FeedPage(listOf(videoItem("n1"), videoItem("a1")), hasNextPage = false)
+                }
+            }
+            val model = buildModel(source)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            updated = true
+            model.refresh()
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            model.state.value.items.map { it.id } shouldBe listOf("n1", "a1")
+            model.state.value.newlyLoadedIds shouldBe setOf("n1")
+        }
+
     private class FakeAlbumRepository : ReelsAlbumRepository {
         private val albums = mutableMapOf<Pair<String, Long>, ReelsAlbum>()
         private val bySource = mutableMapOf<Long, MutableStateFlow<List<ReelsAlbum>>>()
