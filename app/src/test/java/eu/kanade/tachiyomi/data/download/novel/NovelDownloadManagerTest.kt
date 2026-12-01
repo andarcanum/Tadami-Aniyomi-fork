@@ -405,10 +405,110 @@ class NovelDownloadManagerTest {
         }
     }
 
+    @Test
+    fun `downloadChapter downloads illustrations and counts bytes in getDownloadSize`() {
+        runBlocking {
+            val source = MutableNovelSource(id = 10L, label = "Source A")
+            val imageStore = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val imgBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4)
+            val html = """<p>Text</p><img src="https://cdn.example.com/ill1.png" />"""
+            val manager = createManager(
+                source = source,
+                chapterText = html,
+                imageStore = imageStore,
+                httpImageFetcher = { _, _ -> FetchedChapterImage(imgBytes, "image/png") },
+            )
+            val novel = Novel.create().copy(id = 1L, source = 10L, title = "Novel")
+            val chapter = NovelChapter.create().copy(id = 2L, novelId = 1L, url = "/c2")
+
+            manager.downloadChapter(novel, chapter) shouldBe true
+
+            imageStore.hasUrl("https://cdn.example.com/ill1.png") shouldBe true
+            manager.getDownloadCount(novel) shouldBe 1
+            manager.getDownloadSize(novel) shouldBe html.toByteArray(Charsets.UTF_8).size.toLong() + imgBytes.size.toLong()
+        }
+    }
+
+    @Test
+    fun `downloadChapter returns false and skips writing html when illustration-only chapter fails all images`() {
+        runBlocking {
+            val source = MutableNovelSource(id = 10L, label = "Source A")
+            val imageStore = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val manager = createManager(
+                source = source,
+                chapterText = """<img src="https://cdn.example.com/missing.jpg" />""",
+                imageStore = imageStore,
+                httpImageFetcher = { _, _ -> null },
+            )
+            val novel = Novel.create().copy(id = 1L, source = 10L, title = "Novel")
+            val chapter = NovelChapter.create().copy(id = 2L, novelId = 1L, url = "/c2")
+
+            manager.downloadChapter(novel, chapter) shouldBe false
+            manager.isChapterDownloaded(novel, chapter.id) shouldBe false
+        }
+    }
+
+    @Test
+    fun `downloadChapter succeeds for text and image chapter when broken image fails while valid image is saved`() {
+        runBlocking {
+            val source = MutableNovelSource(id = 10L, label = "Source A")
+            val imageStore = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val validBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1)
+            val manager = createManager(
+                source = source,
+                chapterText = """<p>Story</p><img src="https://cdn.example.com/good.jpg" /><img src="https://cdn.example.com/broken.jpg" />""",
+                imageStore = imageStore,
+                httpImageFetcher = { url, _ ->
+                    if (url.endsWith("good.jpg")) FetchedChapterImage(validBytes, "image/jpeg") else null
+                },
+            )
+            val novel = Novel.create().copy(id = 1L, source = 10L, title = "Novel")
+            val chapter = NovelChapter.create().copy(id = 2L, novelId = 1L, url = "/c2")
+
+            manager.downloadChapter(novel, chapter) shouldBe true
+            manager.isChapterDownloaded(novel, chapter.id) shouldBe true
+            imageStore.hasUrl("https://cdn.example.com/good.jpg") shouldBe true
+            imageStore.hasUrl("https://cdn.example.com/broken.jpg") shouldBe false
+        }
+    }
+
+    @Test
+    fun `deleteChapters and deleteNovel clean up chapter image blobs unless pinned for book`() {
+        runBlocking {
+            val source = MutableNovelSource(id = 10L, label = "Source A")
+            val imageStore = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val imgBytes = byteArrayOf(1, 2, 3, 4)
+            val manager = createManager(
+                source = source,
+                chapterText = """<p>Text</p><img src="https://cdn.example.com/pic.jpg" />""",
+                imageStore = imageStore,
+                httpImageFetcher = { _, _ -> FetchedChapterImage(imgBytes, "image/jpeg") },
+            )
+            val novel = Novel.create().copy(id = 1L, source = 10L, title = "Novel")
+            val ch1 = NovelChapter.create().copy(id = 1L, novelId = 1L, url = "/c1")
+            val ch2 = NovelChapter.create().copy(id = 2L, novelId = 1L, url = "/c2")
+
+            manager.downloadChapter(novel, ch1) shouldBe true
+            manager.downloadChapter(novel, ch2) shouldBe true
+
+            manager.pinChapterImagesForBook(novel.id, listOf(ch1.id))
+            manager.deleteChapters(novel, listOf(ch1.id))
+            imageStore.hasUrl("https://cdn.example.com/pic.jpg") shouldBe true
+
+            manager.deleteNovel(novel)
+            imageStore.hasUrl("https://cdn.example.com/pic.jpg") shouldBe true
+
+            manager.unpinBookImages(novel.id)
+            imageStore.hasUrl("https://cdn.example.com/pic.jpg") shouldBe false
+        }
+    }
+
     private fun createManager(
         source: MutableNovelSource,
         chapterText: String?,
         applicationFilesDir: File? = null,
+        imageStore: NovelChapterImageStore? = null,
+        httpImageFetcher: (suspend (String, Map<String, String>) -> FetchedChapterImage?)? = null,
         clock: () -> Long = System::currentTimeMillis,
     ): NovelDownloadManager {
         val storageManager = mockk<StorageManager>()
@@ -423,7 +523,16 @@ class NovelDownloadManagerTest {
         }
 
         val sourceManager = mockk<NovelSourceManager>()
+        every { sourceManager.get(any()) } returns source
         every { sourceManager.getOrStub(any()) } returns source
+
+        val imageDownloader = imageStore?.let { store ->
+            NovelChapterImageDownloader(
+                imageStore = store,
+                sourceManager = sourceManager,
+                httpImageFetcher = httpImageFetcher,
+            )
+        }
 
         return NovelDownloadManager(
             application = application,
@@ -431,6 +540,8 @@ class NovelDownloadManagerTest {
             storageManager = storageManager,
             downloadCache = null,
             fetchChapterText = { _, _ -> chapterText },
+            imageStore = imageStore,
+            chapterImageDownloader = imageDownloader,
             clock = clock,
         )
     }

@@ -65,6 +65,7 @@ import eu.kanade.tachiyomi.data.coil.NovelReaderRefererImageFetcher
 import eu.kanade.tachiyomi.data.coil.NovelReaderRefererImageKeyer
 import eu.kanade.tachiyomi.data.coil.StringCoverUriMapper
 import eu.kanade.tachiyomi.data.coil.TachiyomiImageDecoder
+import eu.kanade.tachiyomi.data.download.novel.NovelChapterImageStore
 import eu.kanade.tachiyomi.data.library.anime.AnimeLibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.manga.MangaLibraryUpdateJob
 import eu.kanade.tachiyomi.data.library.novel.NovelLibraryUpdateJob
@@ -544,6 +545,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     override fun newImageLoader(context: Context): ImageLoader {
         return ImageLoader.Builder(this).apply {
             val callFactoryLazy = lazy { Injekt.get<NetworkHelper>().client }
+            val novelChapterImageStoreLazy = lazy { runCatching { Injekt.get<NovelChapterImageStore>() }.getOrNull() }
             components {
                 // Mapper
                 add(StringCoverUriMapper())
@@ -562,8 +564,8 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 add(NovelCoverFetcher.NovelFactory(callFactoryLazy))
                 add(NovelCoverFetcher.NovelCoverFactory(callFactoryLazy))
                 add(AuroraPosterRequestFetcher.Factory(callFactoryLazy))
-                add(NovelReaderRefererImageFetcher.Factory(callFactoryLazy))
-                add(NovelPluginImageFetcher.Factory())
+                add(NovelReaderRefererImageFetcher.Factory(callFactoryLazy, novelChapterImageStoreLazy))
+                add(NovelPluginImageFetcher.Factory(novelChapterImageStoreLazy))
                 // Keyer
                 add(AnimeKeyer())
                 add(MangaKeyer())

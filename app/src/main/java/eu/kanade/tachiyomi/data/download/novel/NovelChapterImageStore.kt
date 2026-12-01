@@ -1,0 +1,287 @@
+package eu.kanade.tachiyomi.data.download.novel
+
+import android.app.Application
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.File
+import java.security.MessageDigest
+
+data class StoredNovelChapterImage(
+    val file: File,
+    val mimeType: String,
+)
+
+/**
+ * Persistent content-addressed store for illustrations belonging to downloaded novel chapters.
+ *
+ * Layout under [rootDir]:
+ * - `blobs/<sha256>.img` — raw image bytes
+ * - `blobs/<sha256>.meta` — UTF-8 MIME type
+ * - `chapters/<novelId>/<chapterId>.refs` — newline-separated `<sha256>` hashes referenced by that chapter
+ * - `chapters/<novelId>/book.refs` — newline-separated `<sha256>` hashes pinned for a compiled book
+ */
+class NovelChapterImageStore internal constructor(
+    private val rootDir: File,
+) {
+    constructor(application: Application) : this(File(application.filesDir, ROOT_DIR_NAME))
+
+    private val blobsDir: File
+        get() = File(rootDir, BLOBS_DIR_NAME)
+
+    private val chaptersDir: File
+        get() = File(rootDir, CHAPTERS_DIR_NAME)
+
+    private val refsLock = Any()
+
+    fun canonicalizeUrl(url: String): String {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return ""
+        val isHttp = trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true)
+        if (!isHttp) return trimmed
+        return trimmed.toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.fragment(null)
+            ?.build()
+            ?.toString()
+            ?: trimmed
+    }
+
+    fun hashForUrl(url: String): String {
+        val canonical = canonicalizeUrl(url)
+        val digest = MessageDigest.getInstance("SHA-256").digest(canonical.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { byte -> "%02x".format(byte) }
+    }
+
+    fun findByUrl(url: String): StoredNovelChapterImage? {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return null
+        val hash = hashForUrl(trimmed)
+        val blobFile = blobFile(hash)
+        if (!blobFile.isFile || blobFile.length() <= 0L) return null
+        val mimeType = runCatching {
+            metaFile(hash).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()
+        }.getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_MIME_TYPE
+        return StoredNovelChapterImage(file = blobFile, mimeType = mimeType)
+    }
+
+    fun hasUrl(url: String): Boolean {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return false
+        val blobFile = blobFile(hashForUrl(trimmed))
+        return blobFile.isFile && blobFile.length() > 0L
+    }
+
+    fun putImage(url: String, bytes: ByteArray, mimeType: String): String? {
+        if (bytes.isEmpty()) return null
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return null
+        val hash = hashForUrl(trimmed)
+        val normalizedMime = mimeType.substringBefore(';').trim().ifBlank { DEFAULT_MIME_TYPE }
+        writeBytesAtomically(blobFile(hash), bytes)
+        writeTextAtomically(metaFile(hash), normalizedMime)
+        return hash
+    }
+
+    fun replaceChapterRefs(novelId: Long, chapterId: Long, hashes: Set<String>) {
+        val normalizedHashes = hashes.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        synchronized(refsLock) {
+            val refsFile = chapterRefsFile(novelId, chapterId)
+            if (!refsFile.exists() && normalizedHashes.isEmpty()) return
+            val oldHashes = readRefsFile(refsFile)
+            if (normalizedHashes.isEmpty()) {
+                refsFile.delete()
+                cleanupEmptyNovelRefsDir(novelId)
+            } else {
+                writeTextAtomically(refsFile, normalizedHashes.joinToString("\n"))
+            }
+            val removed = oldHashes - normalizedHashes
+            if (removed.isNotEmpty()) {
+                pruneUnreferencedBlobsLocked(removed)
+            }
+        }
+    }
+
+    fun deleteChapters(novelId: Long, chapterIds: Collection<Long>) {
+        if (chapterIds.isEmpty()) return
+        synchronized(refsLock) {
+            val removedHashes = mutableSetOf<String>()
+            chapterIds.forEach { chapterId ->
+                val refsFile = chapterRefsFile(novelId, chapterId)
+                if (refsFile.exists()) {
+                    removedHashes += readRefsFile(refsFile)
+                    refsFile.delete()
+                }
+            }
+            cleanupEmptyNovelRefsDir(novelId)
+            if (removedHashes.isNotEmpty()) {
+                pruneUnreferencedBlobsLocked(removedHashes)
+            }
+        }
+    }
+
+    fun deleteNovel(novelId: Long) {
+        synchronized(refsLock) {
+            val novelDir = novelRefsDir(novelId)
+            if (!novelDir.exists()) return
+            val removedHashes = mutableSetOf<String>()
+            novelDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name != BOOK_REFS_FILE_NAME && file.name.endsWith(REFS_EXTENSION)) {
+                    removedHashes += readRefsFile(file)
+                    file.delete()
+                }
+            }
+            cleanupEmptyNovelRefsDir(novelId)
+            if (removedHashes.isNotEmpty()) {
+                pruneUnreferencedBlobsLocked(removedHashes)
+            }
+        }
+    }
+
+    fun pinChapterImagesForBook(novelId: Long, chapterIds: Collection<Long>) {
+        if (chapterIds.isEmpty()) return
+        synchronized(refsLock) {
+            val bookFile = bookRefsFile(novelId)
+            val pinned = readRefsFile(bookFile).toMutableSet()
+            var added = false
+            chapterIds.forEach { chapterId ->
+                val chapterHashes = readRefsFile(chapterRefsFile(novelId, chapterId))
+                if (chapterHashes.isNotEmpty()) {
+                    pinned += chapterHashes
+                    added = true
+                }
+            }
+            if (added || (bookFile.exists() && pinned.isNotEmpty())) {
+                writeTextAtomically(bookFile, pinned.joinToString("\n"))
+            }
+        }
+    }
+
+    fun unpinBookImages(novelId: Long) {
+        synchronized(refsLock) {
+            val bookFile = bookRefsFile(novelId)
+            if (!bookFile.exists()) return
+            val removedHashes = readRefsFile(bookFile)
+            bookFile.delete()
+            cleanupEmptyNovelRefsDir(novelId)
+            if (removedHashes.isNotEmpty()) {
+                pruneUnreferencedBlobsLocked(removedHashes)
+            }
+        }
+    }
+
+    fun getNovelSize(novelId: Long): Long {
+        synchronized(refsLock) {
+            val novelDir = novelRefsDir(novelId)
+            if (!novelDir.exists()) return 0L
+            val hashes = mutableSetOf<String>()
+            novelDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.endsWith(REFS_EXTENSION)) {
+                    hashes += readRefsFile(file)
+                }
+            }
+            return hashes.sumOf { hash ->
+                blobFile(hash).takeIf { it.isFile }?.length()?.coerceAtLeast(0L) ?: 0L
+            }
+        }
+    }
+
+    fun getTotalSize(): Long {
+        val dir = blobsDir
+        if (!dir.exists()) return 0L
+        return dir.listFiles()
+            ?.asSequence()
+            ?.filter { it.isFile && it.name.endsWith(IMG_EXTENSION) }
+            ?.sumOf { it.length().coerceAtLeast(0L) }
+            ?: 0L
+    }
+
+    private fun blobFile(hash: String): File = File(blobsDir, "$hash$IMG_EXTENSION")
+
+    private fun metaFile(hash: String): File = File(blobsDir, "$hash$META_EXTENSION")
+
+    private fun novelRefsDir(novelId: Long): File = File(chaptersDir, novelId.toString())
+
+    private fun chapterRefsFile(novelId: Long, chapterId: Long): File =
+        File(novelRefsDir(novelId), "$chapterId$REFS_EXTENSION")
+
+    private fun bookRefsFile(novelId: Long): File = File(novelRefsDir(novelId), BOOK_REFS_FILE_NAME)
+
+    private fun readRefsFile(file: File): Set<String> {
+        if (!file.isFile) return emptySet()
+        return runCatching {
+            file.readLines(Charsets.UTF_8)
+                .asSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }.getOrDefault(emptySet())
+    }
+
+    private fun cleanupEmptyNovelRefsDir(novelId: Long) {
+        val novelDir = novelRefsDir(novelId)
+        if (novelDir.isDirectory && novelDir.listFiles().isNullOrEmpty()) {
+            novelDir.delete()
+        }
+    }
+
+    private fun pruneUnreferencedBlobsLocked(candidates: Set<String>) {
+        if (candidates.isEmpty()) return
+        val referenced = collectAllReferencedHashesLocked()
+        candidates.forEach { hash ->
+            if (hash !in referenced) {
+                blobFile(hash).delete()
+                metaFile(hash).delete()
+            }
+        }
+    }
+
+    private fun collectAllReferencedHashesLocked(): Set<String> {
+        val root = chaptersDir
+        if (!root.exists()) return emptySet()
+        val referenced = mutableSetOf<String>()
+        root.listFiles()?.forEach { novelDir ->
+            if (!novelDir.isDirectory) return@forEach
+            novelDir.listFiles()?.forEach { refsFile ->
+                if (refsFile.isFile && refsFile.name.endsWith(REFS_EXTENSION)) {
+                    referenced += readRefsFile(refsFile)
+                }
+            }
+        }
+        return referenced
+    }
+
+    private fun writeBytesAtomically(target: File, bytes: ByteArray) {
+        target.parentFile?.mkdirs()
+        val temp = File(target.parentFile, "${target.name}.tmp")
+        try {
+            temp.writeBytes(bytes)
+            if (target.exists()) {
+                target.delete()
+            }
+            if (!temp.renameTo(target)) {
+                temp.copyTo(target, overwrite = true)
+                temp.delete()
+            }
+        } catch (e: Throwable) {
+            temp.delete()
+            throw e
+        }
+    }
+
+    private fun writeTextAtomically(target: File, text: String) {
+        writeBytesAtomically(target, text.toByteArray(Charsets.UTF_8))
+    }
+
+    private companion object {
+        const val ROOT_DIR_NAME = "novel_chapter_images"
+        const val BLOBS_DIR_NAME = "blobs"
+        const val CHAPTERS_DIR_NAME = "chapters"
+        const val IMG_EXTENSION = ".img"
+        const val META_EXTENSION = ".meta"
+        const val REFS_EXTENSION = ".refs"
+        const val BOOK_REFS_FILE_NAME = "book.refs"
+        const val DEFAULT_MIME_TYPE = "image/*"
+    }
+}

@@ -534,12 +534,16 @@ object NovelDownloadQueueManager {
         try {
             val result = supervisorScope {
                 val downloadJob = async {
-                    withTimeout(throttleConfig.timeoutMs) {
-                        when (nextTask.type) {
-                            NovelQueuedDownloadType.ORIGINAL -> {
-                                downloadManager.downloadChapter(nextTask.novel, nextTask.chapter)
-                            }
-                            NovelQueuedDownloadType.TRANSLATED -> {
+                    when (nextTask.type) {
+                        NovelQueuedDownloadType.ORIGINAL -> {
+                            downloadManager.downloadChapter(
+                                novel = nextTask.novel,
+                                chapter = nextTask.chapter,
+                                fetchTimeoutMillis = throttleConfig.timeoutMs,
+                            )
+                        }
+                        NovelQueuedDownloadType.TRANSLATED -> {
+                            withTimeout(throttleConfig.timeoutMs) {
                                 val format = when (nextTask.format) {
                                     NovelQueuedDownloadFormat.TXT -> NovelTranslatedDownloadFormat.TXT
                                     NovelQueuedDownloadFormat.DOCX -> NovelTranslatedDownloadFormat.DOCX

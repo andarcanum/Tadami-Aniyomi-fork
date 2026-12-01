@@ -33,7 +33,18 @@ class NovelDownloadManager(
     private val fetchChapterText: suspend (Novel, NovelChapter) -> String? = { novel, chapter ->
         sourceManager?.get(novel.source)?.getChapterText(chapter.toSNovelChapter())
     },
+    private val imageStore: NovelChapterImageStore? = runCatching { Injekt.get<NovelChapterImageStore>() }.getOrNull(),
+    private val chapterImageDownloader: NovelChapterImageDownloader? = null,
 ) {
+
+    private val resolvedImageDownloader: NovelChapterImageDownloader? by lazy {
+        chapterImageDownloader ?: imageStore?.let {
+            NovelChapterImageDownloader(
+                imageStore = it,
+                sourceManager = sourceManager,
+            )
+        }
+    }
 
     @Volatile
     private var cachedTotalCount: Int? = null
@@ -124,33 +135,49 @@ class NovelDownloadManager(
 
     fun getDownloadSize(novel: Novel): Long {
         return scopedNovelDirectories(novel).sumOf(::calculateScopedDirectorySize) +
-            calculateLegacyDirectorySize(legacyNovelDirectory(novel))
+            calculateLegacyDirectorySize(legacyNovelDirectory(novel)) +
+            (imageStore?.getNovelSize(novel.id) ?: 0L)
     }
 
     fun getDownloadSize(): Long {
         cachedTotalSize?.let { return it }
-        val size = calculateScopedDirectorySize(rootDir) + calculateLegacyDirectorySize(legacyRootDir)
+        val size = calculateScopedDirectorySize(rootDir) +
+            calculateLegacyDirectorySize(legacyRootDir) +
+            (imageStore?.getTotalSize() ?: 0L)
         cachedTotalSize = size
         return size
     }
 
-    suspend fun downloadChapter(novel: Novel, chapter: NovelChapter): Boolean {
+    suspend fun downloadChapter(
+        novel: Novel,
+        chapter: NovelChapter,
+        fetchTimeoutMillis: Long = chapterFetchTimeoutMillis,
+    ): Boolean {
         var fetchElapsed = 0L
         val text = try {
             var fetchedText: String? = null
             fetchElapsed = measureTimeMillis {
-                fetchedText = withTimeout(chapterFetchTimeoutMillis) {
+                fetchedText = withTimeout(fetchTimeoutMillis) {
                     fetchChapterText(novel, chapter)
                 }
             }
             fetchedText
         } catch (_: TimeoutCancellationException) {
             logcat(LogPriority.WARN) {
-                "Novel download fetch timed out: novel=${novel.id}, chapter=${chapter.id}, timeoutMs=$chapterFetchTimeoutMillis"
+                "Novel download fetch timed out: novel=${novel.id}, chapter=${chapter.id}, timeoutMs=$fetchTimeoutMillis"
             }
             return false
         } ?: return false
         coroutineContext.ensureActive()
+        val imageResult = resolvedImageDownloader?.downloadChapterImages(novel, chapter, text)
+        if (imageResult != null && !imageResult.hasReadableText && imageResult.totalImages > 0 &&
+            imageResult.downloadedImages == 0
+        ) {
+            logcat(LogPriority.WARN) {
+                "Novel download failed: illustration-only chapter downloaded 0/${imageResult.totalImages} images: novel=${novel.id}, chapter=${chapter.id}"
+            }
+            return false
+        }
         val novelDir = novelDirectory(novel, create = true) ?: return false
         resolvedNovelDirCache[novel.id] = novelDir
         var writeElapsed = 0L
@@ -173,7 +200,7 @@ class NovelDownloadManager(
             }
         }
         logcat(LogPriority.DEBUG) {
-            "Novel download completed: novel=${novel.id}, chapter=${chapter.id}, fetchMs=$fetchElapsed, writeMs=$writeElapsed, chars=${text.length}"
+            "Novel download completed: novel=${novel.id}, chapter=${chapter.id}, fetchMs=$fetchElapsed, writeMs=$writeElapsed, chars=${text.length}, images=${imageResult?.downloadedImages ?: 0}/${imageResult?.totalImages ?: 0}"
         }
         invalidateCache()
         downloadCache?.onChaptersChanged(
@@ -243,6 +270,7 @@ class NovelDownloadManager(
             if (runCatching { file.delete() }.getOrDefault(false)) deleted++
             onProgress?.invoke(deleted, total)
         }
+        imageStore?.deleteChapters(novel.id, wanted)
         invalidateCache()
         cleanupDirectories(novel)
         downloadCache?.onChaptersChanged(novel = novel, chapterIds = wanted, downloaded = false)
@@ -281,10 +309,20 @@ class NovelDownloadManager(
             legacyDir.deleteRecursively()
         }
 
+        imageStore?.deleteNovel(novel.id)
         resolvedNovelDirCache.remove(novel.id)
         invalidateCache()
         cleanupDirectories(novel)
         downloadCache?.onNovelRemoved(novel)
+    }
+
+    fun pinChapterImagesForBook(novelId: Long, chapterIds: Collection<Long>) {
+        imageStore?.pinChapterImagesForBook(novelId, chapterIds)
+    }
+
+    fun unpinBookImages(novelId: Long) {
+        imageStore?.unpinBookImages(novelId)
+        invalidateCache()
     }
 
     fun getDownloadedChapterText(novel: Novel, chapterId: Long): String? {

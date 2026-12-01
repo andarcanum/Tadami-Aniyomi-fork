@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.core.content.res.ResourcesCompat
+import eu.kanade.tachiyomi.data.download.novel.NovelChapterImageStore
 import eu.kanade.tachiyomi.ui.reader.novel.NovelSelectedTextAnchor
 import eu.kanade.tachiyomi.ui.reader.novel.NovelSelectedTextRenderer
 import eu.kanade.tachiyomi.ui.reader.novel.NovelSelectedTextSelection
@@ -20,6 +21,8 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderAppearanceMode
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderBackgroundSource
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderBackgroundTexture
 import org.json.JSONObject
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.File
 import java.net.URLConnection
 import java.net.URLEncoder
@@ -1291,6 +1294,20 @@ internal fun buildNovelReaderFontFaceCss(font: NovelReaderFontOption): String {
             src: url('$fontUrl');
         }
     """.trimIndent()
+}
+
+internal fun resolveDownloadedChapterImageWebResourceResponse(
+    requestUrl: String,
+    imageStore: NovelChapterImageStore? = runCatching { Injekt.get<NovelChapterImageStore>() }.getOrNull(),
+): WebResourceResponse? {
+    val stored = imageStore?.findByUrl(requestUrl) ?: return null
+    return runCatching {
+        WebResourceResponse(
+            stored.mimeType,
+            null,
+            stored.file.inputStream(),
+        )
+    }.getOrNull()
 }
 
 internal fun resolveReaderFontWebResourceResponse(

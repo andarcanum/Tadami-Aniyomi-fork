@@ -51,6 +51,7 @@ import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadProvider
 import eu.kanade.tachiyomi.data.download.manga.MangaDownloadCache
 import eu.kanade.tachiyomi.data.download.manga.MangaDownloadManager
 import eu.kanade.tachiyomi.data.download.manga.MangaDownloadProvider
+import eu.kanade.tachiyomi.data.download.novel.NovelChapterImageStore
 import eu.kanade.tachiyomi.data.download.novel.NovelDownloadCache
 import eu.kanade.tachiyomi.data.download.novel.NovelDownloadManager
 import eu.kanade.tachiyomi.data.download.novel.NovelTranslatedDownloadManager
@@ -893,6 +894,7 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory { AnimeDownloadManager(app) }
         addSingletonFactory { AnimeDownloadCache(app) }
         addSingletonFactory { NovelDownloadCache() }
+        addSingletonFactory { NovelChapterImageStore(app) }
         // F9: shared singletons - per-screen NovelDownloadManager instances defeated the SAF
         // scan caches (the same pattern was already fixed once elsewhere, see BMG-10).
         addSingletonFactory { NovelDownloadManager() }

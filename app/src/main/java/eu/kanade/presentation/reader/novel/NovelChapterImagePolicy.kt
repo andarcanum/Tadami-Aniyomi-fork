@@ -11,15 +11,14 @@ internal fun resolveChapterImageModel(
 ): Any? {
     val trimmed = imageUrl.trim()
     if (trimmed.isBlank()) return null
-    return if (NovelPluginImage.isSupported(trimmed)) {
-        NovelPluginImage(trimmed)
-    } else if (!referer.isNullOrBlank()) {
-        NovelReaderRefererImage(
+    return when {
+        NovelPluginImage.isSupported(trimmed) -> NovelPluginImage(trimmed)
+        trimmed.startsWith("file://", ignoreCase = true) ||
+            trimmed.startsWith("data:image/", ignoreCase = true) -> trimmed
+        else -> NovelReaderRefererImage(
             url = trimmed,
-            referer = referer,
+            referer = referer?.trim()?.takeIf { it.isNotBlank() },
         )
-    } else {
-        trimmed
     }
 }
 

@@ -1,7 +1,10 @@
 package eu.kanade.tachiyomi.data.export.novel
 
+import eu.kanade.tachiyomi.data.download.novel.NovelChapterImageStore
 import eu.kanade.tachiyomi.network.NetworkHelper
 import okhttp3.Request
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -12,6 +15,7 @@ internal class EpubAssetResolver(
     private val networkHelper: NetworkHelper?,
     private val maxAssetBytes: Long = DEFAULT_MAX_ASSET_BYTES,
     private val maxTotalAssetBytes: Long = DEFAULT_MAX_TOTAL_ASSET_BYTES,
+    private val imageStore: NovelChapterImageStore? = runCatching { Injekt.get<NovelChapterImageStore>() }.getOrNull(),
 ) {
     private var totalAssetBytes: Long = 0L
 
@@ -63,6 +67,12 @@ internal class EpubAssetResolver(
     }
 
     private fun resolveAbsoluteBinaryAsset(src: String): AssetResolveResult {
+        imageStore?.findByUrl(src)?.let { stored ->
+            val storedResult = resolveLocalFileAsset(stored.file, stored.mimeType)
+            if (storedResult is AssetResolveResult.Success) {
+                return storedResult
+            }
+        }
         val uri = runCatching { URI(src) }.getOrNull()
         return when {
             src.startsWith("http://", ignoreCase = true) || src.startsWith("https://", ignoreCase = true) -> {
@@ -126,11 +136,17 @@ internal class EpubAssetResolver(
     private fun resolveFileAsset(uri: URI?): AssetResolveResult {
         return runCatching {
             val fileUri = uri ?: return@runCatching AssetResolveResult.Failure(AssetSkipReason.UnsupportedUri)
-            val file = File(fileUri)
+            resolveLocalFileAsset(File(fileUri))
+        }.getOrElse { AssetResolveResult.Failure(AssetSkipReason.LoadFailed) }
+    }
+
+    private fun resolveLocalFileAsset(
+        file: File,
+        mediaTypeOverride: String? = null,
+    ): AssetResolveResult {
+        return runCatching {
             if (!file.exists()) return@runCatching AssetResolveResult.Failure(AssetSkipReason.LoadFailed)
-            if (file.length() >
-                maxAssetBytes
-            ) {
+            if (file.length() > maxAssetBytes) {
                 return@runCatching AssetResolveResult.Failure(AssetSkipReason.AssetTooLarge(maxAssetBytes))
             }
             if (totalAssetBytes + file.length() > maxTotalAssetBytes) {
@@ -143,7 +159,10 @@ internal class EpubAssetResolver(
             if (totalAssetBytes + bytes.size > maxTotalAssetBytes) {
                 return@runCatching AssetResolveResult.Failure(AssetSkipReason.TotalLimitExceeded(maxTotalAssetBytes))
             }
-            val mediaType = mediaTypeFromName(file.name) ?: "image/jpeg"
+            val mediaType = mediaTypeOverride
+                ?.takeIf { it.isNotBlank() && isAllowedImageMediaType(it) }
+                ?: mediaTypeFromName(file.name)
+                ?: "image/jpeg"
             if (!isAllowedImageMediaType(mediaType)) {
                 return@runCatching AssetResolveResult.Failure(
                     AssetSkipReason.UnsupportedMediaType(normalizeMediaType(mediaType)),

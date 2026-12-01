@@ -1722,16 +1722,7 @@ private fun NovelPageReaderImageBlock(
 ) {
     val density = LocalDensity.current
     val referer = LocalNovelReaderReferer.current
-    val imageModel = if (NovelPluginImage.isSupported(imageUrl)) {
-        NovelPluginImage(imageUrl)
-    } else if (referer != null) {
-        NovelReaderRefererImage(
-            url = imageUrl,
-            referer = referer,
-        )
-    } else {
-        imageUrl
-    }
+    val imageModel = resolveChapterImageModel(imageUrl, referer) ?: imageUrl
 
     val gestureModifier = if (touchHandlingEnabled) {
         Modifier.pointerInput(imageUrl, onPlainTap, onImageClick, onImageLongClick) {

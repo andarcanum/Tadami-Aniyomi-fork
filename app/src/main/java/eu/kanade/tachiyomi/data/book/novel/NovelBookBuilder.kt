@@ -376,12 +376,14 @@ class NovelBookBuilder(
     /** Drops the artifact and the stored state, returning the title to per-chapter reading. */
     suspend fun delete(novel: Novel) {
         NovelBookArtifact.delete(NovelBookArtifact.directoryFor(rootDirectory, novel.source, novel.id))
+        downloadManager.unpinBookImages(novel.id)
         repository.deleteBookState(novel.id)
     }
 
     /** Deletes the per-chapter downloads the book was built from, keeping the artifact. */
     fun deleteSourceChapters(novel: Novel, chapterIds: Collection<Long>) {
         if (chapterIds.isEmpty()) return
+        downloadManager.pinChapterImagesForBook(novel.id, chapterIds)
         downloadManager.deleteChapters(novel, chapterIds)
     }
 

@@ -375,17 +375,7 @@ internal fun NovelRichNativeScrollItem(
         }
         is NovelRichContentBlock.Image -> {
             val referer = LocalNovelReaderReferer.current
-            val context = LocalContext.current
-            val imageModel = if (NovelPluginImage.isSupported(block.url)) {
-                NovelPluginImage(block.url)
-            } else if (referer != null) {
-                NovelReaderRefererImage(
-                    url = block.url,
-                    referer = referer,
-                )
-            } else {
-                block.url
-            }
+            val imageModel = resolveChapterImageModel(block.url, referer) ?: block.url
             AsyncImage(
                 model = imageModel,
                 contentDescription = block.alt,

@@ -111,6 +111,7 @@ internal class NovelBookWebViewRenderer(
                         }
                     }
                 }
+                resolveDownloadedChapterImageWebResourceResponse(requestUrl)?.let { return it }
                 if (!NovelPluginImage.isSupported(requestUrl)) {
                     return super.shouldInterceptRequest(view, request)
                 }

@@ -5243,7 +5243,7 @@ private fun NovelNativeAndBookReaderContent(params: NovelNativeAndBookReaderPara
                 ) ?: resolveReaderFontWebResourceResponse(
                     requestUrl = requestUrl,
                     selectedFont = params.appearance.selectedReaderFont,
-                )
+                ) ?: resolveDownloadedChapterImageWebResourceResponse(requestUrl)
             },
             textColor = params.appearance.textColor,
             textBackground = params.appearance.textBackground,
@@ -5836,6 +5836,9 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                         requestUrl = requestUrl,
                         selectedFont = config.selectedReaderFont,
                     )?.let { response ->
+                        return response
+                    }
+                    resolveDownloadedChapterImageWebResourceResponse(requestUrl)?.let { response ->
                         return response
                     }
                     if (!NovelPluginImage.isSupported(requestUrl)) {
@@ -6729,16 +6732,7 @@ private fun NovelNativeScrollReaderContent(
                     }
                     is NovelReaderScreenModel.ContentBlock.Image -> {
                         val referer = LocalNovelReaderReferer.current
-                        val imageModel = if (NovelPluginImage.isSupported(block.url)) {
-                            NovelPluginImage(block.url)
-                        } else if (referer != null) {
-                            NovelReaderRefererImage(
-                                url = block.url,
-                                referer = referer,
-                            )
-                        } else {
-                            block.url
-                        }
+                        val imageModel = resolveChapterImageModel(block.url, referer) ?: block.url
                         AsyncImage(
                             model = imageModel,
                             contentDescription = block.alt,
