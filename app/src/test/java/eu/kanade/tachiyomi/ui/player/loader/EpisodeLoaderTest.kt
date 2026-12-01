@@ -211,7 +211,9 @@ class EpisodeLoaderTest {
                         listOf(
                             Hoster(
                                 hosterName = "Default",
-                                videoList = listOf(Video(videoUrl = "https://example.com/v.m3u8", videoTitle = "1080p")),
+                                videoList = listOf(
+                                    Video(videoUrl = "https://example.com/v.m3u8", videoTitle = "1080p"),
+                                ),
                             ),
                         )
                     }.await()
