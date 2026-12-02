@@ -1947,41 +1947,63 @@ class NovelReaderScreenModel(
                     "visible=$googleVisibleInUi",
             )
         }
-        val displayRichBlocks = if (geminiVisibleInUi) {
-            applyGeminiTranslationToRichContentBlocks(richContentResult.blocks)
-        } else if (googleVisibleInUi) {
-            applyGoogleTranslationToRichContentBlocks(richContentResult.blocks)
-        } else {
-            richContentResult.blocks
+        val activeTranslationProvider = when {
+            geminiVisibleInUi && !translationHolder.isEmpty("gemini") -> "gemini"
+            googleVisibleInUi && !translationHolder.isEmpty("google") -> "google"
+            else -> null
         }
-        val displayContent = when {
-            geminiVisibleInUi && !translationHolder.isEmpty("gemini") -> annotateNovelBlockAnchors(
+        val activeTranslationMap = activeTranslationProvider?.let { translationHolder.map(it) }
+        val translatedTemplateHtml = if (activeTranslationProvider != null && activeTranslationMap != null) {
+            model.getOrBuildTranslatedTemplateHtml(
+                provider = activeTranslationProvider,
+                translatedByIndex = activeTranslationMap,
+            )
+        } else {
+            null
+        }
+        val displayContent = if (activeTranslationProvider != null && activeTranslationMap != null) {
+            val rawTranslatedHtml = translatedTemplateHtml
+                ?: NovelContentHtmlMapper.buildTranslatedRawHtmlForDisplay(
+                    templateHtml = html,
+                    fallbackBlocks = displayContentBlocks,
+                    translatedByIndex = activeTranslationMap,
+                )
+            annotateNovelBlockAnchors(
                 rawHtml = normalizeHtml(
-                    rawHtml = NovelContentHtmlMapper.buildTranslatedRawHtmlForDisplay(
-                        templateHtml = html,
-                        fallbackBlocks = displayContentBlocks,
-                        translatedByIndex = translationHolder.map("gemini"),
-                    ),
+                    rawHtml = rawTranslatedHtml,
                     settings = settings,
                     customCss = pluginCss,
                     customJs = pluginJs,
                 ),
                 chapterId = chapter.id,
             )
-            googleVisibleInUi && !translationHolder.isEmpty("google") -> annotateNovelBlockAnchors(
-                rawHtml = normalizeHtml(
-                    rawHtml = NovelContentHtmlMapper.buildTranslatedRawHtmlForDisplay(
-                        templateHtml = html,
-                        fallbackBlocks = displayContentBlocks,
-                        translatedByIndex = translationHolder.map("google"),
-                    ),
-                    settings = settings,
+        } else {
+            baseContent
+        }
+        val isDarkTheme = when (settings.theme) {
+            NovelReaderTheme.SYSTEM -> isSystemDark()
+            NovelReaderTheme.DARK -> true
+            NovelReaderTheme.LIGHT -> false
+        }
+        val displayRichBlocks = when {
+            activeTranslationProvider != null && activeTranslationMap != null && translatedTemplateHtml != null -> {
+                model.getOrParseTranslatedRichBlocks(
+                    provider = activeTranslationProvider,
+                    translatedByIndex = activeTranslationMap,
                     customCss = pluginCss,
-                    customJs = pluginJs,
-                ),
-                chapterId = chapter.id,
-            )
-            else -> baseContent
+                    isDarkTheme = isDarkTheme,
+                ) {
+                    resolveRichContentBlocks(
+                        blocks = parseNovelRichContent(displayContent).blocks,
+                        chapterWebUrl = chapterWebUrl,
+                        novelUrl = novel.url,
+                        pluginSite = pluginSite,
+                    )
+                }
+            }
+            geminiVisibleInUi -> applyGeminiTranslationToRichContentBlocks(richContentResult.blocks)
+            googleVisibleInUi -> applyGoogleTranslationToRichContentBlocks(richContentResult.blocks)
+            else -> richContentResult.blocks
         }
         ttsController.setPreferredTranslatedText(settings)
         ttsController.syncActiveTtsSessionOptions(settings)
@@ -2897,6 +2919,48 @@ class NovelReaderScreenModel(
                         )
                     }
                 }
+                is NovelRichContentBlock.ListItem -> {
+                    val replacement = translationHolder.map("gemini")[textIndex]
+                    textIndex += 1
+                    val cleaned = replacement
+                        ?.trim()
+                        ?.removePrefix("\u2022")
+                        ?.removePrefix("-")
+                        ?.removePrefix("*")
+                        ?.trimStart()
+                    if (cleaned.isNullOrBlank()) {
+                        block
+                    } else {
+                        block.copy(
+                            segments = NovelContentHtmlMapper.projectTranslatedTextOntoRichSegments(
+                                originalSegments = block.segments,
+                                translatedText = cleaned,
+                            ),
+                        )
+                    }
+                }
+                is NovelRichContentBlock.Callout -> {
+                    val replacement = translationHolder.map("gemini")[textIndex]
+                    textIndex += 1
+                    if (replacement.isNullOrBlank()) {
+                        block
+                    } else {
+                        block.copy(
+                            segments = NovelContentHtmlMapper.projectTranslatedTextOntoRichSegments(
+                                originalSegments = block.segments,
+                                translatedText = replacement,
+                            ),
+                        )
+                    }
+                }
+                is NovelRichContentBlock.CodeBlock -> {
+                    if (block.code.isNotBlank()) textIndex += 1
+                    block
+                }
+                is NovelRichContentBlock.Table -> {
+                    if (block.hasNonBlankTableText()) textIndex += 1
+                    block
+                }
                 is NovelRichContentBlock.Heading -> {
                     val replacement = translationHolder.map("gemini")[textIndex]
                     textIndex += 1
@@ -2959,6 +3023,50 @@ class NovelReaderScreenModel(
                         )
                     }
                 }
+                is NovelRichContentBlock.ListItem -> {
+                    val replacement = translationHolder.map("google")[textIndex]
+                    textIndex += 1
+                    val cleaned = replacement
+                        ?.trim()
+                        ?.removePrefix("\u2022")
+                        ?.removePrefix("-")
+                        ?.removePrefix("*")
+                        ?.trimStart()
+                    if (cleaned.isNullOrBlank()) {
+                        block
+                    } else {
+                        replacedCount += 1
+                        block.copy(
+                            segments = NovelContentHtmlMapper.projectTranslatedTextOntoRichSegments(
+                                originalSegments = block.segments,
+                                translatedText = cleaned,
+                            ),
+                        )
+                    }
+                }
+                is NovelRichContentBlock.Callout -> {
+                    val replacement = translationHolder.map("google")[textIndex]
+                    textIndex += 1
+                    if (replacement.isNullOrBlank()) {
+                        block
+                    } else {
+                        replacedCount += 1
+                        block.copy(
+                            segments = NovelContentHtmlMapper.projectTranslatedTextOntoRichSegments(
+                                originalSegments = block.segments,
+                                translatedText = replacement,
+                            ),
+                        )
+                    }
+                }
+                is NovelRichContentBlock.CodeBlock -> {
+                    if (block.code.isNotBlank()) textIndex += 1
+                    block
+                }
+                is NovelRichContentBlock.Table -> {
+                    if (block.hasNonBlankTableText()) textIndex += 1
+                    block
+                }
                 is NovelRichContentBlock.Heading -> {
                     val replacement = translationHolder.map("google")[textIndex]
                     textIndex += 1
@@ -2995,6 +3103,8 @@ class NovelReaderScreenModel(
         }
         val richContentBlockCount = blocks.count {
             it is NovelRichContentBlock.BlockQuote ||
+                it is NovelRichContentBlock.ListItem ||
+                it is NovelRichContentBlock.Callout ||
                 it is NovelRichContentBlock.Heading ||
                 it is NovelRichContentBlock.Paragraph
         }
@@ -3002,6 +3112,15 @@ class NovelReaderScreenModel(
             "Applied to rich content blocks with inline style projection: replaced=$replacedCount/$richContentBlockCount",
         )
         return updated
+    }
+
+    private fun NovelRichContentBlock.Table.hasNonBlankTableText(): Boolean {
+        if (!caption.isNullOrBlank()) return true
+        return rows.any { row ->
+            row.cells.any { cell ->
+                cell.segments.any { it.text.isNotBlank() }
+            }
+        }
     }
     private fun currentParsedTextBlocks(): List<String> {
         return if (currentChapter?.id == contentModelChapterId) contentModel?.textBlocks.orEmpty() else emptyList()

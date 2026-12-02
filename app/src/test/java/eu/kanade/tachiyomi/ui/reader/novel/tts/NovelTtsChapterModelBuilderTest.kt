@@ -137,4 +137,70 @@ class NovelTtsChapterModelBuilderTest {
             rawBlockText.substring(start, endExclusive) shouldBe utterance.text
         }
     }
+
+    @Test
+    fun `build includes rich list items without injecting visual bullet markers into spoken text`() {
+        val model = NovelTtsChapterModelBuilder(
+            tokenizer = NovelTtsWordTokenizer,
+        ).build(
+            chapterId = 22L,
+            chapterTitle = "Lists",
+            contentBlocks = emptyList(),
+            richContentBlocks = listOf(
+                eu.kanade.tachiyomi.ui.reader.novel.NovelRichContentBlock.ListItem(
+                    segments = listOf(eu.kanade.tachiyomi.ui.reader.novel.NovelRichTextSegment(text = "First item")),
+                    kind = eu.kanade.tachiyomi.ui.reader.novel.NovelRichListKind.UNORDERED,
+                    depth = 0,
+                    marker = "\u2022",
+                ),
+                eu.kanade.tachiyomi.ui.reader.novel.NovelRichContentBlock.ListItem(
+                    segments = listOf(eu.kanade.tachiyomi.ui.reader.novel.NovelRichTextSegment(text = "Nested step")),
+                    kind = eu.kanade.tachiyomi.ui.reader.novel.NovelRichListKind.ORDERED,
+                    depth = 1,
+                    marker = "1.",
+                ),
+            ),
+            options = NovelTtsChapterModelBuildOptions(
+                includeChapterTitle = false,
+                maxUtteranceLength = 100,
+            ),
+        )
+
+        model.segments.map { it.text } shouldBe listOf("First item", "Nested step")
+        model.segments.map { it.sourceBlockIndex } shouldBe listOf(0, 1)
+    }
+
+    @Test
+    fun `build speaks native rich table rows cleanly`() {
+        val model = NovelTtsChapterModelBuilder(
+            tokenizer = NovelTtsWordTokenizer,
+        ).build(
+            chapterId = 23L,
+            chapterTitle = "Table",
+            contentBlocks = emptyList(),
+            richContentBlocks = listOf(
+                eu.kanade.tachiyomi.ui.reader.novel.NovelRichContentBlock.Table(
+                    caption = "Stats",
+                    rows = listOf(
+                        eu.kanade.tachiyomi.ui.reader.novel.NovelRichTableRow(
+                            cells = listOf(
+                                eu.kanade.tachiyomi.ui.reader.novel.NovelRichTableCell(
+                                    segments = listOf(eu.kanade.tachiyomi.ui.reader.novel.NovelRichTextSegment("STR")),
+                                ),
+                                eu.kanade.tachiyomi.ui.reader.novel.NovelRichTableCell(
+                                    segments = listOf(eu.kanade.tachiyomi.ui.reader.novel.NovelRichTextSegment("85")),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+            options = NovelTtsChapterModelBuildOptions(
+                includeChapterTitle = false,
+                maxUtteranceLength = 100,
+            ),
+        )
+
+        model.segments.map { it.text } shouldBe listOf("Stats\nSTR — 85")
+    }
 }

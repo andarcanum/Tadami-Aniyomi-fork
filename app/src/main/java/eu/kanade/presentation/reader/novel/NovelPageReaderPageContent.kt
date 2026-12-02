@@ -32,6 +32,8 @@ import android.text.style.MetricAffectingSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StrikethroughSpan
 import android.text.style.StyleSpan
+import android.text.style.SubscriptSpan
+import android.text.style.SuperscriptSpan
 import android.text.style.UnderlineSpan
 import android.util.Log
 import android.util.TypedValue
@@ -61,6 +63,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -89,6 +92,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -172,6 +176,10 @@ internal data class NovelPageReaderSpanSpec(
     val italic: Boolean = false,
     val underline: Boolean = false,
     val strikeThrough: Boolean = false,
+    val monospace: Boolean = false,
+    val superscript: Boolean = false,
+    val subscript: Boolean = false,
+    val relativeSize: Float? = null,
     val foregroundColor: Color? = null,
     val backgroundColor: Color? = null,
     val leadingMarginPx: Int? = null,
@@ -199,6 +207,10 @@ internal fun buildNovelPageReaderSpanSpecs(
             strikeThrough = style.textDecoration?.contains(
                 androidx.compose.ui.text.style.TextDecoration.LineThrough,
             ) == true,
+            monospace = style.fontFamily == FontFamily.Monospace,
+            superscript = style.baselineShift == BaselineShift.Superscript,
+            subscript = style.baselineShift == BaselineShift.Subscript,
+            relativeSize = style.fontSize.takeIf { it.isEm && it.value > 0f && it.value != 1f }?.value,
             foregroundColor = style.color.takeIf { it != Color.Unspecified },
             backgroundColor = style.background.takeIf { it != Color.Unspecified },
         )
@@ -221,8 +233,28 @@ internal fun buildNovelPageReaderSpannableText(
     firstLineIndentPx: Int? = null,
     forcedTypefaceStyle: Int = Typeface.NORMAL,
     onUrlClick: ((String) -> Unit)? = null,
+    baseTextColorArgb: Int? = null,
+    baseTypeface: Typeface? = null,
 ): SpannableStringBuilder {
     val spannable = SpannableStringBuilder(text.text)
+    if (text.text.isNotEmpty()) {
+        if (baseTypeface != null) {
+            spannable.setSpan(
+                NovelTypefaceSpan(baseTypeface),
+                0,
+                text.text.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+        if (baseTextColorArgb != null) {
+            spannable.setSpan(
+                ForegroundColorSpan(baseTextColorArgb),
+                0,
+                text.text.length,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+    }
     buildNovelPageReaderSpanSpecs(
         text = text,
         firstLineIndentPx = firstLineIndentPx,
@@ -237,6 +269,14 @@ internal fun buildNovelPageReaderSpannableText(
             return@forEach
         }
 
+        if (spec.monospace) {
+            spannable.setSpan(
+                NovelTypefaceSpan(Typeface.MONOSPACE),
+                spec.start,
+                spec.end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
         val fontStyle = when {
             spec.bold && spec.italic -> Typeface.BOLD_ITALIC
             spec.bold -> Typeface.BOLD
@@ -246,6 +286,29 @@ internal fun buildNovelPageReaderSpannableText(
         if (fontStyle != Typeface.NORMAL) {
             spannable.setSpan(
                 StyleSpan(fontStyle),
+                spec.start,
+                spec.end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+        if (spec.relativeSize != null) {
+            spannable.setSpan(
+                RelativeSizeSpan(spec.relativeSize),
+                spec.start,
+                spec.end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+        if (spec.superscript) {
+            spannable.setSpan(
+                SuperscriptSpan(),
+                spec.start,
+                spec.end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        } else if (spec.subscript) {
+            spannable.setSpan(
+                SubscriptSpan(),
                 spec.start,
                 spec.end,
                 Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
@@ -1541,6 +1604,9 @@ internal fun NovelPageReaderPageContent(
             NovelPageReaderImageBlock(
                 imageUrl = imageBlock.imageUrl,
                 contentDescription = imageBlock.contentDescription,
+                caption = imageBlock.caption,
+                declaredWidthPx = imageBlock.widthPx,
+                captionTextColor = textColor,
                 contentLayout = contentLayout,
                 bookBottomInset = bookBottomInset,
                 fullPage = true,
@@ -1642,6 +1708,9 @@ internal fun NovelPageReaderPageContent(
                                     NovelPageReaderImageBlock(
                                         imageUrl = block.imageUrl,
                                         contentDescription = block.contentDescription,
+                                        caption = block.caption,
+                                        declaredWidthPx = block.widthPx,
+                                        captionTextColor = textColor,
                                         contentLayout = contentLayout,
                                         bookBottomInset = bookBottomInset,
                                         fullPage = false,
@@ -1715,6 +1784,9 @@ private fun NovelPageReaderImageBlock(
     bookBottomInset: Dp,
     fullPage: Boolean,
     maxHeightPx: Int? = null,
+    caption: AnnotatedString? = null,
+    declaredWidthPx: Int? = null,
+    captionTextColor: Color = Color.Unspecified,
     onPlainTap: ((Float, Float, Float, Float) -> Unit)? = null,
     onImageClick: ((String) -> Unit)? = null,
     onImageLongClick: ((String) -> Unit)? = null,
@@ -1723,6 +1795,11 @@ private fun NovelPageReaderImageBlock(
     val density = LocalDensity.current
     val referer = LocalNovelReaderReferer.current
     val imageModel = resolveChapterImageModel(imageUrl, referer) ?: imageUrl
+    var intrinsicWidthPx by remember(imageUrl) { mutableStateOf<Int?>(null) }
+    val cappedWidthDp = resolveRichImageMaxWidthDp(
+        declaredWidthPx = declaredWidthPx,
+        intrinsicWidthPx = intrinsicWidthPx,
+    )
 
     val gestureModifier = if (touchHandlingEnabled) {
         Modifier.pointerInput(imageUrl, onPlainTap, onImageClick, onImageLongClick) {
@@ -1744,20 +1821,52 @@ private fun NovelPageReaderImageBlock(
     }
 
     if (fullPage) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentLayout.textPadding)
                 .padding(bottom = bookBottomInset)
                 .then(gestureModifier),
-            contentAlignment = Alignment.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AsyncImage(
-                model = imageModel,
-                contentDescription = contentDescription,
-                contentScale = ContentScale.Inside,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = imageModel,
+                    contentDescription = contentDescription,
+                    contentScale = ContentScale.Inside,
+                    onSuccess = { state ->
+                        val w = state.painter.intrinsicSize.width
+                        if (w.isFinite() && w > 0f) intrinsicWidthPx = w.roundToInt()
+                    },
+                    modifier = if (cappedWidthDp != null) {
+                        Modifier.widthIn(max = cappedWidthDp.dp)
+                    } else {
+                        Modifier.fillMaxSize()
+                    },
+                )
+            }
+            if (caption != null && caption.text.isNotBlank()) {
+                Text(
+                    text = caption,
+                    color = if (captionTextColor != Color.Unspecified) {
+                        captionTextColor.copy(alpha = 0.74f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontStyle = FontStyle.Italic,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp, start = 12.dp, end = 12.dp),
+                )
+            }
         }
     } else {
         val defaultMaxHeight = 420.dp
@@ -1765,20 +1874,47 @@ private fun NovelPageReaderImageBlock(
             ?.takeIf { it > 0 }
             ?.let { px -> with(density) { px.toDp() }.coerceAtMost(defaultMaxHeight) }
             ?: defaultMaxHeight
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(gestureModifier),
-            contentAlignment = Alignment.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             AsyncImage(
                 model = imageModel,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = constrainedMaxHeight),
+                onSuccess = { state ->
+                    val w = state.painter.intrinsicSize.width
+                    if (w.isFinite() && w > 0f) intrinsicWidthPx = w.roundToInt()
+                },
+                modifier = if (cappedWidthDp != null) {
+                    Modifier
+                        .widthIn(max = cappedWidthDp.dp)
+                        .heightIn(max = constrainedMaxHeight)
+                } else {
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = constrainedMaxHeight)
+                },
             )
+            if (caption != null && caption.text.isNotBlank()) {
+                Text(
+                    text = caption,
+                    color = if (captionTextColor != Color.Unspecified) {
+                        captionTextColor.copy(alpha = 0.74f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.74f)
+                    },
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontStyle = FontStyle.Italic,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, start = 12.dp, end = 12.dp),
+                )
+            }
         }
     }
 }
@@ -2192,8 +2328,10 @@ private class ParagraphSpacerLineHeightSpan(
 private class NovelBlockQuoteSpan(
     private val stripeWidthPx: Float,
     private val stripeOffsetPx: Float,
+    private val stripeSpacingPx: Float,
     private val stripeColor: Int,
     private val leadMarginPx: Int,
+    private val quoteDepth: Int = 1,
 ) : LeadingMarginSpan {
     override fun getLeadingMargin(first: Boolean): Int = leadMarginPx
 
@@ -2215,10 +2353,62 @@ private class NovelBlockQuoteSpan(
         val oldColor = p.color
         p.style = Paint.Style.FILL
         p.color = stripeColor
-        val left = (x + dir * stripeOffsetPx).coerceAtLeast(0f)
-        c.drawRect(left, top.toFloat(), left + stripeWidthPx, bottom.toFloat(), p)
+        val levels = quoteDepth.coerceIn(1, 4)
+        for (level in 0 until levels) {
+            val offset = stripeOffsetPx + level * stripeSpacingPx
+            val left = if (dir >= 0) {
+                (x + offset).coerceAtLeast(0f)
+            } else {
+                (x - offset - stripeWidthPx).coerceAtLeast(0f)
+            }
+            c.drawRect(left, top.toFloat(), left + stripeWidthPx, bottom.toFloat(), p)
+        }
         p.style = oldStyle
         p.color = oldColor
+    }
+}
+
+private class NovelListItemLeadingMarginSpan(
+    private val leadMarginPx: Int,
+    private val marker: String?,
+    private val markerGapPx: Float,
+    private val markerColor: Int,
+) : LeadingMarginSpan {
+    override fun getLeadingMargin(first: Boolean): Int = leadMarginPx
+
+    override fun drawLeadingMargin(
+        c: Canvas,
+        p: Paint,
+        x: Int,
+        dir: Int,
+        top: Int,
+        baseline: Int,
+        bottom: Int,
+        text: CharSequence?,
+        start: Int,
+        end: Int,
+        first: Boolean,
+        layout: Layout?,
+    ) {
+        if (!first || marker.isNullOrEmpty()) return
+        if (text is Spanned && text.getSpanStart(this) != start) return
+        val oldColor = p.color
+        val oldStyle = p.style
+        val oldAlign = p.textAlign
+        p.style = Paint.Style.FILL
+        p.color = markerColor
+        if (dir >= 0) {
+            p.textAlign = Paint.Align.RIGHT
+            val drawX = (x + leadMarginPx - markerGapPx).coerceAtLeast(x.toFloat())
+            c.drawText(marker, drawX, baseline.toFloat(), p)
+        } else {
+            p.textAlign = Paint.Align.LEFT
+            val drawX = x - leadMarginPx + markerGapPx
+            c.drawText(marker, drawX, baseline.toFloat(), p)
+        }
+        p.color = oldColor
+        p.style = oldStyle
+        p.textAlign = oldAlign
     }
 }
 
@@ -2226,11 +2416,28 @@ private class NovelTypefaceSpan(
     private val customTypeface: Typeface,
 ) : MetricAffectingSpan() {
     override fun updateDrawState(ds: TextPaint) {
-        ds.typeface = customTypeface
+        applyTypeface(ds)
     }
 
     override fun updateMeasureState(paint: TextPaint) {
-        paint.typeface = customTypeface
+        applyTypeface(paint)
+    }
+
+    private fun applyTypeface(paint: TextPaint) {
+        val oldStyle = paint.typeface?.style ?: Typeface.NORMAL
+        if (oldStyle == Typeface.NORMAL) {
+            paint.typeface = customTypeface
+            return
+        }
+        val styled = Typeface.create(customTypeface, oldStyle)
+        val fake = oldStyle and styled.style.inv()
+        if ((fake and Typeface.BOLD) != 0) {
+            paint.isFakeBoldText = true
+        }
+        if ((fake and Typeface.ITALIC) != 0) {
+            paint.textSkewX = -0.25f
+        }
+        paint.typeface = styled
     }
 }
 
@@ -2249,6 +2456,8 @@ internal data class PreparedMergedBlockInput(
     val isBlockQuote: Boolean,
     val startIndentPx: Int,
     val textLocale: Locale?,
+    val blockQuoteDepth: Int = 0,
+    val listMarker: String? = null,
 )
 
 internal class MergedPageTextContent(
@@ -2307,9 +2516,11 @@ internal fun buildMergedPageTextContent(
 
         val chunkBase = buildNovelPageReaderSpannableText(
             text = input.highlightedText,
-            firstLineIndentPx = if (input.isBlockQuote) null else input.firstLineIndentPx,
+            firstLineIndentPx = if (input.isBlockQuote || input.startIndentPx > 0) null else input.firstLineIndentPx,
             forcedTypefaceStyle = input.forcedTypefaceStyle,
             onUrlClick = onUrlClick,
+            baseTextColorArgb = input.textColor.toArgb(),
+            baseTypeface = input.typeface?.takeIf { it != bodyTypeface },
         )
         val chunkSpannable = SpannableStringBuilder(chunkBase)
         val rawLen = chunkSpannable.length
@@ -2319,8 +2530,22 @@ internal fun buildMergedPageTextContent(
                     NovelBlockQuoteSpan(
                         stripeWidthPx = quoteStripeWidthPx,
                         stripeOffsetPx = quoteStripeOffsetPx,
+                        stripeSpacingPx = 10f * density,
                         stripeColor = quoteStripeColor,
                         leadMarginPx = input.startIndentPx,
+                        quoteDepth = input.blockQuoteDepth.coerceAtLeast(1),
+                    ),
+                    0,
+                    rawLen,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            } else if (input.startIndentPx > 0) {
+                chunkSpannable.setSpan(
+                    NovelListItemLeadingMarginSpan(
+                        leadMarginPx = input.startIndentPx,
+                        marker = input.listMarker,
+                        markerGapPx = 6f * density,
+                        markerColor = input.textColor.copy(alpha = 0.78f).toArgb(),
                     ),
                     0,
                     rawLen,
@@ -2335,20 +2560,6 @@ internal fun buildMergedPageTextContent(
                     Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
                 )
             }
-            if (input.typeface != null && input.typeface != bodyTypeface) {
-                chunkSpannable.setSpan(
-                    NovelTypefaceSpan(input.typeface),
-                    0,
-                    rawLen,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
-            }
-            chunkSpannable.setSpan(
-                ForegroundColorSpan(input.textColor.toArgb()),
-                0,
-                rawLen,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
             if (input.textAlign != ReaderTextAlign.LEFT && input.textAlign != ReaderTextAlign.JUSTIFY) {
                 chunkSpannable.setSpan(
                     AlignmentSpan.Standard(input.textAlign.toLayoutAlignment()),
@@ -2629,7 +2840,7 @@ private fun NovelPageReaderMergedTextBlock(
                     val blockSizePx = bodyTextSizePx * fontSizeMultiplier
                     val blockTypeface = if (block.isChapterTitle) chapterTitleTypeface ?: textTypeface else textTypeface
                     val isQuote = block.isBlockQuote && !block.isChapterTitle
-                    val startIndentPx = if (isQuote && block.startIndentDp > 0) {
+                    val startIndentPx = if (!block.isChapterTitle && block.startIndentDp > 0) {
                         with(density) { block.startIndentDp.dp.roundToPx() }
                     } else {
                         0
@@ -2670,6 +2881,8 @@ private fun NovelPageReaderMergedTextBlock(
                         } else {
                             null
                         },
+                        blockQuoteDepth = if (isQuote) block.blockQuoteDepth.coerceAtLeast(1) else 0,
+                        listMarker = if (!block.isChapterTitle) block.listMarker else null,
                     )
                 }
                 is NovelPageContentBlock.Image -> null
@@ -2821,6 +3034,8 @@ private fun NovelPageReaderMergedTextBlock(
         h = 31 * h + (input.typeface?.hashCode() ?: 0)
         h = 31 * h + input.textColor.toArgb()
         h = 31 * h + input.startIndentPx
+        h = 31 * h + input.blockQuoteDepth
+        h = 31 * h + (input.listMarker?.hashCode() ?: 0)
         31 * h + (input.textLocale?.toLanguageTag()?.hashCode() ?: 0)
     }
 

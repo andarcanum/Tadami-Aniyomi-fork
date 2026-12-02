@@ -32,6 +32,28 @@ data class NovelBookNativeBlock(
     val imageAlt: String? = null,
     /** Referer the image has to be loaded with, for sources that hotlink-protect their CDN. */
     val referer: String? = null,
+    /** List item flavour for [NovelBookNativeBlockKind.LIST_ITEM]. */
+    val listKind: NovelBookNativeListKind? = null,
+    /** Pre-formatted bullet/number marker for [NovelBookNativeBlockKind.LIST_ITEM]. */
+    val listMarker: String? = null,
+    /** Nesting depth (0-based for lists, 1-based for quotes; 0 on legacy quote blocks maps to 1). */
+    val depth: Int = 0,
+    /** Optional header text for [NovelBookNativeBlockKind.CALLOUT]. */
+    val calloutTitle: String? = null,
+    /** Optional border CSS color for [NovelBookNativeBlockKind.CALLOUT]. */
+    val borderColor: String? = null,
+    /** Optional background CSS color for [NovelBookNativeBlockKind.CALLOUT]. */
+    val backgroundColor: String? = null,
+    /** Optional language label for [NovelBookNativeBlockKind.CODE_BLOCK]. */
+    val codeLanguage: String? = null,
+    /** Optional caption segments for [NovelBookNativeBlockKind.IMAGE]. */
+    val captionSegments: List<NovelBookNativeSegment> = emptyList(),
+    /** Optional declared image dimensions in px for [NovelBookNativeBlockKind.IMAGE]. */
+    val imageWidthPx: Int? = null,
+    val imageHeightPx: Int? = null,
+    /** Optional table caption and rows for [NovelBookNativeBlockKind.TABLE]. */
+    val tableCaption: String? = null,
+    val tableRows: List<NovelBookNativeTableRow> = emptyList(),
 )
 
 @Serializable
@@ -39,8 +61,33 @@ enum class NovelBookNativeBlockKind {
     PARAGRAPH,
     HEADING,
     QUOTE,
+    LIST_ITEM,
+    CALLOUT,
+    CODE_BLOCK,
+    TABLE,
     RULE,
     IMAGE,
+}
+
+@Serializable
+data class NovelBookNativeTableCell(
+    val segments: List<NovelBookNativeSegment> = emptyList(),
+    val header: Boolean = false,
+    val align: NovelBookNativeAlign? = null,
+)
+
+@Serializable
+data class NovelBookNativeTableRow(
+    val cells: List<NovelBookNativeTableCell> = emptyList(),
+    val header: Boolean = false,
+)
+
+@Serializable
+enum class NovelBookNativeListKind {
+    UNORDERED,
+    ORDERED,
+    DEFINITION_TERM,
+    DEFINITION_DESCRIPTION,
 }
 
 @Serializable
@@ -59,6 +106,11 @@ data class NovelBookNativeSegment(
     val i: Boolean = false,
     val u: Boolean = false,
     val s: Boolean = false,
+    val m: Boolean = false,
+    val sup: Boolean = false,
+    val sub: Boolean = false,
+    val sm: Boolean = false,
+    val mk: Boolean = false,
     val color: String? = null,
     val background: String? = null,
     val href: String? = null,

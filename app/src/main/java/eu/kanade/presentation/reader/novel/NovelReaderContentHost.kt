@@ -102,6 +102,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -2037,6 +2038,9 @@ private fun rememberNovelReaderLayoutAndPaginationState(
         densityScale = density.density,
         fontScale = density.fontScale,
         textSelectable = pageReaderTextSelectable,
+        readerTextColorArgb = if (appearance.isEInkMode) 0 else appearance.textColor.toArgb(),
+        readerBackgroundColorArgb = if (appearance.isEInkMode) 0 else appearance.textBackground.toArgb(),
+        isEInkMode = appearance.isEInkMode,
     )
     val chapterPaginationCache = remember { NovelPagePaginationCache() }
 
@@ -3550,6 +3554,11 @@ private fun rememberNovelChapterPagination(
                 measurementPaint = workerPaint,
                 preferDynamicLayout = pageReaderTextSelectable,
                 hyphenationEnabled = hyphenationEnabled,
+                readerTextColor = currentPaginationLayoutKey.readerTextColorArgb.takeIf { it != 0 }?.let(::Color),
+                readerBackgroundColor = currentPaginationLayoutKey.readerBackgroundColorArgb
+                    .takeIf { it != 0 }
+                    ?.let(::Color),
+                isEInkMode = currentPaginationLayoutKey.isEInkMode,
             )
             coroutineContext.ensureActive()
             result
@@ -3876,6 +3885,9 @@ private fun paginateAdjacentPreviewSlice(
             preferDynamicLayout = pageReaderTextSelectable,
             hyphenationEnabled = hyphenationEnabled,
             maxPages = null,
+            readerTextColor = layoutKey.readerTextColorArgb.takeIf { it != 0 }?.let(::Color),
+            readerBackgroundColor = layoutKey.readerBackgroundColorArgb.takeIf { it != 0 }?.let(::Color),
+            isEInkMode = layoutKey.isEInkMode,
         )
         cachedPagination = CachedChapterPagePagination.Rich(
             chapterId = preview.chapterId,

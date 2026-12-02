@@ -51,12 +51,21 @@ fun resolvePlainPageReaderTtsAnchors(
     chapterModel.utterances.forEach { utterance ->
         val blockIndex = utterance.sourceBlockIndex
         if (blockIndex !in textBlocks.indices) return@forEach
+        val blockText = textBlocks[blockIndex]
         val rawRange = utterance.blockTextStart?.let { start ->
             utterance.blockTextEndExclusive?.let { endExclusive ->
                 RawTextRange(start = start, endExclusive = endExclusive)
             }
+        }?.takeIf { candidate ->
+            candidate.start >= 0 &&
+                candidate.endExclusive <= blockText.length &&
+                candidate.start < candidate.endExclusive &&
+                matchesRenderedBlockSlice(
+                    blockText = blockText,
+                    range = candidate,
+                    utteranceText = utterance.text,
+                )
         } ?: run {
-            val blockText = textBlocks[blockIndex]
             val searchStart = rawCursorByBlock[blockIndex] ?: 0
             findUtteranceRangeInBlock(
                 blockText = blockText,
@@ -109,6 +118,18 @@ private data class RawTextRange(
     val endExclusive: Int,
 )
 
+private fun matchesRenderedBlockSlice(
+    blockText: String,
+    range: RawTextRange,
+    utteranceText: String,
+): Boolean {
+    val slice = blockText.substring(range.start, range.endExclusive)
+    if (slice == utteranceText) return true
+    val normalizedSlice = slice.trim().replace(TTS_PAGING_WHITESPACE_REGEX, " ")
+    val normalizedUtterance = utteranceText.trim().replace(TTS_PAGING_WHITESPACE_REGEX, " ")
+    return normalizedSlice == normalizedUtterance
+}
+
 private fun findUtteranceRangeInBlock(
     blockText: String,
     utteranceText: String,
@@ -123,18 +144,94 @@ private fun findUtteranceRangeInBlock(
     }
 
     val normalizedSearch = buildNormalizedTextWithIndexMap(blockText)
-    val normalizedUtterance = utteranceText.trim().replace(Regex("\\s+"), " ")
+    val normalizedUtterance = utteranceText.trim().replace(TTS_PAGING_WHITESPACE_REGEX, " ")
     val normalizedSearchStart = normalizedSearch.rawToNormalizedIndex(searchStart)
     val normalizedMatchIndex = normalizedSearch.text.indexOf(normalizedUtterance, startIndex = normalizedSearchStart)
-    if (normalizedMatchIndex < 0) return null
+    if (normalizedMatchIndex >= 0) {
+        val rawStart = normalizedSearch.normalizedToRawIndex[normalizedMatchIndex]
+        val rawEndExclusive = normalizedSearch.normalizedToRawIndex
+            .getOrNull(normalizedMatchIndex + normalizedUtterance.lastIndex)
+            ?.plus(1)
+            ?: blockText.length
+        return RawTextRange(start = rawStart, endExclusive = rawEndExclusive)
+    }
 
-    val rawStart = normalizedSearch.normalizedToRawIndex[normalizedMatchIndex]
-    val rawEndExclusive = normalizedSearch.normalizedToRawIndex
-        .getOrNull(normalizedMatchIndex + normalizedUtterance.lastIndex)
+    // Rich tables render with ": " or " │ " while spoken TTS uses " — "; match on
+    // separator-normalized text so page anchors still land on the rendered table range.
+    val looseSearch = buildSeparatorNormalizedTextWithIndexMap(blockText)
+    val looseUtterance = normalizeTtsTableSeparators(utteranceText)
+    if (looseUtterance.isBlank()) return null
+    val looseSearchStart = looseSearch.rawToNormalizedIndex(searchStart)
+    val looseMatchIndex = looseSearch.text.indexOf(looseUtterance, startIndex = looseSearchStart)
+    if (looseMatchIndex < 0) return null
+
+    val rawStart = looseSearch.normalizedToRawIndex[looseMatchIndex]
+    val rawEndExclusive = looseSearch.normalizedToRawIndex
+        .getOrNull(looseMatchIndex + looseUtterance.lastIndex)
         ?.plus(1)
         ?: blockText.length
     return RawTextRange(start = rawStart, endExclusive = rawEndExclusive)
 }
+
+private fun normalizeTtsTableSeparators(text: String): String {
+    val out = StringBuilder(text.length)
+    var previousWasSep = true
+    text.forEach { ch ->
+        val isSep = ch.isWhitespace() || ch == '\u2014' || ch == '\u2502' || ch == ':'
+        if (isSep) {
+            if (!previousWasSep) {
+                out.append(' ')
+                previousWasSep = true
+            }
+        } else {
+            out.append(ch)
+            previousWasSep = false
+        }
+    }
+    return out.toString().trim()
+}
+
+private fun buildSeparatorNormalizedTextWithIndexMap(text: String): NormalizedTextIndexMap {
+    val normalized = StringBuilder(text.length)
+    val normalizedToRawIndex = mutableListOf<Int>()
+    val rawToNormalized = IntArray(text.length.coerceAtLeast(1))
+    var normalizedIndex = 0
+    var previousWasSep = true
+
+    text.forEachIndexed { rawIndex, char ->
+        val isSep = char.isWhitespace() || char == '\u2014' || char == '\u2502' || char == ':'
+        if (isSep) {
+            if (!previousWasSep) {
+                normalized.append(' ')
+                normalizedToRawIndex += rawIndex
+                rawToNormalized[rawIndex] = normalizedIndex
+                normalizedIndex += 1
+                previousWasSep = true
+            } else {
+                rawToNormalized[rawIndex] = normalizedIndex
+            }
+        } else {
+            normalized.append(char)
+            normalizedToRawIndex += rawIndex
+            rawToNormalized[rawIndex] = normalizedIndex
+            normalizedIndex += 1
+            previousWasSep = false
+        }
+    }
+
+    if (normalized.isNotEmpty() && normalized.last() == ' ') {
+        normalized.deleteCharAt(normalized.lastIndex)
+        normalizedToRawIndex.removeAt(normalizedToRawIndex.lastIndex)
+    }
+
+    return NormalizedTextIndexMap(
+        text = normalized.toString(),
+        normalizedToRawIndex = normalizedToRawIndex,
+        rawToNormalizedIndexByRawIndex = rawToNormalized,
+    )
+}
+
+private val TTS_PAGING_WHITESPACE_REGEX = Regex("\\s+")
 
 private data class NormalizedTextIndexMap(
     val text: String,

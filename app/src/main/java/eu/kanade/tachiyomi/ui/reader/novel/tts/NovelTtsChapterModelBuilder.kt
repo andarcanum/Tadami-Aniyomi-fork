@@ -30,6 +30,10 @@ class NovelTtsChapterModelBuilder(
                 when (block) {
                     is NovelRichContentBlock.Paragraph -> block.toSegmentInput(index)
                     is NovelRichContentBlock.BlockQuote -> block.toSegmentInput(index)
+                    is NovelRichContentBlock.ListItem -> block.toSegmentInput(index)
+                    is NovelRichContentBlock.Callout -> block.toSegmentInput(index)
+                    is NovelRichContentBlock.CodeBlock -> block.toSegmentInput(index)
+                    is NovelRichContentBlock.Table -> block.toSegmentInput(index)
                     is NovelRichContentBlock.Heading -> {
                         val text = block.segments.joinToString(separator = "") { it.text }.trim()
                         if (
@@ -142,6 +146,47 @@ class NovelTtsChapterModelBuilder(
 
     private fun NovelRichContentBlock.BlockQuote.toSegmentInput(index: Int): SegmentInput? {
         val rawText = segments.joinToString(separator = "") { it.text }
+        val text = rawText.trim()
+        if (text.isBlank()) return null
+        return SegmentInput(text = text, rawText = rawText, sourceBlockIndex = index)
+    }
+
+    private fun NovelRichContentBlock.ListItem.toSegmentInput(index: Int): SegmentInput? {
+        val rawText = segments.joinToString(separator = "") { it.text }
+        val text = rawText.trim()
+        if (text.isBlank()) return null
+        return SegmentInput(text = text, rawText = rawText, sourceBlockIndex = index)
+    }
+
+    private fun NovelRichContentBlock.Callout.toSegmentInput(index: Int): SegmentInput? {
+        val bodyText = segments.joinToString(separator = "") { it.text }
+        val rawText = if (!title.isNullOrBlank()) "$title\n$bodyText" else bodyText
+        val text = rawText.trim()
+        if (text.isBlank()) return null
+        return SegmentInput(text = text, rawText = rawText, sourceBlockIndex = index)
+    }
+
+    private fun NovelRichContentBlock.CodeBlock.toSegmentInput(index: Int): SegmentInput? {
+        val text = code.trim()
+        if (text.isBlank()) return null
+        return SegmentInput(text = text, rawText = code, sourceBlockIndex = index)
+    }
+
+    private fun NovelRichContentBlock.Table.toSegmentInput(index: Int): SegmentInput? {
+        val rawText = buildString {
+            if (!caption.isNullOrBlank()) {
+                append(caption.trim())
+                append('\n')
+            }
+            rows.forEachIndexed { rowIndex, row ->
+                if (rowIndex > 0) append('\n')
+                append(
+                    row.cells.joinToString(separator = " — ") { cell ->
+                        cell.segments.joinToString(separator = "") { it.text }.trim()
+                    },
+                )
+            }
+        }
         val text = rawText.trim()
         if (text.isBlank()) return null
         return SegmentInput(text = text, rawText = rawText, sourceBlockIndex = index)

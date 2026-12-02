@@ -23,6 +23,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Density
@@ -32,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import com.tadami.aurora.BuildConfig
 import eu.kanade.tachiyomi.ui.reader.novel.NovelRichBlockTextAlign
 import eu.kanade.tachiyomi.ui.reader.novel.NovelRichContentBlock
+import eu.kanade.tachiyomi.ui.reader.novel.NovelRichListKind
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -1402,6 +1404,8 @@ internal sealed interface RichPageSlice {
         val contentDescription: String?,
         val spacingBeforePx: Int = 0,
         val maxHeightPx: Int? = null,
+        val caption: AnnotatedString? = null,
+        val widthPx: Int? = null,
     ) : RichPageSlice
 }
 
@@ -1426,6 +1430,8 @@ internal data class RichPageBlockText(
     val baseTypefaceStyle: Int = android.graphics.Typeface.NORMAL,
     val startIndentDp: Int = 0,
     val isBlockQuote: Boolean = false,
+    val blockQuoteDepth: Int = 0,
+    val listMarker: String? = null,
     val isHorizontalRule: Boolean = false,
 )
 
@@ -1444,6 +1450,8 @@ internal data class RichPageRenderBlock(
     val baseTypefaceStyle: Int = android.graphics.Typeface.NORMAL,
     val startIndentDp: Int = 0,
     val isBlockQuote: Boolean = false,
+    val blockQuoteDepth: Int = 0,
+    val listMarker: String? = null,
     val isHorizontalRule: Boolean = false,
 )
 
@@ -1485,6 +1493,8 @@ internal sealed interface NovelPageContentBlock {
         val baseTypefaceStyle: Int = android.graphics.Typeface.NORMAL,
         val startIndentDp: Int = 0,
         val isBlockQuote: Boolean = false,
+        val blockQuoteDepth: Int = 0,
+        val listMarker: String? = null,
         val isHorizontalRule: Boolean = false,
     ) : NovelPageContentBlock
 
@@ -1493,6 +1503,8 @@ internal sealed interface NovelPageContentBlock {
         val contentDescription: String?,
         override val spacingBeforePx: Int = 0,
         val maxHeightPx: Int? = null,
+        val caption: AnnotatedString? = null,
+        val widthPx: Int? = null,
     ) : NovelPageContentBlock {
         override val firstLineIndentEm: Float? = null
         override val isChapterTitle: Boolean = false
@@ -2500,11 +2512,92 @@ internal fun buildRichPageReaderBlockText(
     block: NovelRichContentBlock,
     sourceBlockIndex: Int = -1,
     forcedParagraphFirstLineIndentEm: Float? = null,
+    readerTextColor: Color? = null,
+    readerBackgroundColor: Color? = null,
+    isEInkMode: Boolean = false,
+    fontSizeDp: Int = 18,
 ): RichPageBlockText {
     val blockText: AnnotatedString = when (block) {
-        is NovelRichContentBlock.Paragraph -> buildNovelRichAnnotatedString(block.segments)
-        is NovelRichContentBlock.Heading -> buildNovelRichAnnotatedString(block.segments)
-        is NovelRichContentBlock.BlockQuote -> buildNovelRichAnnotatedString(block.segments)
+        is NovelRichContentBlock.Paragraph -> buildNovelRichAnnotatedString(
+            segments = block.segments,
+            readerTextColor = readerTextColor,
+            readerBackgroundColor = readerBackgroundColor,
+            isEInkMode = isEInkMode,
+        )
+        is NovelRichContentBlock.Heading -> buildNovelRichAnnotatedString(
+            segments = block.segments,
+            readerTextColor = readerTextColor,
+            readerBackgroundColor = readerBackgroundColor,
+            isEInkMode = isEInkMode,
+        )
+        is NovelRichContentBlock.BlockQuote -> buildNovelRichAnnotatedString(
+            segments = block.segments,
+            readerTextColor = readerTextColor,
+            readerBackgroundColor = readerBackgroundColor,
+            isEInkMode = isEInkMode,
+        )
+        is NovelRichContentBlock.ListItem -> buildNovelRichAnnotatedString(
+            segments = block.segments,
+            readerTextColor = readerTextColor,
+            readerBackgroundColor = readerBackgroundColor,
+            isEInkMode = isEInkMode,
+        )
+        is NovelRichContentBlock.Callout -> buildAnnotatedString {
+            if (!block.title.isNullOrBlank()) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(block.title)
+                }
+                append('\n')
+            }
+            append(
+                buildNovelRichAnnotatedString(
+                    segments = block.segments,
+                    readerTextColor = readerTextColor,
+                    readerBackgroundColor = readerBackgroundColor,
+                    isEInkMode = isEInkMode,
+                ),
+            )
+        }
+        is NovelRichContentBlock.CodeBlock -> buildAnnotatedString {
+            if (!block.language.isNullOrBlank()) {
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, fontWeight = FontWeight.SemiBold)) {
+                    append("[")
+                    append(block.language.uppercase(Locale.US))
+                    append("]\n")
+                }
+            }
+            withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) {
+                append(block.code)
+            }
+        }
+        is NovelRichContentBlock.Table -> buildAnnotatedString {
+            if (!block.caption.isNullOrBlank()) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(block.caption)
+                }
+                append('\n')
+            }
+            block.rows.forEachIndexed { rowIndex, row ->
+                if (rowIndex > 0) append('\n')
+                val separator = if (row.cells.size == 2 && !row.isHeaderRow) ": " else " \u2502 "
+                row.cells.forEachIndexed { cellIndex, cell ->
+                    if (cellIndex > 0) append(separator)
+                    val cellAnnotated = buildNovelRichAnnotatedString(
+                        segments = cell.segments,
+                        readerTextColor = readerTextColor,
+                        readerBackgroundColor = readerBackgroundColor,
+                        isEInkMode = isEInkMode,
+                    )
+                    if (cell.isHeader || row.isHeaderRow) {
+                        withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) {
+                            append(cellAnnotated)
+                        }
+                    } else {
+                        append(cellAnnotated)
+                    }
+                }
+            }
+        }
         is NovelRichContentBlock.HorizontalRule -> AnnotatedString("* * *")
         is NovelRichContentBlock.Image -> AnnotatedString("")
     }
@@ -2534,13 +2627,69 @@ internal fun buildRichPageReaderBlockText(
                 baseTypefaceStyle = android.graphics.Typeface.BOLD,
             )
         }
-        is NovelRichContentBlock.BlockQuote -> RichPageBlockText(
+        is NovelRichContentBlock.BlockQuote -> {
+            val quoteDepth = block.depth.coerceIn(1, 4)
+            RichPageBlockText(
+                sourceBlockIndex = sourceBlockIndex,
+                text = blockText,
+                firstLineIndentEm = null,
+                sourceTextAlign = block.textAlign,
+                startIndentDp = resolveRichBlockQuoteStartIndentDp(quoteDepth),
+                isBlockQuote = true,
+                blockQuoteDepth = quoteDepth,
+            )
+        }
+        is NovelRichContentBlock.ListItem -> {
+            val metrics = resolveRichListItemLayoutMetricsDp(
+                kind = block.kind,
+                depth = block.depth,
+                marker = block.marker,
+                fontSizeDp = fontSizeDp,
+            )
+            RichPageBlockText(
+                sourceBlockIndex = sourceBlockIndex,
+                text = blockText,
+                firstLineIndentEm = null,
+                sourceTextAlign = block.textAlign,
+                baseTypefaceStyle = if (block.kind == NovelRichListKind.DEFINITION_TERM) {
+                    android.graphics.Typeface.BOLD
+                } else {
+                    android.graphics.Typeface.NORMAL
+                },
+                startIndentDp = metrics.totalStartIndentDp,
+                listMarker = block.marker,
+            )
+        }
+        is NovelRichContentBlock.Callout -> RichPageBlockText(
             sourceBlockIndex = sourceBlockIndex,
             text = blockText,
             firstLineIndentEm = null,
             sourceTextAlign = block.textAlign,
+            startIndentDp = 14,
+            isBlockQuote = true,
+            blockQuoteDepth = 1,
+        )
+        is NovelRichContentBlock.CodeBlock -> RichPageBlockText(
+            sourceBlockIndex = sourceBlockIndex,
+            text = blockText,
+            firstLineIndentEm = null,
+            sourceTextAlign = NovelRichBlockTextAlign.LEFT,
+            fontSizeMultiplier = 0.86f,
+            lineHeightMultiplier = 1.0f,
             startIndentDp = 12,
             isBlockQuote = true,
+            blockQuoteDepth = 1,
+        )
+        is NovelRichContentBlock.Table -> RichPageBlockText(
+            sourceBlockIndex = sourceBlockIndex,
+            text = blockText,
+            firstLineIndentEm = null,
+            sourceTextAlign = NovelRichBlockTextAlign.LEFT,
+            fontSizeMultiplier = 0.90f,
+            lineHeightMultiplier = 1.0f,
+            startIndentDp = 12,
+            isBlockQuote = true,
+            blockQuoteDepth = 1,
         )
         is NovelRichContentBlock.HorizontalRule -> RichPageBlockText(
             sourceBlockIndex = sourceBlockIndex,
@@ -2692,6 +2841,9 @@ internal fun paginateMixedRichPageBlocks(
     preferDynamicLayout: Boolean = false,
     hyphenationEnabled: Boolean = false,
     maxPages: Int? = null,
+    readerTextColor: Color? = null,
+    readerBackgroundColor: Color? = null,
+    isEInkMode: Boolean = false,
 ): MixedRichPagePagination {
     if (maxPages != null && maxPages <= 0) {
         return MixedRichPagePagination(blockTexts = emptyList(), pages = emptyList())
@@ -2806,11 +2958,24 @@ internal fun paginateMixedRichPageBlocks(
                         )
                     }
                 }
+                val captionAnnotated = block.caption
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { captionSegments ->
+                        buildNovelRichAnnotatedString(
+                            segments = captionSegments,
+                            readerTextColor = readerTextColor,
+                            readerBackgroundColor = readerBackgroundColor,
+                            isEInkMode = isEInkMode,
+                        )
+                    }
+                    ?.takeIf { it.text.isNotBlank() }
                 appendImagePage(
                     RichPageSlice.Image(
                         sourceBlockIndex = sourceBlockIndex,
                         imageUrl = block.url,
                         contentDescription = block.alt,
+                        caption = captionAnnotated,
+                        widthPx = block.widthPx,
                     ),
                 )
                 if (maxPages != null && pages.size > maxPages) {
@@ -2828,6 +2993,7 @@ internal fun paginateMixedRichPageBlocks(
                         pages = pages.take(maxPages),
                     )
                 }
+                val effectiveFontSizeDp = (textSizePx / density.coerceAtLeast(0.5f)).roundToInt()
                 val blockText = buildRichPageReaderBlockText(
                     block = block,
                     sourceBlockIndex = sourceBlockIndex,
@@ -2836,6 +3002,10 @@ internal fun paginateMixedRichPageBlocks(
                     } else {
                         null
                     },
+                    readerTextColor = readerTextColor,
+                    readerBackgroundColor = readerBackgroundColor,
+                    isEInkMode = isEInkMode,
+                    fontSizeDp = effectiveFontSizeDp,
                 )
                 if (blockText.text.text.isBlank()) return@forEach
                 if (currentChunkTexts.isEmpty()) currentChunkCanUseChapterTitle = !sawRenderableSourceBlock
@@ -2984,6 +3154,8 @@ private fun buildRichPageRenderBlockOrNull(
         baseTypefaceStyle = blockText.baseTypefaceStyle,
         startIndentDp = if (isChapterTitle) 0 else blockText.startIndentDp,
         isBlockQuote = !isChapterTitle && blockText.isBlockQuote,
+        blockQuoteDepth = if (isChapterTitle) 0 else blockText.blockQuoteDepth,
+        listMarker = if (safeStart == 0 && !isChapterTitle) blockText.listMarker else null,
         isHorizontalRule = !isChapterTitle && blockText.isHorizontalRule,
     )
 }
@@ -3050,6 +3222,8 @@ private fun buildMixedRichPageContentBlocks(
                     baseTypefaceStyle = block.baseTypefaceStyle,
                     startIndentDp = block.startIndentDp,
                     isBlockQuote = block.isBlockQuote,
+                    blockQuoteDepth = block.blockQuoteDepth,
+                    listMarker = block.listMarker,
                     isHorizontalRule = block.isHorizontalRule,
                 )
             }
@@ -3058,6 +3232,8 @@ private fun buildMixedRichPageContentBlocks(
                 contentDescription = slice.contentDescription,
                 spacingBeforePx = slice.spacingBeforePx,
                 maxHeightPx = slice.maxHeightPx,
+                caption = slice.caption,
+                widthPx = slice.widthPx,
             )
         }
     }

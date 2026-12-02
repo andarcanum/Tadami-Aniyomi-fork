@@ -411,13 +411,18 @@ class NovelRichContentParserTest {
 
     @Test
     fun `parser flags unsupported structures for webview fallback`() {
-        val html = """
-            <table><tr><td>Complex layout</td></tr></table>
-        """.trimIndent()
+        val iframeResult = parseNovelRichContent("""<iframe src="https://example.com/embed"></iframe>""")
+        assertTrue(iframeResult.unsupportedFeaturesDetected)
 
-        val result = parseNovelRichContent(html)
+        val spannedTableResult = parseNovelRichContent(
+            """<table><tr><td colspan="2">Merged header</td></tr><tr><td>A</td><td>B</td></tr></table>""",
+        )
+        assertTrue(spannedTableResult.unsupportedFeaturesDetected)
 
-        assertTrue(result.unsupportedFeaturesDetected)
+        val nestedTableResult = parseNovelRichContent(
+            """<table><tr><td><table><tr><td>Inner</td></tr></table></td></tr></table>""",
+        )
+        assertTrue(nestedTableResult.unsupportedFeaturesDetected)
     }
 
     @Test
@@ -501,5 +506,439 @@ class NovelRichContentParserTest {
         val paragraph = result.blocks.first() as NovelRichContentBlock.Paragraph
         paragraph.firstLineIndentEm shouldBe null
         paragraph.segments.joinToString(separator = "") { it.text } shouldBe "Leading formatting spaces"
+    }
+
+    @Test
+    fun `parser preserves nested unordered lists with depth-based markers inside containers`() {
+        val html = """
+            <div class="chapter-body">
+              <p>Inventory:</p>
+              <ul>
+                <li>Sword
+                  <ul>
+                    <li>Iron blade
+                      <ul>
+                        <li>Enchanted edge</li>
+                      </ul>
+                    </li>
+                  </ul>
+                </li>
+                <li>Shield</li>
+              </ul>
+            </div>
+        """.trimIndent()
+
+        val result = parseNovelRichContent(html)
+
+        assertFalse(result.unsupportedFeaturesDetected)
+        result.blocks shouldHaveSize 5
+        (result.blocks[0] as NovelRichContentBlock.Paragraph).segments.single().text shouldBe "Inventory:"
+
+        val item0 = result.blocks[1] as NovelRichContentBlock.ListItem
+        item0.kind shouldBe NovelRichListKind.UNORDERED
+        item0.depth shouldBe 0
+        item0.marker shouldBe "\u2022"
+        item0.segments.joinToString("") { it.text } shouldBe "Sword"
+
+        val item1 = result.blocks[2] as NovelRichContentBlock.ListItem
+        item1.kind shouldBe NovelRichListKind.UNORDERED
+        item1.depth shouldBe 1
+        item1.marker shouldBe "\u25E6"
+        item1.segments.joinToString("") { it.text } shouldBe "Iron blade"
+
+        val item2 = result.blocks[3] as NovelRichContentBlock.ListItem
+        item2.kind shouldBe NovelRichListKind.UNORDERED
+        item2.depth shouldBe 2
+        item2.marker shouldBe "\u25AA"
+        item2.segments.joinToString("") { it.text } shouldBe "Enchanted edge"
+
+        val item3 = result.blocks[4] as NovelRichContentBlock.ListItem
+        item3.kind shouldBe NovelRichListKind.UNORDERED
+        item3.depth shouldBe 0
+        item3.marker shouldBe "\u2022"
+        item3.segments.joinToString("") { it.text } shouldBe "Shield"
+    }
+
+    @Test
+    fun `parser supports ordered list start reversed value type and list-style-type`() {
+        val html = """
+            <ol start="3">
+              <li>Third</li>
+              <li value="10">Tenth</li>
+              <li>Eleventh</li>
+            </ol>
+            <ol type="a">
+              <li>Alpha one</li>
+              <li>Alpha two</li>
+            </ol>
+            <ol type="I" reversed>
+              <li>Second roman</li>
+              <li>First roman</li>
+            </ol>
+            <ul style="list-style-type: none">
+              <li>Plain list row</li>
+            </ul>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        blocks shouldHaveSize 8
+        val items = blocks.map { it as NovelRichContentBlock.ListItem }
+        items.map { it.marker } shouldBe listOf("3.", "10.", "11.", "a.", "b.", "II.", "I.", null)
+        items.take(7).all { it.kind == NovelRichListKind.ORDERED } shouldBe true
+        items.last().kind shouldBe NovelRichListKind.UNORDERED
+    }
+
+    @Test
+    fun `parser keeps multi-paragraph list items and embedded images in order`() {
+        val html = """
+            <ul>
+              <li>
+                <p>Lead paragraph</p>
+                <p>Continuation paragraph</p>
+                <img src="https://example.com/item.png" alt="Item art" />
+              </li>
+            </ul>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        blocks shouldHaveSize 3
+
+        val lead = blocks[0] as NovelRichContentBlock.ListItem
+        lead.marker shouldBe "\u2022"
+        lead.depth shouldBe 0
+        lead.segments.joinToString("") { it.text } shouldBe "Lead paragraph"
+
+        val cont = blocks[1] as NovelRichContentBlock.ListItem
+        cont.marker shouldBe null
+        cont.depth shouldBe 0
+        cont.segments.joinToString("") { it.text } shouldBe "Continuation paragraph"
+
+        val image = blocks[2] as NovelRichContentBlock.Image
+        image.url shouldBe "https://example.com/item.png"
+        image.alt shouldBe "Item art"
+    }
+
+    @Test
+    fun `parser supports definition lists`() {
+        val html = """
+            <dl>
+              <dt>Mana</dt>
+              <dd>Arcane energy used to cast spells.</dd>
+            </dl>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        blocks shouldHaveSize 2
+
+        val term = blocks[0] as NovelRichContentBlock.ListItem
+        term.kind shouldBe NovelRichListKind.DEFINITION_TERM
+        term.depth shouldBe 0
+        term.marker shouldBe null
+        term.segments.joinToString("") { it.text } shouldBe "Mana"
+
+        val desc = blocks[1] as NovelRichContentBlock.ListItem
+        desc.kind shouldBe NovelRichListKind.DEFINITION_DESCRIPTION
+        desc.depth shouldBe 1
+        desc.marker shouldBe null
+        desc.segments.joinToString("") { it.text } shouldBe "Arcane energy used to cast spells."
+    }
+
+    @Test
+    fun `parser preserves multi-paragraph and nested blockquotes with depth`() {
+        val html = """
+            <blockquote>
+              <p>First quoted line</p>
+              <p>Second quoted line</p>
+              <blockquote>
+                <p>Deeply quoted line</p>
+              </blockquote>
+            </blockquote>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        blocks shouldHaveSize 3
+
+        val q1 = blocks[0] as NovelRichContentBlock.BlockQuote
+        val q2 = blocks[1] as NovelRichContentBlock.BlockQuote
+        val q3 = blocks[2] as NovelRichContentBlock.BlockQuote
+
+        q1.depth shouldBe 1
+        q1.segments.joinToString("") { it.text } shouldBe "First quoted line"
+        q2.depth shouldBe 1
+        q2.segments.joinToString("") { it.text } shouldBe "Second quoted line"
+        q3.depth shouldBe 2
+        q3.segments.joinToString("") { it.text } shouldBe "Deeply quoted line"
+    }
+
+    @Test
+    fun `annotateNovelBlockAnchors assigns dense monotonic anchors across lists and quotes`() {
+        val html = """
+            <p>Intro</p>
+            <ul>
+              <li>Item 1</li>
+              <li>Item 2</li>
+            </ul>
+            <blockquote>
+              <p>Quote A</p>
+              <p>Quote B</p>
+            </blockquote>
+            <p>Outro</p>
+        """.trimIndent()
+
+        val annotated = annotateNovelBlockAnchors(html, chapterId = 42L)
+        val blocks = parseNovelRichContent(annotated).blocks
+
+        blocks shouldHaveSize 6
+        blocks.map { it.anchor } shouldBe (0 until 6).map { NovelBlockAnchor(chapterId = 42L, blockIndex = it) }
+    }
+
+    @Test
+    fun `parser extracts superscript subscript monospace small mark and font color tags`() {
+        val html = """
+            <p>Word<sup>[1]</sup> H<sub>2</sub>O <code>skill()</code> <small>note</small> <mark>key</mark> <font color="crimson">crit</font></p>
+        """.trimIndent()
+
+        val paragraph = parseNovelRichContent(html).blocks.single() as NovelRichContentBlock.Paragraph
+        val byText = paragraph.segments.associateBy { it.text.trim() }
+
+        byText["[1]"]!!.style.superscript shouldBe true
+        byText["2"]!!.style.subscript shouldBe true
+        byText["skill()"]!!.style.monospace shouldBe true
+        byText["note"]!!.style.small shouldBe true
+        byText["key"]!!.style.mark shouldBe true
+        byText["crit"]!!.style.colorCss shouldBe "crimson"
+    }
+
+    @Test
+    fun `parser formats ruby furigana without duplicating rp parentheses`() {
+        val html = """
+            <p><ruby>魔法<rp>(</rp><rt>まほう</rt><rp>)</rp></ruby> and <ruby>剣<rt>けん</rt></ruby></p>
+        """.trimIndent()
+
+        val paragraph = parseNovelRichContent(html).blocks.single() as NovelRichContentBlock.Paragraph
+        paragraph.segments.joinToString("") { it.text } shouldBe "魔法(まほう) and 剣(けん)"
+        paragraph.segments.first { it.text == "(まほう)" }.style.small shouldBe true
+        paragraph.segments.first { it.text == "(けん)" }.style.small shouldBe true
+        paragraph.segments.first { it.text == "魔法" }.style.small shouldBe false
+    }
+
+    @Test
+    fun `parser resolves inline and paragraph CSS classes from style tag with inline override`() {
+        val html = """
+            <html>
+            <head>
+              <style>
+                /* system callout style */
+                .system { font-weight: bold; color: royalblue; font-family: monospace; }
+                p.thought { font-style: italic; color: #3366cc; }
+                .reset { font-weight: normal; }
+              </style>
+            </head>
+            <body>
+              <p class="thought">Inner voice <span class="system" style="color: crimson">[Alert]</span></p>
+              <p><strong class="reset">Not bold</strong></p>
+            </body>
+            </html>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        blocks shouldHaveSize 2
+
+        val first = blocks[0] as NovelRichContentBlock.Paragraph
+        val voice = first.segments.first { it.text.startsWith("Inner") }
+        voice.style.italic shouldBe true
+        voice.style.colorCss shouldBe "#3366cc"
+
+        val alert = first.segments.first { it.text == "[Alert]" }
+        alert.style.bold shouldBe true
+        alert.style.italic shouldBe true
+        alert.style.monospace shouldBe true
+        alert.style.colorCss shouldBe "crimson"
+
+        val second = blocks[1] as NovelRichContentBlock.Paragraph
+        second.segments.single().style.bold shouldBe false
+    }
+
+    @Test
+    fun `parser turns bordered system window and aside notes into Callout blocks`() {
+        val html = """
+            <div style="border: 1px solid #3b82f6; background-color: #eff6ff; padding: 12px;">
+              <h4>[Status Window]</h4>
+              <p><strong>Name:</strong> Arthur</p>
+              <p>Level: 42</p>
+            </div>
+            <aside>
+              <p>TL Note: Sword aura term kept original.</p>
+            </aside>
+            <div style="border: 0; background-color: #ffffff;">
+              <p>Ordinary paragraph</p>
+            </div>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        blocks shouldHaveSize 3
+
+        val card = blocks[0] as NovelRichContentBlock.Callout
+        card.title shouldBe "[Status Window]"
+        card.borderColorCss shouldBe "#3b82f6"
+        card.backgroundColorCss shouldBe "#eff6ff"
+        card.segments.joinToString("") { it.text } shouldBe "Name: Arthur\nLevel: 42"
+        card.segments.first().style.bold shouldBe true
+
+        val aside = blocks[1] as NovelRichContentBlock.Callout
+        aside.segments.joinToString("") { it.text } shouldBe "TL Note: Sword aura term kept original."
+
+        val plain = blocks[2] as NovelRichContentBlock.Paragraph
+        plain.segments.single().text shouldBe "Ordinary paragraph"
+    }
+
+    @Test
+    fun `parser emits CodeBlock for pre code while keeping plain pre as paragraphs`() {
+        val html = """
+            <pre><code class="language-kotlin">fun greet() {
+    println("hi")
+}</code></pre>
+            <pre>Plain text chapter line one.
+
+Plain text chapter paragraph two.</pre>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        blocks shouldHaveSize 3
+
+        val code = blocks[0] as NovelRichContentBlock.CodeBlock
+        code.language shouldBe "kotlin"
+        code.code shouldBe "fun greet() {\n    println(\"hi\")\n}"
+
+        (blocks[1] as NovelRichContentBlock.Paragraph).segments.single().text shouldBe "Plain text chapter line one."
+        (blocks[2] as NovelRichContentBlock.Paragraph).segments.single().text shouldBe
+            "Plain text chapter paragraph two."
+    }
+
+    @Test
+    fun `parser attaches figcaption to figure image and reads declared pixel dimensions`() {
+        val html = """
+            <figure>
+              <img src="https://example.com/map.jpg" alt="World map" width="120" height="80" />
+              <figcaption>Figure 1: <em>Northern Kingdom</em></figcaption>
+            </figure>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        blocks shouldHaveSize 1
+
+        val image = blocks.single() as NovelRichContentBlock.Image
+        image.url shouldBe "https://example.com/map.jpg"
+        image.alt shouldBe "World map"
+        image.widthPx shouldBe 120
+        image.heightPx shouldBe 80
+        image.caption.joinToString("") { it.text } shouldBe "Figure 1: Northern Kingdom"
+        image.caption.any { it.style.italic && it.text == "Northern Kingdom" } shouldBe true
+    }
+
+    @Test
+    fun `parser renders simple tables natively without triggering webview fallback`() {
+        val html = """
+            <table>
+              <caption>Character Stats</caption>
+              <thead>
+                <tr><th>Stat</th><th style="text-align: right">Value</th></tr>
+              </thead>
+              <tbody>
+                <tr><td><strong>STR</strong></td><td align="right">85</td></tr>
+                <tr><td>AGI</td><td align="right">62</td></tr>
+              </tbody>
+            </table>
+        """.trimIndent()
+
+        val result = parseNovelRichContent(html)
+
+        assertFalse(result.unsupportedFeaturesDetected)
+        result.blocks shouldHaveSize 1
+        val table = result.blocks.single() as NovelRichContentBlock.Table
+        table.caption shouldBe "Character Stats"
+        table.rows shouldHaveSize 3
+        table.rows[0].isHeaderRow shouldBe true
+        table.rows[0].cells.map { it.segments.joinToString("") { s -> s.text } } shouldBe listOf("Stat", "Value")
+        table.rows[0].cells[1].textAlign shouldBe NovelRichBlockTextAlign.RIGHT
+        table.rows[1].isHeaderRow shouldBe false
+        table.rows[1].cells[0].segments.single().style.bold shouldBe true
+        table.rows[1].cells[1].textAlign shouldBe NovelRichBlockTextAlign.RIGHT
+        table.rows[2].cells.map { it.segments.joinToString("") { s -> s.text } } shouldBe listOf("AGI", "62")
+    }
+
+    @Test
+    fun `parser ignores neutral or transparent backgrounds and bottom borders for callout eligibility`() {
+        val html = """
+            <div style="background-color: rgba(0, 0, 0, 0);"><p>Transparent wrapper</p></div>
+            <div style="background-color: #fafafa;"><p>Off-white wrapper</p></div>
+            <div style="background-color: #121212;"><p>Dark page wrapper</p></div>
+            <p style="border-bottom: 1px solid #cccccc;">Underlined paragraph</p>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        blocks shouldHaveSize 4
+        blocks.all { it is NovelRichContentBlock.Paragraph } shouldBe true
+        blocks.map { (it as NovelRichContentBlock.Paragraph).segments.single().text } shouldBe listOf(
+            "Transparent wrapper",
+            "Off-white wrapper",
+            "Dark page wrapper",
+            "Underlined paragraph",
+        )
+    }
+
+    @Test
+    fun `parser preserves nested paragraph breaks inside callouts and table cells`() {
+        val html = """
+            <div class="system-box">
+              <div class="inner">
+                <p>HP: 100</p>
+                <p>MP: 50</p>
+              </div>
+            </div>
+            <table>
+              <tr>
+                <td><p>Fireball</p><p>Deals 50 damage</p></td>
+                <td>Rank A</td>
+              </tr>
+            </table>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        blocks shouldHaveSize 2
+
+        val callout = blocks[0] as NovelRichContentBlock.Callout
+        callout.segments.joinToString("") { it.text } shouldBe "HP: 100\nMP: 50"
+
+        val table = blocks[1] as NovelRichContentBlock.Table
+        table.rows.single().cells[0].segments.joinToString("") { it.text } shouldBe "Fireball\nDeals 50 damage"
+    }
+
+    @Test
+    fun `parser ignores media-scoped CSS rules and preserves tables inside blockquotes and lists`() {
+        val html = """
+            <style>
+              @media print {
+                .note { color: crimson; background-color: #eff6ff; }
+              }
+              .visible { font-weight: bold; }
+            </style>
+            <div class="note"><p>Not a print callout</p></div>
+            <p class="visible">Bold paragraph</p>
+            <blockquote>
+              <p>Quoted intro</p>
+              <table><tr><td>Key</td><td>Val</td></tr></table>
+            </blockquote>
+            <ul>
+              <li>List intro
+                <table><tr><td>A</td><td>B</td></tr></table>
+              </li>
+            </ul>
+        """.trimIndent()
+
+        val blocks = parseNovelRichContent(html).blocks
+        (blocks[0] as NovelRichContentBlock.Paragraph).segments.single().style.colorCss shouldBe null
+        (blocks[1] as NovelRichContentBlock.Paragraph).segments.single().style.bold shouldBe true
+        blocks.count { it is NovelRichContentBlock.Table } shouldBe 2
     }
 }

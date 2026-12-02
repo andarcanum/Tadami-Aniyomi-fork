@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.ui.reader.novel
 import eu.kanade.tachiyomi.data.book.novel.NovelBookNativeAlign
 import eu.kanade.tachiyomi.data.book.novel.NovelBookNativeBlock
 import eu.kanade.tachiyomi.data.book.novel.NovelBookNativeBlockKind
+import eu.kanade.tachiyomi.data.book.novel.NovelBookNativeListKind
 import eu.kanade.tachiyomi.data.book.novel.NovelBookNativeSegment
 
 /**
@@ -21,7 +22,14 @@ internal fun NovelBookNativeBlock.toRichContentBlock(): NovelRichContentBlock? {
     return when (kind) {
         NovelBookNativeBlockKind.RULE -> NovelRichContentBlock.HorizontalRule(bookRange = range)
         NovelBookNativeBlockKind.IMAGE -> imageUrl?.let { url ->
-            NovelRichContentBlock.Image(url = url, alt = imageAlt, bookRange = range)
+            NovelRichContentBlock.Image(
+                url = url,
+                alt = imageAlt,
+                caption = captionSegments.map { it.toRichSegment() },
+                widthPx = imageWidthPx,
+                heightPx = imageHeightPx,
+                bookRange = range,
+            )
         }
         NovelBookNativeBlockKind.HEADING -> NovelRichContentBlock.Heading(
             level = level.coerceIn(1, 6),
@@ -33,6 +41,44 @@ internal fun NovelBookNativeBlock.toRichContentBlock(): NovelRichContentBlock? {
         NovelBookNativeBlockKind.QUOTE -> NovelRichContentBlock.BlockQuote(
             segments = segments.map { it.toRichSegment() },
             textAlign = align.toRichAlign(),
+            depth = depth.coerceAtLeast(1),
+            bookRange = range,
+        )
+        NovelBookNativeBlockKind.LIST_ITEM -> NovelRichContentBlock.ListItem(
+            segments = segments.map { it.toRichSegment() },
+            kind = listKind.toRichListKind(),
+            depth = depth.coerceAtLeast(0),
+            marker = listMarker,
+            textAlign = align.toRichAlign(),
+            bookRange = range,
+        )
+        NovelBookNativeBlockKind.CALLOUT -> NovelRichContentBlock.Callout(
+            segments = segments.map { it.toRichSegment() },
+            title = calloutTitle,
+            borderColorCss = borderColor,
+            backgroundColorCss = backgroundColor,
+            textAlign = align.toRichAlign(),
+            bookRange = range,
+        )
+        NovelBookNativeBlockKind.CODE_BLOCK -> NovelRichContentBlock.CodeBlock(
+            code = segments.joinToString(separator = "") { it.t },
+            language = codeLanguage,
+            bookRange = range,
+        )
+        NovelBookNativeBlockKind.TABLE -> NovelRichContentBlock.Table(
+            rows = tableRows.map { row ->
+                NovelRichTableRow(
+                    cells = row.cells.map { cell ->
+                        NovelRichTableCell(
+                            segments = cell.segments.map { it.toRichSegment() },
+                            isHeader = cell.header,
+                            textAlign = cell.align.toRichAlign(),
+                        )
+                    },
+                    isHeaderRow = row.header,
+                )
+            },
+            caption = tableCaption,
             bookRange = range,
         )
         NovelBookNativeBlockKind.PARAGRAPH -> NovelRichContentBlock.Paragraph(
@@ -117,6 +163,11 @@ private fun NovelBookNativeSegment.toRichSegment(): NovelRichTextSegment = Novel
         italic = i,
         underline = u,
         strikeThrough = s,
+        monospace = m,
+        superscript = sup,
+        subscript = sub,
+        small = sm,
+        mark = mk,
         colorCss = color,
         backgroundColorCss = background,
     ),
@@ -129,4 +180,11 @@ private fun NovelBookNativeAlign?.toRichAlign(): NovelRichBlockTextAlign? = when
     NovelBookNativeAlign.CENTER -> NovelRichBlockTextAlign.CENTER
     NovelBookNativeAlign.JUSTIFY -> NovelRichBlockTextAlign.JUSTIFY
     NovelBookNativeAlign.RIGHT -> NovelRichBlockTextAlign.RIGHT
+}
+
+private fun NovelBookNativeListKind?.toRichListKind(): NovelRichListKind = when (this) {
+    null, NovelBookNativeListKind.UNORDERED -> NovelRichListKind.UNORDERED
+    NovelBookNativeListKind.ORDERED -> NovelRichListKind.ORDERED
+    NovelBookNativeListKind.DEFINITION_TERM -> NovelRichListKind.DEFINITION_TERM
+    NovelBookNativeListKind.DEFINITION_DESCRIPTION -> NovelRichListKind.DEFINITION_DESCRIPTION
 }

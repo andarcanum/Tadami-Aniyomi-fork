@@ -204,6 +204,12 @@ private fun blockTextWeight(block: NovelRichContentBlock): Int = when (block) {
     is NovelRichContentBlock.Paragraph -> block.segments.sumOf { it.text.length }
     is NovelRichContentBlock.Heading -> block.segments.sumOf { it.text.length }
     is NovelRichContentBlock.BlockQuote -> block.segments.sumOf { it.text.length }
+    is NovelRichContentBlock.ListItem -> block.segments.sumOf { it.text.length }
+    is NovelRichContentBlock.Callout -> block.segments.sumOf { it.text.length } + (block.title?.length ?: 0)
+    is NovelRichContentBlock.CodeBlock -> block.code.length
+    is NovelRichContentBlock.Table -> block.rows.sumOf { row ->
+        row.cells.sumOf { cell -> cell.segments.sumOf { it.text.length } }
+    } + (block.caption?.length ?: 0)
     else -> 0
 }
 
@@ -363,6 +369,15 @@ private fun novelBookBlockCharCount(block: NovelRichContentBlock): Int = when (b
     is NovelRichContentBlock.Paragraph -> block.segments.sumOf { it.text.length }.coerceAtLeast(1)
     is NovelRichContentBlock.Heading -> block.segments.sumOf { it.text.length }.coerceAtLeast(1)
     is NovelRichContentBlock.BlockQuote -> block.segments.sumOf { it.text.length }.coerceAtLeast(1)
+    is NovelRichContentBlock.ListItem -> block.segments.sumOf { it.text.length }.coerceAtLeast(1)
+    is NovelRichContentBlock.Callout -> (block.segments.sumOf { it.text.length } + (block.title?.length ?: 0))
+        .coerceAtLeast(1)
+    is NovelRichContentBlock.CodeBlock -> block.code.length.coerceAtLeast(1)
+    is NovelRichContentBlock.Table -> (
+        block.rows.sumOf { row ->
+            row.cells.sumOf { cell -> cell.segments.sumOf { it.text.length } }
+        } + (block.caption?.length ?: 0)
+        ).coerceAtLeast(1)
     else -> 1
 }
 
