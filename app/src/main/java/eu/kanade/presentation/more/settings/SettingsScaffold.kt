@@ -85,6 +85,7 @@ import eu.kanade.presentation.components.AuroraBackground
 import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.rememberLiveBackdropBlurEnabled
 import eu.kanade.presentation.theme.resolveAuroraTopBarScrimColor
 import eu.kanade.tachiyomi.ui.home.LocalHomeHazeState
 import tachiyomi.i18n.MR
@@ -233,7 +234,9 @@ fun SettingsScaffold(
             SettingsUiStyle.Aurora -> {
                 val layoutDirection = LocalLayoutDirection.current
                 val topBarState = rememberTopAppBarState()
+                val liveBlurEnabled = rememberLiveBackdropBlurEnabled()
                 val hazeState = remember { HazeState() }
+                val activeHazeState = hazeState.takeIf { liveBlurEnabled }
                 val topBarScrollBehavior = if (showTopBar) {
                     rememberAuroraQuickReturnTopBarScrollBehavior(
                         state = topBarState,
@@ -250,7 +253,7 @@ fun SettingsScaffold(
                         if (showTopBar) {
                             AuroraSettingsTopBarChrome(
                                 scrollBehavior = scrollBehavior,
-                                hazeState = hazeState,
+                                hazeState = activeHazeState,
                             ) {
                                 AuroraTopBarLayout(
                                     title = title,
@@ -264,7 +267,7 @@ fun SettingsScaffold(
                 ) { contentPadding ->
                     SettingsAuroraBackground(
                         modifier = Modifier.fillMaxSize(),
-                        hazeState = hazeState,
+                        hazeState = activeHazeState,
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             content(
@@ -296,6 +299,7 @@ internal fun AuroraSettingsTopBarChrome(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = AuroraTheme.colors
+    val liveBlurEnabled = rememberLiveBackdropBlurEnabled(isEInkMode = colors.isEInk)
     val density = LocalDensity.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).coerceAtLeast(0)
     val fadeDistancePx = if (colors.isEInk) 0f else with(density) { AuroraTopBarBackdropFadeDistance.toPx() }
@@ -382,7 +386,7 @@ internal fun AuroraSettingsTopBarChrome(
                 if (backdropVisible) {
                     AuroraSettingsTopBarBackdrop(
                         colors = colors,
-                        hazeState = hazeState,
+                        hazeState = hazeState.takeIf { liveBlurEnabled },
                         backdropProgressState = backdropProgressState,
                         revealFractionState = revealFractionState,
                         expandedFeatherPx = expandedFeatherPx.toFloat(),
@@ -628,7 +632,8 @@ internal fun SettingsAuroraBackground(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = AuroraTheme.colors
-    val sourceModifier = if (hazeState != null && !colors.isEInk) {
+    val liveBlurEnabled = rememberLiveBackdropBlurEnabled(isEInkMode = colors.isEInk)
+    val sourceModifier = if (hazeState != null && liveBlurEnabled) {
         Modifier.hazeSource(hazeState)
     } else {
         Modifier

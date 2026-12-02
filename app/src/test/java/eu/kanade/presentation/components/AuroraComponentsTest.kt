@@ -106,4 +106,34 @@ class AuroraComponentsTest {
         transformedX shouldBe (targetCenterX plusOrMinus 1e-4f)
         transformedY shouldBe (targetCenterY plusOrMinus 1e-4f)
     }
+
+    @Test
+    fun `advanceAuroraClockMillis advances normally and clamps resume gaps and negative deltas`() {
+        advanceAuroraClockMillis(
+            currentElapsedMillis = 100L,
+            previousUptimeMillis = 1_000L,
+            nowUptimeMillis = 1_033L,
+        ) shouldBe 133L
+
+        advanceAuroraClockMillis(
+            currentElapsedMillis = 100L,
+            previousUptimeMillis = 1_000L,
+            nowUptimeMillis = 10_000L,
+        ) shouldBe (100L + AURORA_SPECIAL_BG_MAX_STEP_MS)
+
+        advanceAuroraClockMillis(
+            currentElapsedMillis = 100L,
+            previousUptimeMillis = 1_000L,
+            nowUptimeMillis = 900L,
+        ) shouldBe 100L
+    }
+
+    @Test
+    fun `special elapsed seconds preserves precision for multi-hour uptime values`() {
+        // ~37h in ms (> 2^27, where Float(timeMillis) loses sub-8ms precision, while Double/1000 preserves 33ms steps)
+        val baseMillis = 134_217_728L
+        val t1 = resolveAuroraSpecialElapsedSeconds(timeMillis = baseMillis, animate = true)
+        val t2 = resolveAuroraSpecialElapsedSeconds(timeMillis = baseMillis + 33L, animate = true)
+        (t2 > t1) shouldBe true
+    }
 }
