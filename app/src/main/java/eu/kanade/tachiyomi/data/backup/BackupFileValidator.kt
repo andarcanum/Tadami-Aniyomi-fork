@@ -2,16 +2,13 @@ package eu.kanade.tachiyomi.data.backup
 
 import android.content.Context
 import android.net.Uri
-import eu.kanade.tachiyomi.data.backup.lnreader.LNReaderBackup
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import tachiyomi.domain.source.manga.service.MangaSourceManager
 import tachiyomi.domain.source.novel.service.NovelSourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.io.BufferedInputStream
 import java.io.InputStream
-import java.util.zip.GZIPInputStream
 
 class BackupFileValidator(
     private val context: Context,
@@ -36,7 +33,7 @@ class BackupFileValidator(
     ): Results {
         val isLNReader = try {
             context.contentResolver.openInputStream(uri)!!.use { rawStream ->
-                openPayloadStream(rawStream).use { payloadStream ->
+                openBackupPayloadStream(rawStream).use { payloadStream ->
                     val isLn = isLNReaderPayload(payloadStream)
                     if (isLn) {
                         true
@@ -72,7 +69,7 @@ class BackupFileValidator(
         expected: BackupContentSummary? = null,
     ): Results {
         return try {
-            openPayloadStream(input).use { payloadStream ->
+            openBackupPayloadStream(input).use { payloadStream ->
                 if (isLNReaderPayload(payloadStream)) {
                     val bytes = payloadStream.readBytes()
                     val decoded = BackupDecoder(
@@ -191,37 +188,9 @@ class BackupFileValidator(
         )
     }
 
-    private fun openPayloadStream(rawStream: InputStream): BufferedInputStream {
-        val buffered = BufferedInputStream(rawStream, STREAM_BUFFER_SIZE)
-        buffered.mark(4)
-        val b0 = buffered.read()
-        val b1 = buffered.read()
-        buffered.reset()
-        return if (b0 == 0x1F && b1 == 0x8B) {
-            BufferedInputStream(GZIPInputStream(buffered, STREAM_BUFFER_SIZE), STREAM_BUFFER_SIZE)
-        } else {
-            buffered
-        }
-    }
-
-    private fun isLNReaderPayload(payloadStream: BufferedInputStream): Boolean {
-        payloadStream.mark(LNREADER_PEEK_BYTES)
-        val probe = ByteArray(LNREADER_PEEK_BYTES)
-        val read = payloadStream.read(probe)
-        payloadStream.reset()
-        if (read <= 0) return false
-        val header = if (read == probe.size) probe else probe.copyOf(read)
-        return LNReaderBackup.isLNReaderContainer(header)
-    }
-
     data class Results(
         val missingSources: List<String>,
         val missingTrackers: List<String>,
         val inspection: BackupInspection,
     )
-
-    private companion object {
-        const val STREAM_BUFFER_SIZE = 64 * 1024
-        const val LNREADER_PEEK_BYTES = 64
-    }
 }

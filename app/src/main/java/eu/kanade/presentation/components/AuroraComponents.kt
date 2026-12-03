@@ -2080,11 +2080,11 @@ private fun AuroraNeonOrbitBackground(
     val segmentPool = remember(steps, ringsCount) {
         MutableList(steps * ringsCount) { NeonSegment() }
     }
-    val segmentComparator = remember { compareBy<NeonSegment> { it.z } }
+    val segmentComparator = remember { Comparator<NeonSegment> { a, b -> a.z.compareTo(b.z) } }
     val packetPool = remember {
         MutableList(40) { NeonPacket() }
     }
-    val packetComparator = remember { compareBy<NeonPacket> { it.z } }
+    val packetComparator = remember { Comparator<NeonPacket> { a, b -> a.z.compareTo(b.z) } }
 
     Canvas(modifier = Modifier.fillMaxSize()) {
         val center = Offset(size.width * 0.5f, size.height * 0.5f)

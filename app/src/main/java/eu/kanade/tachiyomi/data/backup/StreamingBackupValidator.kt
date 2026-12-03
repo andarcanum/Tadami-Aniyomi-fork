@@ -8,7 +8,6 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import tachiyomi.domain.source.manga.service.MangaSourceManager
 import tachiyomi.domain.source.novel.service.NovelSourceManager
-import java.io.EOFException
 import java.io.InputStream
 
 /**
@@ -24,7 +23,6 @@ internal object StreamingBackupValidator {
 
     private const val MAX_MANIFEST_BYTES = 16 * 1024 * 1024
     private const val MAX_METADATA_STRING_BYTES = 64 * 1024
-    private const val SKIP_BUFFER_SIZE = 16 * 1024
 
     internal data class MangaEntryMeta(
         val source: Long = 0L,
@@ -579,99 +577,5 @@ internal object StreamingBackupValidator {
             }
         }
         return SourceMeta(name = name, sourceId = sourceId)
-    }
-
-    private class ProtoStreamReader(
-        private val input: InputStream,
-    ) {
-        private val skipBuffer = ByteArray(SKIP_BUFFER_SIZE)
-        var bytesRead: Long = 0L
-            private set
-
-        inline fun forEachFieldUntil(
-            endOffset: Long,
-            block: (fieldNumber: Int, wireType: Int) -> Unit,
-        ) {
-            while (bytesRead < endOffset) {
-                val tag = readVarintOrEof() ?: throw SerializationException("Truncated submessage")
-                val fieldNumber = (tag ushr 3).toInt()
-                val wireType = (tag and 0x7L).toInt()
-                if (fieldNumber == 0) {
-                    throw SerializationException("Invalid protobuf field number 0")
-                }
-                block(fieldNumber, wireType)
-            }
-            if (bytesRead != endOffset) {
-                throw SerializationException("Protobuf submessage length overrun")
-            }
-        }
-
-        fun readVarintOrEof(): Long? {
-            var result = 0L
-            var shift = 0
-            while (true) {
-                val b = input.read()
-                if (b < 0) {
-                    if (shift == 0) return null
-                    throw SerializationException("Truncated varint")
-                }
-                bytesRead++
-                result = result or ((b.toLong() and 0x7F) shl shift)
-                if (b and 0x80 == 0) return result
-                shift += 7
-                if (shift >= 64) throw SerializationException("Varint too long")
-            }
-        }
-
-        fun readVarint(): Long = readVarintOrEof() ?: throw SerializationException("Truncated varint")
-
-        fun readLength(): Int {
-            val raw = readVarint()
-            if (raw < 0 || raw > Int.MAX_VALUE) {
-                throw SerializationException("Invalid protobuf length $raw")
-            }
-            return raw.toInt()
-        }
-
-        fun readBytes(length: Int, maxBytes: Int): ByteArray {
-            if (length < 0 || length > maxBytes) {
-                throw SerializationException("Protobuf field length $length exceeds limit $maxBytes")
-            }
-            val buffer = ByteArray(length)
-            var offset = 0
-            while (offset < length) {
-                val read = input.read(buffer, offset, length - offset)
-                if (read < 0) throw EOFException("Truncated protobuf message")
-                offset += read
-                bytesRead += read
-            }
-            return buffer
-        }
-
-        fun readString(length: Int, maxBytes: Int): String {
-            if (length == 0) return ""
-            return String(readBytes(length, maxBytes), Charsets.UTF_8)
-        }
-
-        fun skipField(wireType: Int) {
-            when (wireType) {
-                0 -> readVarint()
-                1 -> skip(8L)
-                2 -> skip(readLength().toLong())
-                5 -> skip(4L)
-                else -> throw SerializationException("Unsupported protobuf wire type $wireType")
-            }
-        }
-
-        fun skip(count: Long) {
-            var remaining = count
-            while (remaining > 0L) {
-                val toRead = minOf(remaining, skipBuffer.size.toLong()).toInt()
-                val read = input.read(skipBuffer, 0, toRead)
-                if (read < 0) throw EOFException("Truncated protobuf message")
-                remaining -= read
-                bytesRead += read
-            }
-        }
     }
 }
