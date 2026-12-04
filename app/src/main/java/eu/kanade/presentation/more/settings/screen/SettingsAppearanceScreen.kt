@@ -59,7 +59,6 @@ import eu.kanade.presentation.more.settings.settingsSubtitleColor
 import eu.kanade.presentation.more.settings.widget.AppThemeModePreferenceWidget
 import eu.kanade.presentation.more.settings.widget.AppThemePreferenceWidget
 import eu.kanade.presentation.more.settings.widget.ListPreferenceWidget
-import eu.kanade.presentation.reader.novel.NovelColorPickerDialog
 import eu.kanade.presentation.reader.novel.NovelReaderFontOption
 import eu.kanade.presentation.reader.novel.NovelReaderFontSource
 import eu.kanade.presentation.reader.novel.buildNovelReaderFontCatalog
@@ -87,6 +86,7 @@ import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.LocalDate
+import java.util.Locale
 
 object SettingsAppearanceScreen : SearchableSettings {
 
@@ -166,35 +166,14 @@ object SettingsAppearanceScreen : SearchableSettings {
                 if (appTheme == AppTheme.CUSTOM) {
                     val colorThemePref = uiPreferences.colorTheme()
                     val customStylePref = uiPreferences.customThemeStyle()
-                    var showColorPicker by remember { mutableStateOf(false) }
                     val currentColor = colorThemePref.get()
 
                     add(
-                        Preference.PreferenceItem.CustomPreference(
+                        Preference.PreferenceItem.TextPreference(
                             title = stringResource(MR.strings.pref_custom_theme_color),
-                        ) {
-                            Column {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(40.dp)
-                                        .background(Color(currentColor), MaterialTheme.shapes.small)
-                                        .clickable { showColorPicker = true }
-                                        .padding(vertical = 8.dp),
-                                )
-                                if (showColorPicker) {
-                                    NovelColorPickerDialog(
-                                        initial = currentColor.toLong() and 0xFFFFFFFFL,
-                                        onPick = { argb ->
-                                            colorThemePref.set((argb or 0xFF000000L).toInt())
-                                            showColorPicker = false
-                                            (context as? Activity)?.let { ActivityCompat.recreate(it) }
-                                        },
-                                        onDismiss = { showColorPicker = false },
-                                    )
-                                }
-                            }
-                        },
+                            subtitle = String.format(Locale.getDefault(), "#%06X", currentColor and 0xFFFFFF),
+                            onClick = { navigator.push(CustomThemeColorScreen) },
+                        ),
                     )
 
                     add(
