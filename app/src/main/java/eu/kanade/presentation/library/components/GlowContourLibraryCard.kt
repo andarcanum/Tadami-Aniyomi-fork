@@ -533,18 +533,32 @@ internal fun GlowContourLibraryGridItem(
     onLongClick: (() -> Unit)? = null,
     onClickContinueViewing: (() -> Unit)? = null,
     isSelected: Boolean = false,
+    isSelectionActive: Boolean = false,
     gridColumns: Int? = null,
     customCover: @Composable (() -> Unit)? = null,
     enabledAuras: Set<String> = emptySet(),
     performanceMode: Boolean = false,
 ) {
     val colors = AuroraTheme.colors
+    val selectionSpec = resolveAuroraLibrarySelectionVisualSpec(
+        isSelected = isSelected,
+        isSelectionActive = isSelectionActive,
+        isEInk = colors.isEInk,
+        performanceMode = performanceMode,
+    )
     // H8: remember keyed on the theme - the spec was reallocated on every card recomposition.
     val blendSpec = remember(colors.isDark) { resolveGlowContourUnifiedBlendSpec(colors.isDark) }
-    val itemModifier = modifier.combinedClickable(
-        onClick = onClick,
-        onLongClick = onLongClick,
-    )
+    val itemModifier = modifier
+        .auroraSelectionTransform(
+            spec = selectionSpec,
+            isSelectionActive = isSelectionActive,
+            isSelected = isSelected,
+            animate = !colors.isEInk && !performanceMode,
+        )
+        .combinedClickable(
+            onClick = onClick,
+            onLongClick = onLongClick,
+        )
 
     Column(
         modifier = itemModifier,
@@ -562,6 +576,7 @@ internal fun GlowContourLibraryGridItem(
             topEndBadge = topEndBadge,
             menuContent = menuContent,
             isSelected = isSelected,
+            isSelectionActive = isSelectionActive,
             isUnifiedContainerMode = false,
             blendSpec = blendSpec,
             cornerIndicatorState = cornerIndicatorState,
@@ -697,6 +712,7 @@ private fun GlowContourLibraryCard(
     topEndBadge: @Composable (() -> Unit)? = null,
     menuContent: (@Composable ColumnScope.(closeMenu: () -> Unit) -> Unit)? = null,
     isSelected: Boolean,
+    isSelectionActive: Boolean = false,
     isUnifiedContainerMode: Boolean,
     blendSpec: GlowContourUnifiedBlendSpec,
     onClickContinueViewing: (() -> Unit)?,
@@ -707,6 +723,12 @@ private fun GlowContourLibraryCard(
     performanceMode: Boolean = false,
 ) {
     val colors = AuroraTheme.colors
+    val selectionSpec = resolveAuroraLibrarySelectionVisualSpec(
+        isSelected = isSelected,
+        isSelectionActive = isSelectionActive,
+        isEInk = colors.isEInk,
+        performanceMode = performanceMode,
+    )
     val context = LocalContext.current
     val appHaptics = LocalAppHaptics.current
     var showMenu by remember { mutableStateOf(false) }
@@ -785,16 +807,8 @@ private fun GlowContourLibraryCard(
             // allocated per frame (the void-red aura invalidates the draw every frame).
             val auraGlowStroke = Stroke(width = auraGlowStrokeWidth)
             val coreStroke = Stroke(width = 1.5.dp.toPx())
-            val selectedStroke = Stroke(width = 2.2.dp.toPx())
+            val selectedStroke = Stroke(width = selectionSpec.borderWidthDp.dp.toPx())
             val shellBoundsLeft = zones.shellPath.getBounds().left
-            val selectedStrokeBrush = Brush.horizontalGradient(
-                colors = listOf(
-                    colors.accent.copy(alpha = 0.92f),
-                    colors.progressCyan.copy(alpha = 0.88f),
-                ),
-                startX = shellBoundsLeft,
-                endX = size.width,
-            )
             // H5: was built inside onDrawWithContent (per frame, including a getBounds
             // call) while its selected-stroke sibling was already hoisted here.
             val auraStrokeBrush = auraColors?.let { auraPalette ->
@@ -808,7 +822,7 @@ private fun GlowContourLibraryCard(
             onDrawWithContent {
                 drawContent()
 
-                if (auraStrokeBrush != null) {
+                if (auraStrokeBrush != null && !selectionSpec.suppressAuraStroke) {
                     val (isBurst, intensity, flicker) = burstState.value
                     // H6: timeState was read (and a Random allocated) twice per frame.
                     val burstFrame = (timeState.value * 100f).toInt()
@@ -888,11 +902,10 @@ private fun GlowContourLibraryCard(
                     }
                 }
 
-                if (isSelected) {
+                if (selectionSpec.useStrongBorder) {
                     drawPath(
                         path = zones.shellPath,
-                        brush = selectedStrokeBrush,
-                        alpha = 0.95f,
+                        color = colors.accent,
                         style = selectedStroke,
                     )
                 }
@@ -928,6 +941,14 @@ private fun GlowContourLibraryCard(
                     onDrawWithContent {
                         clipPath(posterClipPath) {
                             this@onDrawWithContent.drawContent()
+                            if (selectionSpec.showCoverScrim) {
+                                if (selectionSpec.coverDarkenAlpha > 0f) {
+                                    drawRect(color = Color.Black.copy(alpha = selectionSpec.coverDarkenAlpha))
+                                }
+                                if (selectionSpec.coverScrimAlpha > 0f) {
+                                    drawRect(color = colors.accent.copy(alpha = selectionSpec.coverScrimAlpha))
+                                }
+                            }
                         }
                     }
                 },
@@ -1282,7 +1303,7 @@ private fun GlowContourLibraryCard(
             }
         }
 
-        if (topEndBadge != null || menuContent != null) {
+        if (selectionSpec.showCheckmark || topEndBadge != null || menuContent != null) {
             Column(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
@@ -1290,7 +1311,11 @@ private fun GlowContourLibraryCard(
                 horizontalAlignment = Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                topEndBadge?.invoke()
+                if (selectionSpec.showCheckmark) {
+                    AuroraSelectionCheckBadge()
+                } else {
+                    topEndBadge?.invoke()
+                }
 
                 if (menuContent != null) {
                     Box {

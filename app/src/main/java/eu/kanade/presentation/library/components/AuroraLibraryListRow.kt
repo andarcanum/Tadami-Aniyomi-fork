@@ -94,10 +94,17 @@ internal fun AuroraLibraryListRow(
     badgeData: AuroraLibraryListBadgeData = AuroraLibraryListBadgeData(),
     isPinned: Boolean = false,
     isSelected: Boolean = false,
+    isSelectionActive: Boolean = false,
     onLongClick: (() -> Unit)? = null,
     onClickContinueViewing: (() -> Unit)? = null,
 ) {
     val colors = AuroraTheme.colors
+    val selectionSpec = resolveAuroraLibrarySelectionVisualSpec(
+        isSelected = isSelected,
+        isSelectionActive = isSelectionActive,
+        isEInk = colors.isEInk,
+        performanceMode = true,
+    )
     val context = LocalContext.current
     val appHaptics = LocalAppHaptics.current
     val placeholderPainter = rememberAuroraCoverPlaceholderPainter()
@@ -145,6 +152,12 @@ internal fun AuroraLibraryListRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .auroraSelectionTransform(
+                spec = selectionSpec,
+                isSelectionActive = isSelectionActive,
+                isSelected = isSelected,
+                animate = !colors.isEInk,
+            )
             .background(rowBackground)
             .then(rowBorderModifier)
             .then(selectionIndicatorModifier)
@@ -170,6 +183,7 @@ internal fun AuroraLibraryListRow(
             coverShape = coverShape,
             isSeries = isSeries,
             isPinned = isPinned,
+            selectionSpec = selectionSpec,
         )
 
         Column(modifier = Modifier.weight(1f)) {
@@ -250,7 +264,7 @@ internal fun AuroraLibraryListRow(
             }
         }
 
-        if (badgeData.hasAny || onClickContinueViewing != null) {
+        if (badgeData.hasAny || onClickContinueViewing != null || selectionSpec.showCheckmark) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -295,6 +309,13 @@ internal fun AuroraLibraryListRow(
                         )
                     }
                 }
+
+                if (selectionSpec.showCheckmark) {
+                    AuroraSelectionCheckBadge(
+                        size = 22.dp,
+                        iconSize = 13.dp,
+                    )
+                }
             }
         }
     }
@@ -309,13 +330,15 @@ private fun AuroraLibraryListCoverThumbnail(
     coverShape: RoundedCornerShape,
     isSeries: Boolean,
     isPinned: Boolean,
+    selectionSpec: AuroraLibrarySelectionVisualSpec,
 ) {
     val colors = AuroraTheme.colors
-    val borderColor = if (colors.isEInk) {
-        colors.textPrimary
-    } else {
-        colors.textPrimary.copy(alpha = 0.10f)
+    val borderColor = when {
+        selectionSpec.useStrongBorder -> colors.accent
+        colors.isEInk -> colors.textPrimary
+        else -> colors.textPrimary.copy(alpha = 0.10f)
     }
+    val borderWidth = if (selectionSpec.useStrongBorder) 2.dp else 1.dp
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -357,7 +380,7 @@ private fun AuroraLibraryListCoverThumbnail(
                     height = if (isSeries) (heightDp - 5).coerceAtLeast(36).dp else heightDp.dp,
                 )
                 .clip(coverShape)
-                .border(width = 1.dp, color = borderColor, shape = coverShape),
+                .border(width = borderWidth, color = borderColor, shape = coverShape),
         ) {
             AsyncImage(
                 model = coverRequest,
@@ -366,6 +389,11 @@ private fun AuroraLibraryListCoverThumbnail(
                 modifier = Modifier.fillMaxSize(),
                 error = placeholderPainter,
                 fallback = placeholderPainter,
+            )
+
+            AuroraSelectionCoverScrim(
+                spec = selectionSpec,
+                modifier = Modifier.matchParentSize(),
             )
 
             if (isPinned) {

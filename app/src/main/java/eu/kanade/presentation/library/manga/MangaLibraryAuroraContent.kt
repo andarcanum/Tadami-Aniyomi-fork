@@ -437,6 +437,7 @@ private fun MangaLibraryAuroraList(
                     onLongClick = { onLongClick(libraryItem) },
                     onClickContinueViewing = continueAction,
                     isSelected = selectedIds.contains(libraryItem.id),
+                    isSelectionActive = selectedIds.isNotEmpty(),
                     coverHeightFraction = 0.62f,
                     titleMaxLines = 1,
                 )
@@ -471,6 +472,7 @@ private fun MangaLibraryAuroraList(
                         ),
                         isPinned = libraryItem.pinned,
                         isSelected = selectedIds.contains(libraryItem.id),
+                        isSelectionActive = selectedIds.isNotEmpty(),
                         onClick = onItemClick,
                         onLongClick = { onLongClick(libraryItem) },
                         onClickContinueViewing = continueAction,
@@ -651,6 +653,7 @@ private fun MangaLibraryAuroraCardGrid(
                         null
                     },
                     isSelected = selectedIds.contains(libraryItem.id),
+                    isSelectionActive = selectedIds.isNotEmpty(),
 
                     gridColumns = columns,
                 )
@@ -708,6 +711,8 @@ private fun MangaLibraryAuroraCardGrid(
                         null
                     },
                     isSelected = selectedIds.contains(libraryItem.id),
+                    isSelectionActive = selectedIds.isNotEmpty(),
+                    performanceMode = performanceMode,
 
                     coverHeightFraction = if (showMetadata) 0.68f else 1f,
                     titleMaxLines = if (showMetadata) 1 else 2,

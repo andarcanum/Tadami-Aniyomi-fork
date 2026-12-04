@@ -76,6 +76,8 @@ import eu.kanade.presentation.library.AURORA_LARGE_GRID_PERFORMANCE_THRESHOLD
 import eu.kanade.presentation.library.components.AuroraLibraryListBadgeData
 import eu.kanade.presentation.library.components.AuroraLibraryListRow
 import eu.kanade.presentation.library.components.AuroraLibraryListRowDivider
+import eu.kanade.presentation.library.components.AuroraSelectionCheckBadge
+import eu.kanade.presentation.library.components.AuroraSelectionCoverScrim
 import eu.kanade.presentation.library.components.EntryCompactGridItem
 import eu.kanade.presentation.library.components.GlobalSearchItem
 import eu.kanade.presentation.library.components.GlowContourLibraryGridItem
@@ -84,8 +86,10 @@ import eu.kanade.presentation.library.components.LazyLibraryGrid
 import eu.kanade.presentation.library.components.PinnedBadge
 import eu.kanade.presentation.library.components.PinnedSectionHeader
 import eu.kanade.presentation.library.components.UnviewedBadge
+import eu.kanade.presentation.library.components.auroraSelectionTransform
 import eu.kanade.presentation.library.components.containsAtLeastMatches
 import eu.kanade.presentation.library.components.idsToHashSet
+import eu.kanade.presentation.library.components.resolveAuroraLibrarySelectionVisualSpec
 import eu.kanade.presentation.library.components.resolveGlowContourCornerIndicatorState
 import eu.kanade.presentation.library.components.resolveGlowContourLibraryTextSpec
 import eu.kanade.presentation.library.components.shouldShowContinueViewingAction
@@ -370,6 +374,7 @@ fun NovelLibraryAuroraContent(
                             onLongClick = onLongClickNovelItem?.let { { it(item) } },
                             onClickContinueReading = onContinueReadingClicked?.let { { it(item) } },
                             isSelected = selectedIds.contains(item.id),
+                            isSelectionActive = selectedIds.isNotEmpty(),
                             cardStyle = AuroraLibraryCardStyle.Standard,
                             glowDisplayMode = LibraryDisplayMode.List,
                             gridColumns = null,
@@ -435,6 +440,7 @@ fun NovelLibraryAuroraContent(
                                 ),
                                 isPinned = item.pinned,
                                 isSelected = selectedIds.contains(item.id),
+                                isSelectionActive = selectedIds.isNotEmpty(),
                                 onClick = { onClickNovelItem(item) },
                                 onLongClick = onLongClickNovelItem?.let { { it(item) } },
                                 onClickContinueViewing = if (
@@ -553,6 +559,7 @@ fun NovelLibraryAuroraContent(
                             onLongClick = onLongClickNovelItem?.let { { it(item) } },
                             onClickContinueReading = onContinueReadingClicked?.let { { it(item) } },
                             isSelected = selectedIds.contains(item.id),
+                            isSelectionActive = selectedIds.isNotEmpty(),
 
                             cardStyle = auroraCardStyle,
                             glowDisplayMode = displayMode,
@@ -660,6 +667,7 @@ private fun NovelLibraryAuroraCard(
     onLongClick: (() -> Unit)?,
     onClickContinueReading: ((NovelLibraryItem) -> Unit)?,
     isSelected: Boolean,
+    isSelectionActive: Boolean = false,
     cardStyle: AuroraLibraryCardStyle,
     glowDisplayMode: LibraryDisplayMode,
     gridColumns: Int?,
@@ -736,6 +744,7 @@ private fun NovelLibraryAuroraCard(
                 null
             },
             isSelected = isSelected,
+            isSelectionActive = isSelectionActive,
             gridColumns = gridColumns,
             seriesHeaderText = seriesHeaderText,
             customCover = if (item is NovelLibraryItem.Series &&
@@ -774,6 +783,8 @@ private fun NovelLibraryAuroraCard(
                 null
             },
             isSelected = isSelected,
+            isSelectionActive = isSelectionActive,
+            performanceMode = performanceMode,
             titleMaxLines = if (showMetadata) 1 else 2,
             gridColumns = gridColumns,
             seriesHeaderText = seriesHeaderText,
@@ -793,6 +804,8 @@ private fun NovelLibraryAuroraCard(
             badgeState = badgeState,
             modifier = modifier,
             isSelected = isSelected,
+            isSelectionActive = isSelectionActive,
+            performanceMode = performanceMode,
             gridColumns = gridColumns,
             onClickContinueViewing = if (onClickContinueReading != null && item.unreadCount > 0) {
                 { onClickContinueReading(item) }
@@ -866,6 +879,8 @@ private fun NovelLibraryAuroraCoverOnlyCard(
     badgeState: NovelLibraryBadgeState,
     modifier: Modifier,
     isSelected: Boolean,
+    isSelectionActive: Boolean = false,
+    performanceMode: Boolean = false,
     gridColumns: Int?,
     onClickContinueViewing: (() -> Unit)?,
     onClick: () -> Unit,
@@ -875,6 +890,12 @@ private fun NovelLibraryAuroraCoverOnlyCard(
     menuContent: (@Composable ColumnScope.(closeMenu: () -> Unit) -> Unit)? = null,
 ) {
     val colors = AuroraTheme.colors
+    val selectionSpec = resolveAuroraLibrarySelectionVisualSpec(
+        isSelected = isSelected,
+        isSelectionActive = isSelectionActive,
+        isEInk = colors.isEInk,
+        performanceMode = performanceMode,
+    )
     val appHaptics = LocalAppHaptics.current
     var showMenu by remember { mutableStateOf(false) }
     val tabContainerColor = if (colors.background.luminance() < 0.5f) {
@@ -885,14 +906,21 @@ private fun NovelLibraryAuroraCoverOnlyCard(
     val placeholderPainter = rememberAuroraCoverPlaceholderPainter()
     val context = LocalContext.current
     Card(
-        modifier = modifier.combinedClickable(
-            onClick = onClick,
-            onLongClick = onLongClick,
-        ),
+        modifier = modifier
+            .auroraSelectionTransform(
+                spec = selectionSpec,
+                isSelectionActive = isSelectionActive,
+                isSelected = isSelected,
+                animate = !colors.isEInk && !performanceMode,
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = tabContainerColor),
-        border = if (isSelected) {
-            BorderStroke(2.dp, colors.accent)
+        border = if (selectionSpec.useStrongBorder) {
+            BorderStroke(selectionSpec.borderWidthDp.dp, colors.accent)
         } else if (colors.isDark) {
             BorderStroke(1.dp, Color.Transparent)
         } else {
@@ -936,6 +964,13 @@ private fun NovelLibraryAuroraCoverOnlyCard(
                 )
             }
 
+            AuroraSelectionCoverScrim(
+                spec = selectionSpec,
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(12.dp)),
+            )
+
             if (badgeState.hasBadge()) {
                 BadgeGroup(
                     modifier = Modifier
@@ -970,7 +1005,7 @@ private fun NovelLibraryAuroraCoverOnlyCard(
                 }
             }
 
-            if (topEndBadge != null || menuContent != null) {
+            if (selectionSpec.showCheckmark || topEndBadge != null || menuContent != null) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -978,7 +1013,11 @@ private fun NovelLibraryAuroraCoverOnlyCard(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    topEndBadge?.invoke()
+                    if (selectionSpec.showCheckmark) {
+                        AuroraSelectionCheckBadge()
+                    } else {
+                        topEndBadge?.invoke()
+                    }
 
                     if (menuContent != null) {
                         Box {
