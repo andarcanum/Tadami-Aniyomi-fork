@@ -3,7 +3,13 @@ package eu.kanade.presentation.more.settings.screen
 import android.app.Activity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -19,17 +25,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import com.materialkolor.PaletteStyle
 import eu.kanade.domain.tutorial.TutorialPreferences
 import eu.kanade.domain.tutorial.model.TutorialMode
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.UserProfilePreferences
 import eu.kanade.domain.ui.model.AnimeMetadataSource
+import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.model.AuroraTitleHeroCtaMode
 import eu.kanade.domain.ui.model.BottomNavAppearance
 import eu.kanade.domain.ui.model.EInkProfile
@@ -50,6 +59,7 @@ import eu.kanade.presentation.more.settings.settingsSubtitleColor
 import eu.kanade.presentation.more.settings.widget.AppThemeModePreferenceWidget
 import eu.kanade.presentation.more.settings.widget.AppThemePreferenceWidget
 import eu.kanade.presentation.more.settings.widget.ListPreferenceWidget
+import eu.kanade.presentation.reader.novel.NovelColorPickerDialog
 import eu.kanade.presentation.reader.novel.NovelReaderFontOption
 import eu.kanade.presentation.reader.novel.NovelReaderFontSource
 import eu.kanade.presentation.reader.novel.buildNovelReaderFontCatalog
@@ -153,6 +163,54 @@ object SettingsAppearanceScreen : SearchableSettings {
                         }
                     },
                 )
+                if (appTheme == AppTheme.CUSTOM) {
+                    val colorThemePref = uiPreferences.colorTheme()
+                    val customStylePref = uiPreferences.customThemeStyle()
+                    var showColorPicker by remember { mutableStateOf(false) }
+                    val currentColor = colorThemePref.get()
+
+                    add(
+                        Preference.PreferenceItem.CustomPreference(
+                            title = stringResource(MR.strings.pref_custom_theme_color),
+                        ) {
+                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(40.dp)
+                                        .background(Color(currentColor), MaterialTheme.shapes.small)
+                                        .clickable { showColorPicker = true }
+                                        .padding(vertical = 8.dp),
+                                )
+                                if (showColorPicker) {
+                                    NovelColorPickerDialog(
+                                        initial = currentColor.toLong() and 0xFFFFFFFFL,
+                                        onPick = { argb ->
+                                            colorThemePref.set((argb or 0xFF000000L).toInt())
+                                            showColorPicker = false
+                                            (context as? Activity)?.let { ActivityCompat.recreate(it) }
+                                        },
+                                        onDismiss = { showColorPicker = false },
+                                    )
+                                }
+                            }
+                        },
+                    )
+
+                    add(
+                        Preference.PreferenceItem.ListPreference(
+                            preference = customStylePref,
+                            entries = PaletteStyle.entries
+                                .associateWith { it.name }
+                                .toImmutableMap(),
+                            title = stringResource(MR.strings.pref_custom_theme_style),
+                            onValueChanged = {
+                                (context as? Activity)?.let { ActivityCompat.recreate(it) }
+                                true
+                            },
+                        ),
+                    )
+                }
                 add(
                     Preference.PreferenceItem.SwitchPreference(
                         preference = amoledPref,
