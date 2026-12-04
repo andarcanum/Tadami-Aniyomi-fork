@@ -122,6 +122,7 @@ import eu.kanade.presentation.theme.aurora.adaptive.AuroraDeviceClass
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.presentation.util.formatChapterNumber
 import eu.kanade.tachiyomi.novelsource.online.HttpNovelSource
 import eu.kanade.tachiyomi.novelsource.online.NovelHttpSource
@@ -1212,7 +1213,7 @@ fun NovelScreenAuroraImpl(
                         onClick = onFilterButtonClicked,
                         icon = Icons.Default.FilterList,
                         contentDescription = null,
-                        iconTint = if (state.filterActive) colors.accent else colors.accent.copy(alpha = 0.7f),
+                        isActive = state.filterActive,
                         hazeState = hazeState,
                         scrollProgress = topBarScrollProgress,
                         isPosterMode = isPosterMode,
@@ -2222,7 +2223,7 @@ fun NovelScreenAuroraImpl(
                     onClick = onFilterButtonClicked,
                     icon = Icons.Default.FilterList,
                     contentDescription = null,
-                    iconTint = if (state.filterActive) colors.accent else colors.accent.copy(alpha = 0.7f),
+                    isActive = state.filterActive,
                     hazeState = hazeState,
                     scrollProgress = topBarScrollProgress,
                     isPosterMode = isPosterMode,
@@ -3075,13 +3076,18 @@ private fun AuroraActionButton(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     iconTint: Color? = null,
+    isActive: Boolean = false,
     hazeState: HazeState? = null,
     scrollProgress: Float = 0f,
     isPosterMode: Boolean = false,
 ) {
     val colors = AuroraTheme.colors
     val appHaptics = LocalAppHaptics.current
-    val tint = iconTint ?: colors.accent.copy(alpha = 0.95f)
+    val tint = resolveAuroraHeaderIconTint(
+        colors = colors,
+        isActive = isActive,
+        inactiveTint = iconTint ?: colors.accent.copy(alpha = 0.95f),
+    )
 
     Box(
         modifier = modifier
@@ -3090,6 +3096,7 @@ private fun AuroraActionButton(
                 hazeState = hazeState,
                 scrollProgress = scrollProgress,
                 isPosterMode = isPosterMode,
+                isActive = isActive,
             )
             .size(44.dp)
             .clickable(onClick = {

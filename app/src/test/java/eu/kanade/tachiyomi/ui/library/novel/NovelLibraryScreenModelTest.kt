@@ -352,6 +352,29 @@ class NovelLibraryScreenModelTest {
     }
 
     @Test
+    fun `global downloadedOnly filters entries without setting hasActiveFilters`() = runTest(testDispatcher) {
+        val downloaded = libraryNovel(id = 1L, title = "Downloaded")
+        val remote = libraryNovel(id = 2L, title = "Remote")
+        libraryFlow.value = listOf(downloaded, remote)
+        downloadedIdsFlow.value = setOf(downloaded.id)
+        basePreferences.downloadedOnly().set(true)
+
+        val screenModel = trackedNovelLibraryScreenModel(
+            getLibraryNovel = getLibraryNovel,
+            chapterRepository = chapterRepository,
+            basePreferences = basePreferences,
+            libraryPreferences = libraryPreferences,
+            hasDownloadedChapters = { it.id == downloaded.id },
+            downloadedIdsDispatcher = testDispatcher,
+        )
+
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        screenModel.state.value.items.shouldContainExactly(libraryNovelItem(id = 1L, title = "Downloaded"))
+        screenModel.state.value.hasActiveFilters shouldBe false
+    }
+
+    @Test
     fun `downloaded filter refreshes when download cache changes`() = runTest(testDispatcher) {
         val downloaded = libraryNovel(id = 1L, title = "Downloaded")
         libraryFlow.value = listOf(downloaded)

@@ -1067,8 +1067,7 @@ class NovelLibraryScreenModel(
     }
 
     private fun FilterPreferences.hasActiveFilters(): Boolean {
-        return downloadedOnly ||
-            languages.isNotEmpty() ||
+        return languages.isNotEmpty() ||
             listOf(
                 downloadedFilter,
                 unreadFilter,

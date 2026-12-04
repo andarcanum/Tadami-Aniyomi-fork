@@ -86,6 +86,7 @@ import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
 import eu.kanade.presentation.theme.rememberLiveBackdropBlurEnabled
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.presentation.theme.resolveAuroraTopBarScrimColor
 import eu.kanade.tachiyomi.ui.home.LocalHomeHazeState
 import tachiyomi.i18n.MR
@@ -715,6 +716,7 @@ internal fun AuroraTopBarIconButton(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     tint: Color = AuroraTheme.colors.textPrimary,
+    isActive: Boolean = false,
     iconRotation: Float = 0f,
     hazeState: HazeState? = LocalHomeHazeState.current,
     scrollProgress: Float = LocalAuroraTopBarScrollProgress.current,
@@ -722,12 +724,18 @@ internal fun AuroraTopBarIconButton(
     val colors = AuroraTheme.colors
     val appHaptics = LocalAppHaptics.current
     val isInteractive = LocalAuroraTopBarInteractive.current
+    val resolvedTint = resolveAuroraHeaderIconTint(
+        colors = colors,
+        isActive = isActive,
+        inactiveTint = tint,
+    )
     Box(
         modifier = modifier
             .auroraHeaderIconSurface(
                 colors = colors,
                 hazeState = hazeState,
                 scrollProgress = scrollProgress,
+                isActive = isActive,
             )
             .size(44.dp)
             .clip(CircleShape)
@@ -745,7 +753,7 @@ internal fun AuroraTopBarIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = tint,
+            tint = resolvedTint,
             modifier = Modifier
                 .size(22.dp)
                 .rotate(iconRotation),

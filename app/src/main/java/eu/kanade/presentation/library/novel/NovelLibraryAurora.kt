@@ -100,6 +100,8 @@ import eu.kanade.presentation.library.resolveNovelLibraryCardProgressPercent
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
+import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.tachiyomi.source.model.SManga
 import tachiyomi.domain.entries.novel.model.NovelCover
 import tachiyomi.domain.entries.novel.model.asNovelCover
@@ -1171,11 +1173,22 @@ private fun InlineNovelLibraryHeader(
                     IconButton(onClick = onSearchClick) {
                         Icon(Icons.Filled.Search, null, tint = colors.textPrimary)
                     }
-                    IconButton(onClick = onFilterClicked) {
+                    IconButton(
+                        onClick = onFilterClicked,
+                        modifier = if (hasActiveFilters) {
+                            Modifier.auroraHeaderIconSurface(colors = colors, isActive = true)
+                        } else {
+                            Modifier
+                        },
+                    ) {
                         Icon(
                             Icons.Filled.FilterList,
                             null,
-                            tint = if (hasActiveFilters) colors.accent else colors.textSecondary,
+                            tint = resolveAuroraHeaderIconTint(
+                                colors = colors,
+                                isActive = hasActiveFilters,
+                                inactiveTint = colors.textSecondary,
+                            ),
                         )
                     }
                     Box {
