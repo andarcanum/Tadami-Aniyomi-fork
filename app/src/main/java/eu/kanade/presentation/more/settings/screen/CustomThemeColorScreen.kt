@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.util.Screen
 import tachiyomi.i18n.MR
@@ -66,25 +67,25 @@ import kotlin.math.sqrt
 
 private const val OPAQUE = -0x1000000
 
-private class NamedPalette(val name: String, val colors: List<Int>)
+private class NamedPalette(val name: StringResource, val colors: List<Int>)
 
-private fun palette(name: String, vararg rgb: Int) = NamedPalette(name, rgb.map { it or OPAQUE })
+private fun palette(name: StringResource, vararg rgb: Int) = NamedPalette(name, rgb.map { it or OPAQUE })
 
 private val PALETTES = listOf(
-    palette("Aislamiento", 0x3F9DBF, 0xA9EEF2, 0xF2C640, 0xF28C3D, 0xF2704F),
-    palette("Outrun", 0xFFFF33, 0xFFBB66, 0xFF7F73, 0xFF2DA5, 0x3A5599),
-    palette("Frambuesa", 0x7A0019, 0xF44662, 0x45D3E0, 0x33A1A8, 0x1F7066),
-    palette("Catódica", 0xA8246E, 0xF5174F, 0xF57345, 0xF9E066, 0x2E9496),
-    palette("Chicle", 0xF9D387, 0xFA5F7A, 0xFA1F80, 0x22B3C4, 0x0DFFD5),
-    palette("Springfield", 0x8AD3E0, 0xF59DFA, 0xBF85F2, 0xF0DA85, 0xADF285),
-    palette("Espectral", 0x4A143D, 0xB03355, 0xFF4D45, 0xFF7345, 0xFF9442),
-    palette("Noche en la playa", 0x25243A, 0x4F3A55, 0xA07066, 0xD68E6E, 0xFFBB6E),
-    palette("Casual", 0x4F6E99, 0x8FA8C4, 0xF2DEB5, 0xEFBC85, 0xD99A7C),
-    palette("Patagonia", 0x222F31, 0x8A967A, 0x5A6F5E, 0xADB097, 0xE0DEBA),
-    palette("LCD", 0x0F380F, 0x306230, 0x8BAC0F, 0x9BBC0F),
-    palette("Pop", 0x00FF41, 0x33B5FF, 0xFF4DA6, 0xFFFF33),
+    palette(MR.strings.palette_isolation, 0x3F9DBF, 0xA9EEF2, 0xF2C640, 0xF28C3D, 0xF2704F),
+    palette(MR.strings.palette_outrun, 0xFFFF33, 0xFFBB66, 0xFF7F73, 0xFF2DA5, 0x3A5599),
+    palette(MR.strings.palette_raspberry, 0x7A0019, 0xF44662, 0x45D3E0, 0x33A1A8, 0x1F7066),
+    palette(MR.strings.palette_cathodic, 0xA8246E, 0xF5174F, 0xF57345, 0xF9E066, 0x2E9496),
+    palette(MR.strings.palette_bubblegum, 0xF9D387, 0xFA5F7A, 0xFA1F80, 0x22B3C4, 0x0DFFD5),
+    palette(MR.strings.palette_springfield, 0x8AD3E0, 0xF59DFA, 0xBF85F2, 0xF0DA85, 0xADF285),
+    palette(MR.strings.palette_spectral, 0x4A143D, 0xB03355, 0xFF4D45, 0xFF7345, 0xFF9442),
+    palette(MR.strings.palette_beach_night, 0x25243A, 0x4F3A55, 0xA07066, 0xD68E6E, 0xFFBB6E),
+    palette(MR.strings.palette_casual, 0x4F6E99, 0x8FA8C4, 0xF2DEB5, 0xEFBC85, 0xD99A7C),
+    palette(MR.strings.palette_patagonia, 0x222F31, 0x8A967A, 0x5A6F5E, 0xADB097, 0xE0DEBA),
+    palette(MR.strings.palette_lcd, 0x0F380F, 0x306230, 0x8BAC0F, 0x9BBC0F),
+    palette(MR.strings.palette_pop, 0x00FF41, 0x33B5FF, 0xFF4DA6, 0xFFFF33),
     palette(
-        "PICO-8",
+        MR.strings.palette_pico8,
         0x1D2B53, 0x7E2553, 0x008751, 0xAB5236, 0x5F574F, 0xC2C3C7, 0xFF004D,
         0xFFA300, 0xFFEC27, 0x00E436, 0x29ADFF, 0x83769C, 0xFF77A8, 0xFFCCAA,
     ),
@@ -192,7 +193,7 @@ object CustomThemeColorScreen : Screen() {
                         modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(text = palette.name, style = MaterialTheme.typography.titleSmall)
+                        Text(text = stringResource(palette.name), style = MaterialTheme.typography.titleSmall)
                         Spacer(modifier = Modifier.height(8.dp))
                         palette.colors.chunked(7).forEach { rowColors ->
                             Row(

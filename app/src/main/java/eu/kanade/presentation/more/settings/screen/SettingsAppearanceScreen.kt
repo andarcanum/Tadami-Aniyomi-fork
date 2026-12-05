@@ -173,7 +173,7 @@ object SettingsAppearanceScreen : SearchableSettings {
                         Preference.PreferenceItem.ListPreference(
                             preference = customStylePref,
                             entries = PaletteStyle.entries
-                                .associateWith { it.name }
+                                .associateWith { customStyleLabel(it) }
                                 .toImmutableMap(),
                             title = stringResource(MR.strings.pref_custom_theme_style),
                             onValueChanged = {
@@ -998,3 +998,17 @@ private val DateFormats = listOf(
     "dd MMM yyyy",
     "MMM dd, yyyy",
 )
+
+@Composable
+private fun customStyleLabel(style: PaletteStyle): String = when (style) {
+    PaletteStyle.TonalSpot -> stringResource(MR.strings.custom_style_tonal_spot)
+    PaletteStyle.Neutral -> stringResource(MR.strings.custom_style_neutral)
+    PaletteStyle.Vibrant -> stringResource(MR.strings.custom_style_vibrant)
+    PaletteStyle.Expressive -> stringResource(MR.strings.custom_style_expressive)
+    PaletteStyle.Rainbow -> stringResource(MR.strings.custom_style_rainbow)
+    PaletteStyle.FruitSalad -> stringResource(MR.strings.custom_style_fruit_salad)
+    PaletteStyle.Monochrome -> stringResource(MR.strings.custom_style_monochrome)
+    PaletteStyle.Fidelity -> stringResource(MR.strings.custom_style_fidelity)
+    PaletteStyle.Content -> stringResource(MR.strings.custom_style_content)
+    else -> style.name
+}
