@@ -204,7 +204,9 @@ object CustomThemeColorScreen : Screen() {
                                         modifier = Modifier
                                             .size(40.dp)
                                             .background(Color(argb), RoundedCornerShape(10.dp))
-                                            .clickable(role = Role.Button, onClickLabel = hexLabel(argb)) { select(argb) },
+                                            .clickable(role = Role.Button, onClickLabel = hexLabel(argb)) {
+                                                select(argb)
+                                            },
                                     )
                                 }
                             }
