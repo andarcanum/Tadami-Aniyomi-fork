@@ -343,6 +343,11 @@
     <string name="theme_yinyang">Yin y yang</string>
     <string name="theme_yotsuba">Yotsuba</string>
     <string name="theme_tidalwave">Marea</string>
+    <string name="theme_custom">Personalizado</string>
+    <string name="pref_custom_theme_color">Color del tema personalizado</string>
+    <string name="pref_custom_theme_style">Estilo del tema personalizado</string>
+    <string name="pref_custom_theme_customization">Personalización de paleta</string>
+    <string name="pref_custom_theme_confirm_color">Confirmar color</string>
     <string name="pref_dark_theme_pure_black">Modo oscuro negro puro</string>
     <string name="pref_relative_format">Marcas de tiempo relativas</string>
     <!-- "Today" instead of "2023-12-31" -->
