@@ -11,6 +11,7 @@ import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.animesource.AnimeAlbumSearchOrderSource
 import eu.kanade.tachiyomi.animesource.AnimeAlbumSearchSource
 import eu.kanade.tachiyomi.animesource.AnimeBlockedTagsSource
 import eu.kanade.tachiyomi.animesource.AnimeCategorizedSearchSource
@@ -37,6 +38,7 @@ import eu.kanade.tachiyomi.animesource.AnimeFeedWebLoginSource
 import eu.kanade.tachiyomi.animesource.AnimeReelsFeedbackSource
 import eu.kanade.tachiyomi.animesource.AnimeSearchHintsSource
 import eu.kanade.tachiyomi.animesource.AnimeSource
+import eu.kanade.tachiyomi.animesource.model.AlbumSearchOrder
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.ContentPreferenceOption
@@ -227,6 +229,7 @@ class ReelsFeedScreenModel(
         showUnmuteHint = !sessionSound.decided,
     ),
 ) {
+    private val selectedAlbumSearchOrders = ConcurrentHashMap<Long, String>()
 
     companion object {
         val sharedSessionSound = ReelsSessionSoundState()
@@ -1753,6 +1756,7 @@ class ReelsFeedScreenModel(
             // buildFiltersAndStartFeed (arbitrary plugin code behind getFilterList); the
             // state carries a placeholder list until the real one replaces it.
 
+            val (albumSearchOrders, selectedAlbumSearchOrderId) = resolveAlbumSearchOrders(rawSource)
             mutableState.update {
                 it.copy(
                     currentSourceId = newSourceId,
@@ -1774,6 +1778,8 @@ class ReelsFeedScreenModel(
                     searchHints = persistentListOf(),
                     searchQuery = savedQuery,
                     albumSearchCapable = rawSource is AnimeAlbumSearchSource,
+                    albumSearchOrders = albumSearchOrders,
+                    selectedAlbumSearchOrderId = selectedAlbumSearchOrderId,
                     albumSearchResults = persistentListOf(),
                     albumSearchNextPage = 1,
                     albumSearchNextCursor = null,
@@ -1945,6 +1951,8 @@ class ReelsFeedScreenModel(
                 searchQuery = "",
                 isSearchBarOpen = false,
                 albumSearchCapable = false,
+                albumSearchOrders = persistentListOf(),
+                selectedAlbumSearchOrderId = null,
                 albumSearchResults = persistentListOf(),
                 albumSearchNextPage = 1,
                 albumSearchNextCursor = null,
@@ -3490,8 +3498,13 @@ class ReelsFeedScreenModel(
                 val rawSeed = seed.rawItems ?: seed.items
                 rawNicheItems = rawSeed
                 val initialFilter = seed.localFilter
+                val seedSource = seed.sourceId?.let(sourceManager::get)
                 val seededItems = if (initialFilter.isActive) {
-                    applyReelsLocalFilter(rawSeed, initialFilter)
+                    applyReelsLocalFilter(
+                        items = rawSeed,
+                        filter = initialFilter,
+                        isStillMedia = { isReelsStillMedia(it, seedSource) },
+                    )
                 } else {
                     seed.items
                 }
@@ -3770,7 +3783,12 @@ class ReelsFeedScreenModel(
                             (rawNicheItems + newItems).distinctBy { it.id }
                         }
                         if (current.nicheLocalFilter.isActive) {
-                            applyReelsLocalFilter(rawNicheItems, current.nicheLocalFilter)
+                            val activeSrc = sourceManager.get(current.currentSourceId)
+                            applyReelsLocalFilter(
+                                items = rawNicheItems,
+                                filter = current.nicheLocalFilter,
+                                isStillMedia = { isReelsStillMedia(it, activeSrc) },
+                            )
                         } else {
                             rawNicheItems.toImmutableList()
                         }
@@ -4061,7 +4079,11 @@ class ReelsFeedScreenModel(
             }
             val page = pagination.nextPage
             val cursor = if (pagination.cursorMode) pagination.nextCursor else null
-            val pageData = src.searchAlbums(query, page, cursor)
+            val pageData = if (src is AnimeAlbumSearchOrderSource) {
+                src.searchAlbumsWithOrder(query, page, cursor, snapshot.selectedAlbumSearchOrderId)
+            } else {
+                src.searchAlbums(query, page, cursor)
+            }
             currentCoroutineContext().ensureActive()
             if (loadGeneration.get() != generation) return
             rateLimitRetries = 0
@@ -4510,6 +4532,29 @@ class ReelsFeedScreenModel(
         }
     }
 
+    private fun resolveAlbumSearchOrders(
+        rawSource: AnimeFeedSource,
+    ): Pair<ImmutableList<AlbumSearchOrder>, String?> {
+        val orderSource = rawSource as? AnimeAlbumSearchOrderSource
+            ?: return persistentListOf<AlbumSearchOrder>() to null
+        val orders = runCatching { orderSource.albumSearchOrders() }.getOrDefault(emptyList())
+        if (orders.isEmpty()) return persistentListOf<AlbumSearchOrder>() to null
+        val saved = selectedAlbumSearchOrders[rawSource.id]?.takeIf { id -> orders.any { it.id == id } }
+        return orders.toImmutableList() to (saved ?: orders.first().id)
+    }
+
+    fun selectAlbumSearchOrder(orderId: String) {
+        val current = state.value
+        if (current.isOffline || current.isMixMode) return
+        if (current.albumSearchOrders.none { it.id == orderId }) return
+        if (current.selectedAlbumSearchOrderId == orderId) return
+        selectedAlbumSearchOrders[current.currentSourceId] = orderId
+        mutableState.update { it.copy(selectedAlbumSearchOrderId = orderId) }
+        if (current.searchQuery.isNotBlank() && current.albumSearchCapable) {
+            loadFeed(reset = true)
+        }
+    }
+
     fun search(query: String) {
         if (state.value.isOffline || state.value.isMixMode) return
         applySearchQuery(query, closeBar = true)
@@ -4735,7 +4780,12 @@ class ReelsFeedScreenModel(
             return
         }
         val filtered = if (filter.isActive) {
-            applyReelsLocalFilter(rawNicheItems, filter)
+            val activeSrc = sourceManager.get(state.value.currentSourceId)
+            applyReelsLocalFilter(
+                items = rawNicheItems,
+                filter = filter,
+                isStillMedia = { isReelsStillMedia(it, activeSrc) },
+            )
         } else {
             rawNicheItems.toImmutableList()
         }
@@ -5335,7 +5385,7 @@ class ReelsFeedScreenModel(
                     null
                 }
             withContext(Dispatchers.Main.immediate) {
-                owner?.let { refreshPlaybackHeaders(it, effectiveSourceId ?: state.value.currentSourceId) }
+                refreshPlaybackHeaders(owner, effectiveSourceId ?: state.value.currentSourceId)
             }
             resolved
         } catch (e: CancellationException) {
@@ -6230,6 +6280,8 @@ class ReelsFeedScreenModel(
         // Contract v23 album search: the source answers search with a paginated album
         // directory; the screen renders album cards instead of the video pager.
         val albumSearchCapable: Boolean = false,
+        val albumSearchOrders: ImmutableList<AlbumSearchOrder> = persistentListOf(),
+        val selectedAlbumSearchOrderId: String? = null,
         val albumSearchResults: ImmutableList<FeedCategory> = persistentListOf(),
         val albumSearchNextPage: Int = 1,
         val albumSearchNextCursor: String? = null,

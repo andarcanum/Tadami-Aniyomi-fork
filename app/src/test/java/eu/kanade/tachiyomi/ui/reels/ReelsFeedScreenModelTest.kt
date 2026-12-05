@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reels
 
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.animesource.AnimeAlbumSearchOrderSource
 import eu.kanade.tachiyomi.animesource.AnimeAlbumSearchSource
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.animesource.AnimeCategorizedSearchSource
@@ -23,6 +24,7 @@ import eu.kanade.tachiyomi.animesource.AnimeFeedVideoResolverSource
 import eu.kanade.tachiyomi.animesource.AnimeFeedWebLoginSource
 import eu.kanade.tachiyomi.animesource.AnimeReelsFeedbackSource
 import eu.kanade.tachiyomi.animesource.AnimeSource
+import eu.kanade.tachiyomi.animesource.model.AlbumSearchOrder
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.ContentPreferenceOption
@@ -4238,6 +4240,66 @@ class ReelsFeedScreenModelTest {
         model.state.value.albumSearchResults.map { it.id } shouldBe listOf("alb-1", "alb-2")
         model.state.value.albumSearchCanLoadMore shouldBe false
         source.albumRequests shouldBe listOf(1 to null, 2 to "c1")
+    }
+
+    @Test
+    fun `order-capable album search source exposes orders and reloads when order changes`() = runTest(testDispatcher) {
+        val requests = mutableListOf<Pair<String, String?>>()
+        val source = object : AnimeFeedSource, AnimeAlbumSearchSource, AnimeAlbumSearchOrderSource, AnimeFeedBrowseSource {
+            override val id: Long = 9209L
+            override val name: String = "Ordered Album Search"
+            override val lang: String = "all"
+
+            override suspend fun getFeed(page: Int, cursor: String?, filters: AnimeFilterList): FeedPage =
+                FeedPage(emptyList(), false)
+
+            override suspend fun getBrowseCategories(page: Int, cursor: String?): FeedCategoryPage =
+                FeedCategoryPage(emptyList(), hasNextPage = false)
+
+            override suspend fun getCategoryFeed(categoryId: String, page: Int, cursor: String?): FeedPage =
+                FeedPage(emptyList(), hasNextPage = false)
+
+            override fun albumSearchOrders(): List<AlbumSearchOrder> = listOf(
+                AlbumSearchOrder(id = "hot", label = "Hot"),
+                AlbumSearchOrder(id = "new", label = "New"),
+            )
+
+            override suspend fun searchAlbums(query: String, page: Int, cursor: String?): FeedCategoryPage =
+                searchAlbumsWithOrder(query, page, cursor, null)
+
+            override suspend fun searchAlbumsWithOrder(
+                query: String,
+                page: Int,
+                cursor: String?,
+                orderId: String?,
+            ): FeedCategoryPage {
+                requests += query to orderId
+                val id = if (orderId == "new") "new-alb" else "hot-alb"
+                return FeedCategoryPage(
+                    categories = listOf(FeedCategory(id = id, name = id)),
+                    hasNextPage = false,
+                )
+            }
+        }
+
+        val model = buildModel(sourceId = 9209L, manager = sourceManagerOf(source))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.state.value.albumSearchOrders.map { it.id } shouldBe listOf("hot", "new")
+        model.state.value.selectedAlbumSearchOrderId shouldBe "hot"
+
+        model.search("summer")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        requests shouldBe listOf("summer" to "hot")
+        model.state.value.albumSearchResults.map { it.id } shouldBe listOf("hot-alb")
+
+        model.selectAlbumSearchOrder("new")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.state.value.selectedAlbumSearchOrderId shouldBe "new"
+        requests shouldBe listOf("summer" to "hot", "summer" to "new")
+        model.state.value.albumSearchResults.map { it.id } shouldBe listOf("new-alb")
     }
 
     private class FakeAlbumSearchSource : AnimeFeedSource, AnimeAlbumSearchSource, AnimeFeedBrowseSource {

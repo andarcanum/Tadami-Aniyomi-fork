@@ -162,13 +162,40 @@ class StreamingBackupReaderTest {
             backupAnimeSources = listOf(BackupAnimeSource(name = "AnimeSrc", sourceId = 2L)),
             backupExtensions = listOf(BackupExtension(pkgName = "eu.ext.one", apk = byteArrayOf(1, 2, 3))),
             backupAnimeExtensionStore = listOf(
-                BackupExtensionStore("https://a.store/index.min.json", "A", "A", "k", "https://a.store", null, false, null),
+                BackupExtensionStore(
+                    "https://a.store/index.min.json",
+                    "A",
+                    "A",
+                    "k",
+                    "https://a.store",
+                    null,
+                    false,
+                    null,
+                ),
             ),
             backupMangaExtensionStore = listOf(
-                BackupExtensionStore("https://m.store/index.min.json", "M", "M", "k", "https://m.store", null, false, null),
+                BackupExtensionStore(
+                    "https://m.store/index.min.json",
+                    "M",
+                    "M",
+                    "k",
+                    "https://m.store",
+                    null,
+                    false,
+                    null,
+                ),
             ),
             backupNovelExtensionStore = listOf(
-                BackupExtensionStore("https://n.store/index.min.json", "N", "N", "k", "https://n.store", null, false, null),
+                BackupExtensionStore(
+                    "https://n.store/index.min.json",
+                    "N",
+                    "N",
+                    "k",
+                    "https://n.store",
+                    null,
+                    false,
+                    null,
+                ),
             ),
             backupNovel = listOf(BackupNovel(source = 3L, url = "/n1", title = "Novel 1")),
             backupNovelCategories = listOf(BackupCategory(id = 3L, name = "Novels")),
@@ -418,102 +445,102 @@ class StreamingBackupReaderTest {
     @Test
     fun `BackupRestorer streaming resolves parentId when child precedes parent and propagates cancellation`() =
         runTest {
-        val backup = Backup(
-            backupAnime = listOf(
-                BackupAnime(id = 20L, parentId = 10L, source = 2L, url = "/s2", title = "Season 2"),
-                BackupAnime(id = 10L, parentId = null, source = 2L, url = "/s1", title = "Parent"),
-            ),
-        )
-        val payload = ByteArrayOutputStream().also { out ->
-            GZIPOutputStream(out).use { gz -> BackupPayloadEmitter.emitNative(backup, ProtoBuf, gz) }
-        }.toByteArray()
+            val backup = Backup(
+                backupAnime = listOf(
+                    BackupAnime(id = 20L, parentId = 10L, source = 2L, url = "/s2", title = "Season 2"),
+                    BackupAnime(id = 10L, parentId = null, source = 2L, url = "/s1", title = "Parent"),
+                ),
+            )
+            val payload = ByteArrayOutputStream().also { out ->
+                GZIPOutputStream(out).use { gz -> BackupPayloadEmitter.emitNative(backup, ProtoBuf, gz) }
+            }.toByteArray()
 
-        val uri = mockk<Uri>()
-        val contentResolver = mockk<ContentResolver> {
-            every { openInputStream(uri) } answers { ByteArrayInputStream(payload) }
+            val uri = mockk<Uri>()
+            val contentResolver = mockk<ContentResolver> {
+                every { openInputStream(uri) } answers { ByteArrayInputStream(payload) }
+            }
+            val mockContext = mockk<Context>(relaxed = true) {
+                every { this@mockk.contentResolver } returns contentResolver
+                every { stringResource(any()) } returns "ok"
+            }
+
+            val animeRestorer = mockk<AnimeRestorer>()
+            coEvery { animeRestorer.restore(match { it.url == "/s1" }, any(), any(), null) } returns 99L
+            coEvery { animeRestorer.restore(match { it.url == "/s2" }, any(), any(), 99L) } returns 100L
+
+            val restorer = BackupRestorer(
+                context = mockContext,
+                notifier = mockk(relaxed = true),
+                isSync = false,
+                animeCategoriesRestorer = mockk<AnimeCategoriesRestorer>(relaxed = true),
+                mangaCategoriesRestorer = mockk<MangaCategoriesRestorer>(relaxed = true),
+                novelCategoriesRestorer = mockk<NovelCategoriesRestorer>(relaxed = true),
+                preferenceRestorer = mockk<PreferenceRestorer>(relaxed = true),
+                animeExtensionRepoRestorer = mockk(relaxed = true),
+                mangaExtensionRepoRestorer = mockk(relaxed = true),
+                novelExtensionRepoRestorer = mockk(relaxed = true),
+                animeExtensionStoreRestorer = mockk(relaxed = true),
+                mangaExtensionStoreRestorer = mockk(relaxed = true),
+                novelExtensionStoreRestorer = mockk(relaxed = true),
+                customButtonRestorer = mockk(relaxed = true),
+                animeRestorer = animeRestorer,
+                mangaRestorer = mockk(relaxed = true),
+                novelRestorer = mockk(relaxed = true),
+                animeSeriesRestorer = mockk(relaxed = true),
+                mangaSeriesRestorer = mockk(relaxed = true),
+                novelSeriesRestorer = mockk(relaxed = true),
+                feedRestorer = mockk(relaxed = true),
+                reelsFavoritesRestorer = mockk(relaxed = true),
+                reelsFollowsRestorer = mockk(relaxed = true),
+                discoveryRestorer = mockk(relaxed = true),
+                extensionsRestorer = mockk(relaxed = true),
+                achievementRestorer = mockk(relaxed = true),
+                translationConfigurationRestorer = mockk<TranslationConfigurationRestorer>(relaxed = true),
+                afterRestoreDiscovery = {},
+            )
+
+            restorer.restoreFromFile(uri, RestoreOptions())
+
+            coVerify(exactly = 1) { animeRestorer.restore(match { it.url == "/s1" }, any(), emptyList(), null) }
+            coVerify(exactly = 1) { animeRestorer.restore(match { it.url == "/s2" }, any(), emptyList(), 99L) }
+
+            val cancellingRestorer = BackupRestorer(
+                context = mockContext,
+                notifier = mockk(relaxed = true),
+                isSync = false,
+                animeCategoriesRestorer = mockk<AnimeCategoriesRestorer>(relaxed = true),
+                mangaCategoriesRestorer = mockk<MangaCategoriesRestorer>(relaxed = true),
+                novelCategoriesRestorer = mockk<NovelCategoriesRestorer>(relaxed = true),
+                preferenceRestorer = mockk<PreferenceRestorer>(relaxed = true),
+                animeExtensionRepoRestorer = mockk(relaxed = true),
+                mangaExtensionRepoRestorer = mockk(relaxed = true),
+                novelExtensionRepoRestorer = mockk(relaxed = true),
+                animeExtensionStoreRestorer = mockk(relaxed = true),
+                mangaExtensionStoreRestorer = mockk(relaxed = true),
+                novelExtensionStoreRestorer = mockk(relaxed = true),
+                customButtonRestorer = mockk(relaxed = true),
+                animeRestorer = mockk<AnimeRestorer>().also {
+                    coEvery { it.restore(any(), any(), any(), any()) } throws CancellationException("cancelled")
+                },
+                mangaRestorer = mockk(relaxed = true),
+                novelRestorer = mockk(relaxed = true),
+                animeSeriesRestorer = mockk(relaxed = true),
+                mangaSeriesRestorer = mockk(relaxed = true),
+                novelSeriesRestorer = mockk(relaxed = true),
+                feedRestorer = mockk(relaxed = true),
+                reelsFavoritesRestorer = mockk(relaxed = true),
+                reelsFollowsRestorer = mockk(relaxed = true),
+                discoveryRestorer = mockk(relaxed = true),
+                extensionsRestorer = mockk(relaxed = true),
+                achievementRestorer = mockk(relaxed = true),
+                translationConfigurationRestorer = mockk<TranslationConfigurationRestorer>(relaxed = true),
+                afterRestoreDiscovery = {},
+            )
+
+            assertFailsWith<CancellationException> {
+                cancellingRestorer.restoreFromFile(uri, RestoreOptions())
+            }
         }
-        val mockContext = mockk<Context>(relaxed = true) {
-            every { this@mockk.contentResolver } returns contentResolver
-            every { stringResource(any()) } returns "ok"
-        }
-
-        val animeRestorer = mockk<AnimeRestorer>()
-        coEvery { animeRestorer.restore(match { it.url == "/s1" }, any(), any(), null) } returns 99L
-        coEvery { animeRestorer.restore(match { it.url == "/s2" }, any(), any(), 99L) } returns 100L
-
-        val restorer = BackupRestorer(
-            context = mockContext,
-            notifier = mockk(relaxed = true),
-            isSync = false,
-            animeCategoriesRestorer = mockk<AnimeCategoriesRestorer>(relaxed = true),
-            mangaCategoriesRestorer = mockk<MangaCategoriesRestorer>(relaxed = true),
-            novelCategoriesRestorer = mockk<NovelCategoriesRestorer>(relaxed = true),
-            preferenceRestorer = mockk<PreferenceRestorer>(relaxed = true),
-            animeExtensionRepoRestorer = mockk(relaxed = true),
-            mangaExtensionRepoRestorer = mockk(relaxed = true),
-            novelExtensionRepoRestorer = mockk(relaxed = true),
-            animeExtensionStoreRestorer = mockk(relaxed = true),
-            mangaExtensionStoreRestorer = mockk(relaxed = true),
-            novelExtensionStoreRestorer = mockk(relaxed = true),
-            customButtonRestorer = mockk(relaxed = true),
-            animeRestorer = animeRestorer,
-            mangaRestorer = mockk(relaxed = true),
-            novelRestorer = mockk(relaxed = true),
-            animeSeriesRestorer = mockk(relaxed = true),
-            mangaSeriesRestorer = mockk(relaxed = true),
-            novelSeriesRestorer = mockk(relaxed = true),
-            feedRestorer = mockk(relaxed = true),
-            reelsFavoritesRestorer = mockk(relaxed = true),
-            reelsFollowsRestorer = mockk(relaxed = true),
-            discoveryRestorer = mockk(relaxed = true),
-            extensionsRestorer = mockk(relaxed = true),
-            achievementRestorer = mockk(relaxed = true),
-            translationConfigurationRestorer = mockk<TranslationConfigurationRestorer>(relaxed = true),
-            afterRestoreDiscovery = {},
-        )
-
-        restorer.restoreFromFile(uri, RestoreOptions())
-
-        coVerify(exactly = 1) { animeRestorer.restore(match { it.url == "/s1" }, any(), emptyList(), null) }
-        coVerify(exactly = 1) { animeRestorer.restore(match { it.url == "/s2" }, any(), emptyList(), 99L) }
-
-        val cancellingRestorer = BackupRestorer(
-            context = mockContext,
-            notifier = mockk(relaxed = true),
-            isSync = false,
-            animeCategoriesRestorer = mockk<AnimeCategoriesRestorer>(relaxed = true),
-            mangaCategoriesRestorer = mockk<MangaCategoriesRestorer>(relaxed = true),
-            novelCategoriesRestorer = mockk<NovelCategoriesRestorer>(relaxed = true),
-            preferenceRestorer = mockk<PreferenceRestorer>(relaxed = true),
-            animeExtensionRepoRestorer = mockk(relaxed = true),
-            mangaExtensionRepoRestorer = mockk(relaxed = true),
-            novelExtensionRepoRestorer = mockk(relaxed = true),
-            animeExtensionStoreRestorer = mockk(relaxed = true),
-            mangaExtensionStoreRestorer = mockk(relaxed = true),
-            novelExtensionStoreRestorer = mockk(relaxed = true),
-            customButtonRestorer = mockk(relaxed = true),
-            animeRestorer = mockk<AnimeRestorer>().also {
-                coEvery { it.restore(any(), any(), any(), any()) } throws CancellationException("cancelled")
-            },
-            mangaRestorer = mockk(relaxed = true),
-            novelRestorer = mockk(relaxed = true),
-            animeSeriesRestorer = mockk(relaxed = true),
-            mangaSeriesRestorer = mockk(relaxed = true),
-            novelSeriesRestorer = mockk(relaxed = true),
-            feedRestorer = mockk(relaxed = true),
-            reelsFavoritesRestorer = mockk(relaxed = true),
-            reelsFollowsRestorer = mockk(relaxed = true),
-            discoveryRestorer = mockk(relaxed = true),
-            extensionsRestorer = mockk(relaxed = true),
-            achievementRestorer = mockk(relaxed = true),
-            translationConfigurationRestorer = mockk<TranslationConfigurationRestorer>(relaxed = true),
-            afterRestoreDiscovery = {},
-        )
-
-        assertFailsWith<CancellationException> {
-            cancellingRestorer.restoreFromFile(uri, RestoreOptions())
-        }
-    }
 
     private fun gzip(raw: ByteArray): ByteArray {
         val out = ByteArrayOutputStream()

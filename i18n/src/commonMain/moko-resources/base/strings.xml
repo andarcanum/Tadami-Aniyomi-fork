@@ -2090,11 +2090,22 @@
     <string name="reels_filter_sort_longest">Longest</string>
     <string name="reels_filter_sort_shortest">Shortest</string>
     <string name="reels_filter_sort_popular">Popular</string>
+    <string name="reels_filter_section_media">Media type</string>
+    <string name="reels_filter_media_all">All</string>
+    <string name="reels_filter_media_video_only">Videos only</string>
+    <string name="reels_filter_media_photo_only">Photos only</string>
     <string name="reels_filter_section_duration">Duration</string>
     <string name="reels_filter_duration_all">All</string>
     <string name="reels_filter_duration_short">&lt; 1 min</string>
     <string name="reels_filter_duration_medium">1–5 min</string>
     <string name="reels_filter_duration_long">&gt; 5 min</string>
+    <string name="reels_filter_duration_gte_30s">≥ 30 sec</string>
+    <string name="reels_filter_duration_gte_1m">≥ 1 min</string>
+    <string name="reels_filter_duration_gte_3m">≥ 3 min</string>
+    <string name="reels_filter_duration_gte_5m">≥ 5 min</string>
+    <string name="reels_filter_duration_gte_10m">≥ 10 min</string>
+    <string name="reels_albums_search_order">Order</string>
+    <string name="reels_media_badge_photo">PHOTO</string>
     <string name="reels_filter_section_watch">Watch status</string>
     <string name="reels_filter_watch_all">All</string>
     <string name="reels_filter_watch_unwatched">Unwatched</string>
@@ -2266,4 +2277,7 @@
     <string name="reels_gesture_pull_up_seek_subtitle">Hold &amp; slide or pull up on timeline for precision seek</string>
     <string name="reels_gesture_brightness_label">Brightness</string>
     <string name="reels_gesture_volume_label">Volume</string>
+    <string name="reels_album_grid_columns">Columns: %1$d</string>
+    <string name="reels_album_jump_last">Last #%1$d</string>
+    <string name="reels_album_last_visited_marker">Last watched</string>
 </resources>

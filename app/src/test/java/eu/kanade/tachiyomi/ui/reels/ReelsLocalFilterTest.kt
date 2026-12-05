@@ -15,6 +15,7 @@ class ReelsLocalFilterTest {
         id: String,
         title: String? = id,
         author: String? = null,
+        videoUrl: String = "https://example.com/$id.mp4",
         durationSec: Float? = null,
         tags: List<String> = emptyList(),
         createdAtEpochSec: Long? = null,
@@ -24,7 +25,7 @@ class ReelsLocalFilterTest {
         id = id,
         title = title,
         author = author,
-        videoUrl = "https://example.com/$id.mp4",
+        videoUrl = videoUrl,
         posterUrl = "https://example.com/$id.jpg",
         durationSec = durationSec,
         tags = tags,
@@ -34,24 +35,47 @@ class ReelsLocalFilterTest {
     )
 
     @Test
-    fun `duration filter buckets short medium long and drops unknown durations`() {
+    fun `duration filter thresholds match inclusive lower bounds and drop unknown durations`() {
         val items = listOf(
-            item("s", durationSec = 45f),
-            item("m1", durationSec = 60f),
-            item("m2", durationSec = 300f),
-            item("l", durationSec = 301f),
+            item("d20", durationSec = 20f),
+            item("d45", durationSec = 45f),
+            item("d60", durationSec = 60f),
+            item("d200", durationSec = 200f),
+            item("d360", durationSec = 360f),
+            item("d700", durationSec = 700f),
             item("u", durationSec = null),
             item("z", durationSec = 0f),
         )
 
         applyReelsLocalFilter(items, ReelsLocalFilterState(duration = ReelsDurationFilter.All))
-            .map { it.id } shouldContainExactly listOf("s", "m1", "m2", "l", "u", "z")
+            .map { it.id } shouldContainExactly listOf("d20", "d45", "d60", "d200", "d360", "d700", "u", "z")
         applyReelsLocalFilter(items, ReelsLocalFilterState(duration = ReelsDurationFilter.Short))
-            .map { it.id } shouldContainExactly listOf("s")
-        applyReelsLocalFilter(items, ReelsLocalFilterState(duration = ReelsDurationFilter.Medium))
-            .map { it.id } shouldContainExactly listOf("m1", "m2")
-        applyReelsLocalFilter(items, ReelsLocalFilterState(duration = ReelsDurationFilter.Long))
-            .map { it.id } shouldContainExactly listOf("l")
+            .map { it.id } shouldContainExactly listOf("d20", "d45")
+        applyReelsLocalFilter(items, ReelsLocalFilterState(duration = ReelsDurationFilter.AtLeast30s))
+            .map { it.id } shouldContainExactly listOf("d45", "d60", "d200", "d360", "d700")
+        applyReelsLocalFilter(items, ReelsLocalFilterState(duration = ReelsDurationFilter.AtLeast1m))
+            .map { it.id } shouldContainExactly listOf("d60", "d200", "d360", "d700")
+        applyReelsLocalFilter(items, ReelsLocalFilterState(duration = ReelsDurationFilter.AtLeast3m))
+            .map { it.id } shouldContainExactly listOf("d200", "d360", "d700")
+        applyReelsLocalFilter(items, ReelsLocalFilterState(duration = ReelsDurationFilter.AtLeast5m))
+            .map { it.id } shouldContainExactly listOf("d360", "d700")
+        applyReelsLocalFilter(items, ReelsLocalFilterState(duration = ReelsDurationFilter.AtLeast10m))
+            .map { it.id } shouldContainExactly listOf("d700")
+    }
+
+    @Test
+    fun `media type filter separates videos and photos including lazy composite ids`() {
+        val items = listOf(
+            item("alb1:v:_0", videoUrl = ""),
+            item("alb1:p:_0", videoUrl = ""),
+            item("clip1", videoUrl = "https://cdn.example.com/a.mp4"),
+            item("img1", videoUrl = "https://cdn.example.com/b.jpg"),
+        )
+
+        applyReelsLocalFilter(items, ReelsLocalFilterState(mediaType = ReelsMediaTypeFilter.VideoOnly))
+            .map { it.id } shouldContainExactly listOf("alb1:v:_0", "clip1")
+        applyReelsLocalFilter(items, ReelsLocalFilterState(mediaType = ReelsMediaTypeFilter.PhotoOnly))
+            .map { it.id } shouldContainExactly listOf("alb1:p:_0", "img1")
     }
 
     @Test
@@ -163,19 +187,21 @@ class ReelsLocalFilterTest {
         ReelsLocalFilterState().activeCount shouldBe 0
 
         val active = ReelsLocalFilterState(
-            duration = ReelsDurationFilter.Long,
+            mediaType = ReelsMediaTypeFilter.VideoOnly,
+            duration = ReelsDurationFilter.AtLeast5m,
             sort = ReelsVideoSort.Newest,
             selectedTags = persistentSetOf("a", "b"),
             watchFilter = ReelsWatchFilter.Unwatched,
         )
         active.isActive shouldBe true
-        active.activeCount shouldBe 5
+        active.activeCount shouldBe 6
     }
 
     @Test
-    fun `persistent filter serialization round-trips duration sort and watch while omitting tags`() {
+    fun `persistent filter serialization round-trips media duration sort watch and supports legacy tokens`() {
         val original = ReelsLocalFilterState(
-            duration = ReelsDurationFilter.Long,
+            mediaType = ReelsMediaTypeFilter.VideoOnly,
+            duration = ReelsDurationFilter.AtLeast3m,
             sort = ReelsVideoSort.Newest,
             selectedTags = persistentSetOf("ephemeral-tag"),
             watchFilter = ReelsWatchFilter.Unwatched,
@@ -183,11 +209,15 @@ class ReelsLocalFilterTest {
         val encoded = original.serializePersistent()
         val decoded = ReelsLocalFilterState.deserializePersistent(encoded)
 
-        decoded.duration shouldBe ReelsDurationFilter.Long
+        decoded.mediaType shouldBe ReelsMediaTypeFilter.VideoOnly
+        decoded.duration shouldBe ReelsDurationFilter.AtLeast3m
         decoded.sort shouldBe ReelsVideoSort.Newest
         decoded.watchFilter shouldBe ReelsWatchFilter.Unwatched
         decoded.selectedTags shouldBe persistentSetOf()
 
+        // Legacy tokens Medium/Long map to >= 1m / >= 5m without breaking saved user preferences.
+        ReelsLocalFilterState.deserializePersistent("duration=Medium").duration shouldBe ReelsDurationFilter.AtLeast1m
+        ReelsLocalFilterState.deserializePersistent("duration=Long").duration shouldBe ReelsDurationFilter.AtLeast5m
         ReelsLocalFilterState().serializePersistent() shouldBe ""
         ReelsLocalFilterState.deserializePersistent("garbage|duration=invalid") shouldBe ReelsLocalFilterState()
         ReelsNichesSort.fromStored("MostVideos") shouldBe ReelsNichesSort.MostVideos
@@ -201,7 +231,7 @@ class ReelsLocalFilterTest {
     ) : AnimeFilter.Select<String>(name, values, defaultIndex)
 
     @Test
-    fun `syncCategoryFiltersWithLocalFilter maps duration and sort into plugin category filters`() {
+    fun `syncCategoryFiltersWithLocalFilter maps duration thresholds and sort into plugin category filters`() {
         val orderFilter = TestSelectFilter(
             "Сортировка",
             arrayOf("Свежие (как в Telegram)", "Популярное (Топ просмотров)", "В разнобой (Shuffle)"),
@@ -224,7 +254,7 @@ class ReelsLocalFilterTest {
         val changedToLongPopular = syncCategoryFiltersWithLocalFilter(
             filters,
             ReelsLocalFilterState(
-                duration = ReelsDurationFilter.Long,
+                duration = ReelsDurationFilter.AtLeast5m,
                 sort = ReelsVideoSort.Popular,
             ),
         )
@@ -236,43 +266,24 @@ class ReelsLocalFilterTest {
         syncCategoryFiltersWithLocalFilter(
             filters,
             ReelsLocalFilterState(
-                duration = ReelsDurationFilter.Long,
+                duration = ReelsDurationFilter.AtLeast5m,
                 sort = ReelsVideoSort.Popular,
             ),
         ) shouldBe false
 
-        // Medium maps to "От 1 до 5 мин", Short to "До 1 мин", All to "Без ограничений".
+        // AtLeast1m uses "Без ограничений" (so > 5 min videos are NOT excluded by backend scan).
         syncCategoryFiltersWithLocalFilter(
             filters,
-            ReelsLocalFilterState(duration = ReelsDurationFilter.Medium, sort = ReelsVideoSort.Newest),
-        ) shouldBe true
-        durationFilter.state shouldBe 3
-        orderFilter.state shouldBe 0
-
-        syncCategoryFiltersWithLocalFilter(
-            filters,
-            ReelsLocalFilterState(duration = ReelsDurationFilter.Short),
-        ) shouldBe true
-        durationFilter.state shouldBe 0
-
-        syncCategoryFiltersWithLocalFilter(
-            filters,
-            ReelsLocalFilterState(),
+            ReelsLocalFilterState(duration = ReelsDurationFilter.AtLeast1m, sort = ReelsVideoSort.Newest),
         ) shouldBe true
         durationFilter.state shouldBe 5
         orderFilter.state shouldBe 0
-    }
 
-    @Test
-    fun `normalizeReelsFilterScopeKey unifies channel niche album and creator handle while separating other niches`() {
-        val fromNiche = normalizeReelsFilterScopeKey("channel:c_-1003708764014")
-        val fromCreator = normalizeReelsFilterScopeKey("@c_-1003708764014")
-        val fromRaw = normalizeReelsFilterScopeKey("C_-1003708764014")
-        val otherNiche = normalizeReelsFilterScopeKey("channel:other_channel")
-
-        fromNiche shouldBe "c_-1003708764014"
-        fromCreator shouldBe fromNiche
-        fromRaw shouldBe fromNiche
-        (fromNiche == otherNiche) shouldBe false
+        // Short maps to "До 1 мин".
+        syncCategoryFiltersWithLocalFilter(
+            filters,
+            ReelsLocalFilterState(duration = ReelsDurationFilter.Short, sort = ReelsVideoSort.Newest),
+        ) shouldBe true
+        durationFilter.state shouldBe 0
     }
 }

@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reels
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,22 +11,22 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.outlined.AddCircle
-import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.FilterChip
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.SortByAlpha
+import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,10 +39,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.screen.Screen
@@ -50,25 +55,32 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.theme.AuroraTheme
+import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.tachiyomi.animesource.model.FeedCategory
+import eu.kanade.tachiyomi.ui.home.LocalHomeHazeState
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraChip
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraGlowDivider
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraSearchField
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraTopBar
 import eu.kanade.tachiyomi.ui.reels.components.ReelsErrorState
+import eu.kanade.tachiyomi.ui.reels.components.reelsAuroraBackdrop
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.util.LocalAppHaptics
 
 /**
- * Category browser (contract v20): a preview grid of the current source's public category
- * directory (AnimeFeedBrowseSource.getBrowseCategories). Tapping a row opens that category's
- * feed as a NICHE-mode ReelsFeedScreen. Mirrors the ReelsFollowsScreen scaffolding.
+ * Category browser (contract v20) styled with Aurora Design: a 3:4 poster grid of the current
+ * source's public category directory (`AnimeFeedBrowseSource.getBrowseCategories`). Tapping a cell
+ * opens that category's feed as a NICHE-mode `ReelsFeedScreen`.
  */
 data class ReelsNichesScreen(
     val sourceId: Long,
 ) : Screen {
 
-    // Same Voyager key rule as ReelsFollowsScreen: the key includes the payload that
-    // distinguishes two instances, so a popped screen disposes its own ScreenModel.
     override val key: String
         get() = "ReelsNichesScreen:$sourceId"
 
@@ -78,8 +90,8 @@ data class ReelsNichesScreen(
         val model = rememberScreenModel { ReelsNichesScreenModel(sourceId = sourceId) }
         val state by model.state.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
-        // Mid-feed append failures are transient: they surface as a snackbar while the grid
-        // stays usable (mirrors the ReelsFeed pageError pattern).
+        val colors = AuroraTheme.colors
+
         LaunchedEffect(state.pageError) {
             state.pageError?.let { message ->
                 snackbarHostState.showSnackbar(message)
@@ -88,10 +100,14 @@ data class ReelsNichesScreen(
         }
 
         Scaffold(
+            containerColor = Color.Transparent,
+            modifier = Modifier
+                .fillMaxSize()
+                .reelsAuroraBackdrop(colors),
             topBar = {
-                AppBar(
+                ReelsAuroraTopBar(
                     title = stringResource(MR.strings.reels_niches),
-                    navigateUp = navigator::pop,
+                    onNavigateUp = navigator::pop,
                 )
             },
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -111,76 +127,67 @@ data class ReelsNichesScreen(
                     val nearEnd by remember {
                         derivedStateOf {
                             val last = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                            // Read through state so the predicate follows filter changes.
                             last >= state.visibleCategories.size - 4
                         }
                     }
                     LaunchedEffect(nearEnd, state.canLoadMore) {
                         if (nearEnd && state.canLoadMore) model.loadMore()
                     }
-                    Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-                        // Local filter over the whole directory: typing never triggers a feed
-                        // search request, it only narrows the already loaded catalog.
-                        OutlinedTextField(
-                            value = state.searchQuery,
-                            onValueChange = model::onSearchQueryChange,
-                            singleLine = true,
-                            placeholder = { Text(stringResource(MR.strings.reels_niches_search)) },
-                            leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-                            trailingIcon = {
-                                if (state.searchQuery.isNotEmpty()) {
-                                    IconButton(onClick = { model.onSearchQueryChange("") }) {
-                                        Icon(
-                                            imageVector = Icons.Outlined.Close,
-                                            contentDescription = null,
-                                        )
-                                    }
-                                }
-                            },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding),
+                    ) {
+                        ReelsAuroraSearchField(
+                            query = state.searchQuery,
+                            onQueryChange = model::onSearchQueryChange,
+                            placeholder = stringResource(MR.strings.reels_niches_search),
+                            clearContentDescription = stringResource(MR.strings.action_clear),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                         )
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(bottom = 8.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
                             item {
-                                FilterChip(
+                                ReelsAuroraChip(
+                                    label = stringResource(MR.strings.reels_niches_sort_default),
+                                    icon = Icons.Outlined.Favorite,
                                     selected = state.sort == ReelsNichesSort.Default,
                                     onClick = { model.onSortChange(ReelsNichesSort.Default) },
-                                    label = { Text(stringResource(MR.strings.reels_niches_sort_default)) },
                                 )
                             }
                             item {
-                                FilterChip(
+                                ReelsAuroraChip(
+                                    label = stringResource(MR.strings.reels_niches_sort_name),
+                                    icon = Icons.Outlined.SortByAlpha,
                                     selected = state.sort == ReelsNichesSort.Name,
                                     onClick = { model.onSortChange(ReelsNichesSort.Name) },
-                                    label = { Text(stringResource(MR.strings.reels_niches_sort_name)) },
                                 )
                             }
                             if (state.hasItemCounts) {
                                 item {
-                                    FilterChip(
+                                    ReelsAuroraChip(
+                                        label = stringResource(MR.strings.reels_niches_sort_count),
+                                        icon = Icons.Outlined.VideoLibrary,
                                         selected = state.sort == ReelsNichesSort.MostVideos,
                                         onClick = { model.onSortChange(ReelsNichesSort.MostVideos) },
-                                        label = { Text(stringResource(MR.strings.reels_niches_sort_count)) },
                                     )
                                 }
                             }
                             if (state.savedAlbumIds.isNotEmpty() || state.savedOnly) {
                                 item {
-                                    FilterChip(
+                                    ReelsAuroraChip(
+                                        label = stringResource(MR.strings.reels_niches_filter_saved),
+                                        icon = Icons.Outlined.Bookmark,
                                         selected = state.savedOnly,
                                         onClick = model::onToggleSavedOnly,
-                                        label = { Text(stringResource(MR.strings.reels_niches_filter_saved)) },
                                     )
                                 }
                             }
                         }
+                        ReelsAuroraGlowDivider(modifier = Modifier.padding(bottom = 6.dp))
                         if (visible.isEmpty()) {
                             EmptyScreen(
                                 stringRes = MR.strings.reels_niches_search_empty,
@@ -192,13 +199,12 @@ data class ReelsNichesScreen(
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(110.dp),
                                 state = gridState,
-                                contentPadding = PaddingValues(bottom = 12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp),
+                                    .fillMaxWidth(),
                             ) {
                                 items(visible, key = { it.id }) { category ->
                                     NicheCell(
@@ -232,58 +238,107 @@ private fun NicheCell(
     onToggleSaved: () -> Unit,
     onClick: () -> Unit,
 ) {
-    Column(
+    val colors = AuroraTheme.colors
+    val appHaptics = LocalAppHaptics.current
+    val shape = RoundedCornerShape(15.dp)
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
-    ) {
-        Box {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current)
-                    .data(category.imageUrl)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(3f / 4f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
+            .aspectRatio(3f / 4f)
+            .clip(shape)
+            .background(colors.cardBackground, shape)
+            .then(
+                if (colors.isEInk) {
+                    Modifier.border(1.dp, colors.textPrimary, shape)
+                } else {
+                    Modifier
+                },
             )
-            // Albums collection entry point (device feature): save this category to the
-            // library without leaving the niches grid.
-            IconButton(
-                onClick = onToggleSaved,
-                modifier = Modifier.align(Alignment.TopEnd),
-            ) {
-                Icon(
-                    imageVector = if (saved) Icons.Filled.CheckCircle else Icons.Outlined.AddCircle,
-                    contentDescription = stringResource(MR.strings.reels_album_add),
-                    tint = if (saved) {
-                        MaterialTheme.colorScheme.primary
+            .clickable {
+                appHaptics.tap()
+                onClick()
+            },
+    ) {
+        AsyncImage(
+            model = ImageRequest.Builder(LocalContext.current)
+                .data(category.imageUrl)
+                .crossfade(true)
+                .build(),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(7.dp)
+                .size(30.dp)
+                .auroraHeaderIconSurface(
+                    colors = colors,
+                    shape = CircleShape,
+                    hazeState = LocalHomeHazeState.current,
+                    isPosterMode = true,
+                    isActive = saved,
+                )
+                .clickable {
+                    appHaptics.tap()
+                    onToggleSaved()
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (saved) Icons.Filled.Check else Icons.Filled.Add,
+                contentDescription = stringResource(MR.strings.reels_album_add),
+                tint = resolveAuroraHeaderIconTint(colors = colors, isActive = saved),
+                modifier = Modifier.size(16.dp),
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .then(
+                    if (colors.isEInk) {
+                        Modifier
+                            .background(colors.surface)
+                            .border(0.5.dp, colors.textPrimary)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                     } else {
-                        MaterialTheme.colorScheme.onSurface
+                        Modifier
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        Color(0xDE0A0C12),
+                                    ),
+                                ),
+                            )
+                            .padding(start = 8.dp, end = 8.dp, top = 22.dp, bottom = 8.dp)
                     },
+                ),
+        ) {
+            Text(
+                text = category.name,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (colors.isEInk) colors.textPrimary else Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            category.itemCount?.let { count ->
+                Text(
+                    text = count.toString(),
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (colors.isEInk) colors.textSecondary else colors.accent,
+                    maxLines = 1,
                 )
             }
-        }
-        Text(
-            text = category.name,
-            style = MaterialTheme.typography.labelMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp, start = 2.dp, end = 2.dp),
-        )
-        if (category.itemCount != null) {
-            Text(
-                text = category.itemCount.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                modifier = Modifier.padding(start = 2.dp, end = 2.dp),
-            )
         }
     }
 }

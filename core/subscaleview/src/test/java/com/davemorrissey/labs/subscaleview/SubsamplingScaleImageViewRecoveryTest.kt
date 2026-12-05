@@ -383,7 +383,11 @@ class SubsamplingScaleImageViewRecoveryTest {
             // Drain remaining tasks: base tile must NOT have been cancelled and must complete onReady().
             executor.drainAll()
             view.renderWithCanvas(target)
-            assertEquals(1, readyCount, "Base tile must complete and fire onReady() when sampleSize == fullImageSampleSize")
+            assertEquals(
+                1,
+                readyCount,
+                "Base tile must complete and fire onReady() when sampleSize == fullImageSampleSize",
+            )
             assertTrue(view.isReady)
         } finally {
             view.recycle()

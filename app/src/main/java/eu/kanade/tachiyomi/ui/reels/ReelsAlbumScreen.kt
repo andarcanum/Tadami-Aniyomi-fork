@@ -8,6 +8,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -31,26 +33,26 @@ import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -72,12 +74,24 @@ import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import coil3.compose.AsyncImage
-import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.components.AuroraFrostCancel
+import eu.kanade.presentation.components.AuroraFrostConfirm
+import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.animesource.model.ShortVideoItem
 import eu.kanade.tachiyomi.ui.browse.anime.source.browse.SourceFilterAnimeDialog
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAlbumFastScroller
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraChip
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraGlowDivider
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraIconButton
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraSearchField
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraTopBar
 import eu.kanade.tachiyomi.ui.reels.components.ReelsErrorState
 import eu.kanade.tachiyomi.ui.reels.components.ReelsLocalFilterSheet
+import eu.kanade.tachiyomi.ui.reels.components.reelsAuroraBackdrop
+import eu.kanade.tachiyomi.ui.reels.components.resolveAlbumLastVisitedIndex
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.PullRefresh
@@ -103,7 +117,14 @@ data class ReelsAlbumScreen(
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
-        val screenModel = rememberScreenModel { ReelsAlbumScreenModel(sourceId, albumId, albumName) }
+        val screenModel = rememberScreenModel {
+            ReelsAlbumScreenModel(
+                sourceId = sourceId,
+                albumId = albumId,
+                albumName = albumName,
+                sessionCache = ReelsAlbumSessionCache.shared,
+            )
+        }
         val state by screenModel.state.collectAsStateWithLifecycle()
         var query by remember { mutableStateOf("") }
         var showSearch by remember { mutableStateOf(false) }
@@ -121,12 +142,44 @@ data class ReelsAlbumScreen(
                 query = query,
                 watchedIds = state.watched,
                 progressMap = state.progress,
+                isStillMedia = screenModel::isStillItem,
             )
         }
         val hasLocalConstraint = query.isNotBlank() || state.localFilter.isActive
         val isSorted = state.localFilter.sort != ReelsVideoSort.Default
 
         val gridState = rememberLazyGridState()
+        val scope = rememberCoroutineScope()
+        val watchedIndices = remember(filtered, state.watched, state.progress) {
+            buildList {
+                filtered.forEachIndexed { idx, item ->
+                    if (item.id in state.watched || (state.progress[item.id] ?: 0f) > 0f) {
+                        add(idx)
+                    }
+                }
+            }
+        }
+        val lastVisitedIndex = remember(
+            filtered,
+            state.watchTimestamps,
+            state.lastOpenedVideoId,
+            state.lastOpenedAtMs,
+            state.watched,
+        ) {
+            resolveAlbumLastVisitedIndex(
+                items = filtered,
+                watchTimestamps = state.watchTimestamps,
+                lastOpenedVideoId = state.lastOpenedVideoId,
+                lastOpenedAtMs = state.lastOpenedAtMs,
+                watchedIds = state.watched,
+            )
+        }
+        val isLastVisitedVisible by remember(gridState, lastVisitedIndex) {
+            derivedStateOf {
+                val target = lastVisitedIndex ?: return@derivedStateOf true
+                gridState.layoutInfo.visibleItemsInfo.any { it.index == target }
+            }
+        }
         val lifecycleOwner = LocalLifecycleOwner.current
         var isLifecycleStarted by remember(lifecycleOwner) {
             mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
@@ -171,6 +224,27 @@ data class ReelsAlbumScreen(
                 }
             }
         }
+        // Viewport-driven lazy metadata enrichment (contract v33): resolves per-clip posters
+        // and durations for visible tiles + a small buffer around the viewport.
+        LaunchedEffect(gridState, filtered, isLifecycleStarted) {
+            if (!isLifecycleStarted || filtered.isEmpty()) return@LaunchedEffect
+            snapshotFlow {
+                val visible = gridState.layoutInfo.visibleItemsInfo
+                if (visible.isEmpty()) {
+                    emptyList()
+                } else {
+                    val first = (visible.minOf { it.index } - 3).coerceAtLeast(0)
+                    val last = (visible.maxOf { it.index } + 6).coerceAtMost(filtered.lastIndex)
+                    (first..last).mapNotNull { idx -> filtered.getOrNull(idx)?.id }
+                }
+            }
+                .distinctUntilChanged()
+                .collect { windowIds ->
+                    if (windowIds.isNotEmpty()) {
+                        screenModel.requestVisibleMetadataEnrichment(windowIds)
+                    }
+                }
+        }
         // F03: local search/filters must paginate in FILTERED coordinates. Auto-fill is capped per
         // constraint; beyond the cap the user pulls more pages explicitly, so a miss cannot chain
         // request after request through the whole album.
@@ -204,7 +278,15 @@ data class ReelsAlbumScreen(
                 screenModel.loadMore()
             }
         }
-        LaunchedEffect(gridState, state.items.size, filtered.size, query, state.localFilter, isSorted, state.isBatchLoading) {
+        LaunchedEffect(
+            gridState,
+            state.items.size,
+            filtered.size,
+            query,
+            state.localFilter,
+            isSorted,
+            state.isBatchLoading,
+        ) {
             snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
                 .collect { lastVisible ->
                     if (lastVisible < filtered.size - 6) return@collect
@@ -294,32 +376,32 @@ data class ReelsAlbumScreen(
             }
         }
 
+        val auroraColors = AuroraTheme.colors
         Scaffold(
+            containerColor = Color.Transparent,
+            modifier = Modifier
+                .fillMaxSize()
+                .reelsAuroraBackdrop(auroraColors),
             snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 Column {
-                    AppBar(
+                    ReelsAuroraTopBar(
                         title = albumName,
-                        navigateUp = navigator::pop,
+                        onNavigateUp = navigator::pop,
                         actions = {
-                            // Report fix: save/unsave this album straight from the AppBar.
-                            IconButton(onClick = { screenModel.toggleAlbumSaved() }) {
-                                Icon(
-                                    imageVector = if (state.isAlbumSaved) {
-                                        Icons.Filled.Bookmark
-                                    } else {
-                                        Icons.Outlined.BookmarkBorder
-                                    },
-                                    contentDescription = stringResource(MR.strings.reels_albums),
-                                    tint = if (state.isAlbumSaved) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                )
-                            }
-                            // Report fix: start the album as a reels feed from the first video.
-                            IconButton(
+                            ReelsAuroraIconButton(
+                                icon = if (state.isAlbumSaved) {
+                                    Icons.Filled.Bookmark
+                                } else {
+                                    Icons.Outlined.BookmarkBorder
+                                },
+                                contentDescription = stringResource(MR.strings.reels_albums),
+                                active = state.isAlbumSaved,
+                                onClick = { screenModel.toggleAlbumSaved() },
+                            )
+                            ReelsAuroraIconButton(
+                                icon = Icons.Filled.PlayArrow,
+                                contentDescription = stringResource(MR.strings.reels_album_play_as_feed),
                                 onClick = {
                                     val seedItems = if (filtered.isNotEmpty()) filtered else state.items
                                     if (seedItems.isNotEmpty()) {
@@ -344,40 +426,55 @@ data class ReelsAlbumScreen(
                                         ),
                                     )
                                 },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
-                                    contentDescription = stringResource(MR.strings.reels_album_play_as_feed),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
-                            IconButton(onClick = { showFilterSheet = true }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.FilterList,
-                                    contentDescription = stringResource(MR.strings.reels_filter_title),
-                                    tint = if (state.localFilter.isActive) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                )
-                            }
-                            IconButton(onClick = { showSearch = !showSearch }) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Search,
-                                    contentDescription = stringResource(MR.strings.reels_album_search),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
+                            )
+                            ReelsAuroraIconButton(
+                                icon = Icons.Outlined.GridView,
+                                contentDescription = stringResource(
+                                    MR.strings.reels_album_grid_columns,
+                                    state.gridColumns,
+                                ),
+                                badgeCount = state.gridColumns,
+                                onClick = screenModel::cycleGridColumns,
+                            )
+                            ReelsAuroraIconButton(
+                                icon = Icons.Outlined.FilterList,
+                                contentDescription = stringResource(MR.strings.reels_filter_title),
+                                active = state.localFilter.isActive,
+                                badgeCount = state.localFilter.activeCount,
+                                onClick = { showFilterSheet = true },
+                            )
+                            ReelsAuroraIconButton(
+                                icon = Icons.Outlined.Search,
+                                contentDescription = stringResource(MR.strings.reels_album_search),
+                                active = showSearch || query.isNotBlank(),
+                                onClick = { showSearch = !showSearch },
+                            )
                         },
                     )
                     if (showSearch) {
-                        OutlinedTextField(
-                            value = query,
-                            onValueChange = { query = it },
-                            placeholder = { Text(stringResource(MR.strings.reels_album_search)) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        ReelsAuroraSearchField(
+                            query = query,
+                            onQueryChange = { query = it },
+                            placeholder = stringResource(MR.strings.reels_album_search),
+                            clearContentDescription = stringResource(MR.strings.action_clear),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
+                        )
+                    }
+                    if (state.localFilter.isActive) {
+                        ActiveFilterSummaryRow(
+                            filter = state.localFilter,
+                            onClearMedia = {
+                                screenModel.setLocalFilter(state.localFilter.copy(mediaType = ReelsMediaTypeFilter.All))
+                            },
+                            onClearDuration = {
+                                screenModel.setLocalFilter(state.localFilter.copy(duration = ReelsDurationFilter.All))
+                            },
+                            onClearSort = {
+                                screenModel.setLocalFilter(state.localFilter.copy(sort = ReelsVideoSort.Default))
+                            },
+                            onClearWatch = {
+                                screenModel.setLocalFilter(state.localFilter.copy(watchFilter = ReelsWatchFilter.All))
+                            },
                         )
                     }
                     if (state.items.isNotEmpty()) {
@@ -386,6 +483,10 @@ data class ReelsAlbumScreen(
                             filteredCount = filtered.size,
                             canLoadMore = state.canLoadMore,
                             isBatchLoading = state.isBatchLoading,
+                            jumpToLastIndex = lastVisitedIndex?.takeUnless { isLastVisitedVisible },
+                            onJumpToLast = { targetIdx ->
+                                scope.launch { gridState.animateScrollToItem(targetIdx) }
+                            },
                             onLoadBatch = {
                                 screenModel.loadMoreBatch(
                                     targetAdditionalItems = ALBUM_BATCH_LOAD_TARGET,
@@ -398,6 +499,7 @@ data class ReelsAlbumScreen(
                             onCancelBatch = screenModel::cancelBatchLoad,
                         )
                     }
+                    ReelsAuroraGlowDivider()
                 }
             },
         ) { paddingValues ->
@@ -432,102 +534,114 @@ data class ReelsAlbumScreen(
                     onRefresh = screenModel::refresh,
                     modifier = Modifier.fillMaxSize().padding(paddingValues),
                 ) {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(3),
-                        state = gridState,
+                    ReelsAlbumFastScroller(
+                        gridState = gridState,
+                        totalItems = filtered.size,
+                        columns = state.gridColumns,
+                        watchedIndices = watchedIndices,
+                        lastVisitedIndex = lastVisitedIndex,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(filtered, key = { it.id }) { item ->
-                            val progress = state.progress[item.id] ?: 0f
-                            val watched = item.id in state.watched || progress >= 0.9f
-                            val durationSec = item.durationSec?.takeIf { it.isFinite() && it > 0f }
-                                ?: state.watchDurations[item.id]
-                            val isNew = item.id in state.newlyLoadedIds
-                            AlbumItemCard(
-                                item = item,
-                                progress = progress,
-                                watched = watched,
-                                durationSec = durationSec,
-                                isNew = isNew,
-                                onClick = {
-                                    screenModel.markNewItemSeen(item.id)
-                                    ReelsAlbumFeedSeedStore.pending = ReelsAlbumFeedSeed(
-                                        albumId = albumId,
-                                        items = filtered,
-                                        targetVideoId = item.id,
-                                        nextPage = state.nextPage,
-                                        nextCursor = state.nextCursor,
-                                        cursorMode = state.cursorMode,
-                                        canLoadMore = state.canLoadMore,
-                                        sourceId = sourceId,
-                                        rawItems = state.items,
-                                        localFilter = state.localFilter,
-                                    )
-                                    navigator.push(
-                                        ReelsFeedScreen(
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(state.gridColumns),
+                            state = gridState,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 14.dp, bottom = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(filtered, key = { it.id }) { item ->
+                                val progress = state.progress[item.id] ?: 0f
+                                val watched = item.id in state.watched || progress >= 0.9f
+                                val durationSec = item.durationSec?.takeIf { it.isFinite() && it > 0f }
+                                    ?: state.watchDurations[item.id]
+                                val isNew = item.id in state.newlyLoadedIds
+                                val isPhoto = remember(item.id, item.videoUrl) { screenModel.isStillItem(item) }
+                                AlbumItemCard(
+                                    item = item,
+                                    progress = progress,
+                                    watched = watched,
+                                    durationSec = durationSec,
+                                    isNew = isNew,
+                                    isPhoto = isPhoto,
+                                    onClick = {
+                                        screenModel.markNewItemSeen(item.id)
+                                        screenModel.recordOpenedVideo(item.id)
+                                        ReelsAlbumFeedSeedStore.pending = ReelsAlbumFeedSeed(
+                                            albumId = albumId,
+                                            items = filtered,
+                                            targetVideoId = item.id,
+                                            nextPage = state.nextPage,
+                                            nextCursor = state.nextCursor,
+                                            cursorMode = state.cursorMode,
+                                            canLoadMore = state.canLoadMore,
                                             sourceId = sourceId,
-                                            nicheId = albumId,
-                                            nicheName = albumName,
-                                            initialVideoId = item.id,
-                                            // Report fix: resume the saved watch position of the
-                                            // tapped clip inside the album feed.
-                                            resumeVideoId = item.id,
-                                        ),
-                                    )
-                                },
-                                onLongClick = { menuItem = item },
-                            )
-                        }
-                        if (state.isLoading && !state.isBatchLoading) {
-                            item {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) { CircularProgressIndicator() }
+                                            rawItems = state.items,
+                                            localFilter = state.localFilter,
+                                        )
+                                        navigator.push(
+                                            ReelsFeedScreen(
+                                                sourceId = sourceId,
+                                                nicheId = albumId,
+                                                nicheName = albumName,
+                                                initialVideoId = item.id,
+                                                // Report fix: resume the saved watch position of the
+                                                // tapped clip inside the album feed.
+                                                resumeVideoId = item.id,
+                                            ),
+                                        )
+                                    },
+                                    onLongClick = { menuItem = item },
+                                )
                             }
-                        }
-                        if (hasLocalConstraint && filtered.isEmpty() && !state.isLoading) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = stringResource(MR.strings.reels_album_search_empty),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
+                            if (state.isLoading && !state.isBatchLoading) {
+                                item {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) { CircularProgressIndicator() }
                                 }
                             }
-                        }
-                        if (state.canLoadMore && !state.isLoading && !state.isBatchLoading && (hasLocalConstraint || isSorted)) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                Box(
-                                    modifier = Modifier.fillMaxWidth().padding(4.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    TextButton(
-                                        onClick = {
-                                            if (hasLocalConstraint) {
-                                                targetFilteredCount = filtered.size + ALBUM_FILTER_MIN_VISIBLE_ITEMS
-                                                searchAutoPages = 0
-                                            }
-                                            screenModel.loadMoreBatch(
-                                                targetAdditionalItems = ALBUM_BATCH_LOAD_TARGET,
-                                                maxPages = ALBUM_BATCH_MAX_PAGES,
-                                                silentErrors = false,
-                                                highlightNew = true,
-                                                scrollToNew = isSorted,
-                                            )
-                                        },
+                            if (hasLocalConstraint && filtered.isEmpty() && !state.isLoading) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                        contentAlignment = Alignment.Center,
                                     ) {
                                         Text(
-                                            stringResource(
+                                            text = stringResource(MR.strings.reels_album_search_empty),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                    }
+                                }
+                            }
+                            if (state.canLoadMore && !state.isLoading && !state.isBatchLoading &&
+                                (hasLocalConstraint || isSorted)
+                            ) {
+                                item(span = { GridItemSpan(maxLineSpan) }) {
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        ReelsAuroraChip(
+                                            label = stringResource(
                                                 MR.strings.reels_album_load_more_batch,
                                                 ALBUM_BATCH_LOAD_TARGET,
                                             ),
+                                            selected = false,
+                                            onClick = {
+                                                if (hasLocalConstraint) {
+                                                    targetFilteredCount = filtered.size + ALBUM_FILTER_MIN_VISIBLE_ITEMS
+                                                    searchAutoPages = 0
+                                                }
+                                                screenModel.loadMoreBatch(
+                                                    targetAdditionalItems = ALBUM_BATCH_LOAD_TARGET,
+                                                    maxPages = ALBUM_BATCH_MAX_PAGES,
+                                                    silentErrors = false,
+                                                    highlightNew = true,
+                                                    scrollToNew = isSorted,
+                                                )
+                                            },
                                         )
                                     }
                                 }
@@ -540,10 +654,22 @@ data class ReelsAlbumScreen(
 
         menuItem?.let { item ->
             val watched = item.id in state.watched
-            AlertDialog(
-                onDismissRequest = { menuItem = null },
-                confirmButton = {
-                    TextButton(
+            AuroraFrostDialog(
+                onDismiss = { menuItem = null },
+                title = item.title.orEmpty().ifBlank { albumName },
+                footer = {
+                    AuroraFrostCancel(
+                        label = stringResource(MR.strings.action_cancel),
+                        onClick = { menuItem = null },
+                    )
+                    AuroraFrostConfirm(
+                        label = stringResource(
+                            if (watched) {
+                                MR.strings.reels_album_unmark_watched
+                            } else {
+                                MR.strings.reels_album_mark_watched
+                            },
+                        ),
                         onClick = {
                             if (watched) {
                                 screenModel.unmarkWatched(item.id)
@@ -552,27 +678,21 @@ data class ReelsAlbumScreen(
                             }
                             menuItem = null
                         },
-                    ) {
-                        Text(
-                            stringResource(
-                                if (watched) {
-                                    MR.strings.reels_album_unmark_watched
-                                } else {
-                                    MR.strings.reels_album_mark_watched
-                                },
-                            ),
-                        )
-                    }
+                    )
                 },
-                dismissButton = {
-                    TextButton(onClick = { menuItem = null }) {
-                        Text(stringResource(MR.strings.action_cancel))
-                    }
-                },
-                title = {
-                    Text(text = item.title.orEmpty(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                },
-            )
+            ) {
+                Text(
+                    text = stringResource(
+                        if (watched) {
+                            MR.strings.reels_album_unmark_watched
+                        } else {
+                            MR.strings.reels_album_mark_watched
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = auroraColors.textSecondary,
+                )
+            }
         }
 
         if (showFilterSheet) {
@@ -620,6 +740,8 @@ data class ReelsAlbumScreen(
         filteredCount: Int,
         canLoadMore: Boolean,
         isBatchLoading: Boolean,
+        jumpToLastIndex: Int? = null,
+        onJumpToLast: (Int) -> Unit = {},
         onLoadBatch: () -> Unit,
         onCancelBatch: () -> Unit,
     ) {
@@ -634,7 +756,7 @@ data class ReelsAlbumScreen(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = countText,
@@ -644,58 +766,98 @@ data class ReelsAlbumScreen(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            if (jumpToLastIndex != null) {
+                ReelsAuroraChip(
+                    label = stringResource(MR.strings.reels_album_jump_last, jumpToLastIndex + 1),
+                    icon = Icons.Outlined.History,
+                    selected = false,
+                    onClick = { onJumpToLast(jumpToLastIndex) },
+                )
+            }
             if (isBatchLoading) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     CircularProgressIndicator(
                         modifier = Modifier.size(14.dp),
                         strokeWidth = 2.dp,
                         color = if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.accent,
                     )
-                    TextButton(
+                    ReelsAuroraChip(
+                        label = stringResource(MR.strings.reels_album_stop_loading),
+                        selected = false,
                         onClick = onCancelBatch,
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = stringResource(MR.strings.reels_album_stop_loading),
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
+                    )
                 }
             } else if (canLoadMore) {
-                val pillBg = if (auroraColors.isEInk) {
-                    auroraColors.surface
-                } else {
-                    auroraColors.accent.copy(alpha = 0.14f)
+                ReelsAuroraChip(
+                    label = stringResource(MR.strings.reels_album_load_batch, ALBUM_BATCH_LOAD_TARGET),
+                    selected = true,
+                    onClick = onLoadBatch,
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ActiveFilterSummaryRow(
+        filter: ReelsLocalFilterState,
+        onClearMedia: () -> Unit,
+        onClearDuration: () -> Unit,
+        onClearSort: () -> Unit,
+        onClearWatch: () -> Unit,
+    ) {
+        val mediaLabel = when (filter.mediaType) {
+            ReelsMediaTypeFilter.All -> null
+            ReelsMediaTypeFilter.VideoOnly -> stringResource(MR.strings.reels_filter_media_video_only)
+            ReelsMediaTypeFilter.PhotoOnly -> stringResource(MR.strings.reels_filter_media_photo_only)
+        }
+        val durationLabel = when (filter.duration) {
+            ReelsDurationFilter.All -> null
+            ReelsDurationFilter.Short -> stringResource(MR.strings.reels_filter_duration_short)
+            ReelsDurationFilter.AtLeast30s -> stringResource(MR.strings.reels_filter_duration_gte_30s)
+            ReelsDurationFilter.AtLeast1m -> stringResource(MR.strings.reels_filter_duration_gte_1m)
+            ReelsDurationFilter.AtLeast3m -> stringResource(MR.strings.reels_filter_duration_gte_3m)
+            ReelsDurationFilter.AtLeast5m -> stringResource(MR.strings.reels_filter_duration_gte_5m)
+            ReelsDurationFilter.AtLeast10m -> stringResource(MR.strings.reels_filter_duration_gte_10m)
+        }
+        val sortLabel = when (filter.sort) {
+            ReelsVideoSort.Default -> null
+            ReelsVideoSort.Newest -> stringResource(MR.strings.reels_filter_sort_newest)
+            ReelsVideoSort.Longest -> stringResource(MR.strings.reels_filter_sort_longest)
+            ReelsVideoSort.Shortest -> stringResource(MR.strings.reels_filter_sort_shortest)
+            ReelsVideoSort.Popular -> stringResource(MR.strings.reels_filter_sort_popular)
+        }
+        val watchLabel = when (filter.watchFilter) {
+            ReelsWatchFilter.All -> null
+            ReelsWatchFilter.Unwatched -> stringResource(MR.strings.reels_filter_watch_unwatched)
+            ReelsWatchFilter.Watched -> stringResource(MR.strings.reels_filter_watch_watched)
+        }
+        if (mediaLabel == null && durationLabel == null && sortLabel == null && watchLabel == null) return
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            if (mediaLabel != null) {
+                item(key = "media") {
+                    ReelsAuroraChip(label = "$mediaLabel ×", selected = true, onClick = onClearMedia)
                 }
-                val pillBorder = if (auroraColors.isEInk) {
-                    auroraColors.divider
-                } else {
-                    auroraColors.accent.copy(alpha = 0.45f)
+            }
+            if (durationLabel != null) {
+                item(key = "duration") {
+                    ReelsAuroraChip(label = "$durationLabel ×", selected = true, onClick = onClearDuration)
                 }
-                val pillText = if (auroraColors.isEInk) {
-                    auroraColors.textPrimary
-                } else {
-                    auroraColors.accent
+            }
+            if (sortLabel != null) {
+                item(key = "sort") {
+                    ReelsAuroraChip(label = "$sortLabel ×", selected = true, onClick = onClearSort)
                 }
-                Box(
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(pillBg)
-                        .border(1.dp, pillBorder, CircleShape)
-                        .clickable(onClick = onLoadBatch)
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = stringResource(MR.strings.reels_album_load_batch, ALBUM_BATCH_LOAD_TARGET),
-                        color = pillText,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
+            }
+            if (watchLabel != null) {
+                item(key = "watch") {
+                    ReelsAuroraChip(label = "$watchLabel ×", selected = true, onClick = onClearWatch)
                 }
             }
         }
@@ -709,17 +871,17 @@ data class ReelsAlbumScreen(
         watched: Boolean,
         durationSec: Float?,
         isNew: Boolean,
+        isPhoto: Boolean,
         onClick: () -> Unit,
         onLongClick: () -> Unit,
     ) {
         val auroraColors = AuroraTheme.colors
         val durationLabel = remember(durationSec) { formatReelsDuration(durationSec) }
-        val cardShape = RoundedCornerShape(10.dp)
+        val cardShape = RoundedCornerShape(12.dp)
         val newAccent = if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.accent
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(cardShape)
                 .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         ) {
             Box(
@@ -727,10 +889,10 @@ data class ReelsAlbumScreen(
                     .fillMaxWidth()
                     .aspectRatio(3f / 4f)
                     .clip(cardShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .background(auroraColors.cardBackground)
                     .then(
-                        if (isNew) {
-                            Modifier.border(1.5.dp, newAccent, cardShape)
+                        if (auroraColors.isEInk) {
+                            Modifier.border(1.dp, auroraColors.divider, cardShape)
                         } else {
                             Modifier
                         },
@@ -747,7 +909,7 @@ data class ReelsAlbumScreen(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(4.dp)
+                            .padding(5.dp)
                             .clip(newBadgeShape)
                             .background(newAccent)
                             .padding(horizontal = 5.dp, vertical = 2.dp),
@@ -762,16 +924,63 @@ data class ReelsAlbumScreen(
                             softWrap = false,
                         )
                     }
+                } else if (isPhoto) {
+                    val photoBadgeShape = RoundedCornerShape(6.dp)
+                    val photoBg = if (auroraColors.isEInk) {
+                        auroraColors.surface
+                    } else {
+                        auroraColors.gradientPurple.copy(alpha = 0.88f)
+                    }
+                    val photoText = if (auroraColors.isEInk) {
+                        auroraColors.textPrimary
+                    } else {
+                        auroraColors.textOnAccent
+                    }
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp)
+                            .clip(photoBadgeShape)
+                            .background(photoBg)
+                            .then(
+                                if (auroraColors.isEInk) {
+                                    Modifier.border(1.dp, auroraColors.textPrimary, photoBadgeShape)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(MR.strings.reels_media_badge_photo),
+                            color = photoText,
+                            fontSize = 9.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
                 if (watched) {
-                    Icon(
-                        imageVector = Icons.Filled.Done,
-                        contentDescription = stringResource(MR.strings.reels_album_mark_watched),
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
-                    )
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(5.dp)
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.accent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Done,
+                            contentDescription = stringResource(MR.strings.reels_album_mark_watched),
+                            tint = if (auroraColors.isEInk) auroraColors.background else auroraColors.textOnAccent,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
                 }
-                if (durationLabel != null) {
+                if (durationLabel != null && !isPhoto) {
                     val badgeShape = RoundedCornerShape(6.dp)
                     val badgeBg = if (auroraColors.isEInk) {
                         auroraColors.surface
@@ -786,7 +995,7 @@ data class ReelsAlbumScreen(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = 4.dp, bottom = 7.dp)
+                            .padding(end = 5.dp, bottom = 7.dp)
                             .clip(badgeShape)
                             .background(badgeBg)
                             .then(
@@ -814,22 +1023,25 @@ data class ReelsAlbumScreen(
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
                         .height(3.dp)
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)),
+                        .background(Color.White.copy(alpha = 0.22f)),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progress)
                             .fillMaxHeight()
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(
+                                if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.progressCyan,
+                            ),
                     )
                 }
             }
             Text(
                 text = item.title.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
+                color = auroraColors.textPrimary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier.padding(top = 5.dp, start = 2.dp, end = 2.dp),
             )
         }
     }

@@ -22,19 +22,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.AddCircle
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.PhotoLibrary
@@ -42,16 +36,11 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,41 +53,55 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import coil3.compose.AsyncImage
-import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.browse.components.chromeAccentDetails
 import eu.kanade.presentation.components.AuroraFrostCancel
 import eu.kanade.presentation.components.AuroraFrostConfirm
 import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.theme.AuroraTheme
+import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
+import eu.kanade.tachiyomi.animesource.model.AlbumSearchOrder
 import eu.kanade.tachiyomi.animesource.model.FeedCategory
+import eu.kanade.tachiyomi.ui.home.LocalHomeHazeState
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraChip
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraGlowDivider
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraIconButton
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraSearchField
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraTopBar
 import eu.kanade.tachiyomi.ui.reels.components.ReelsLoginDialog
+import eu.kanade.tachiyomi.ui.reels.components.reelsAuroraBackdrop
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.domain.reels.anime.model.ReelsAlbum
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
+import tachiyomi.presentation.core.util.LocalAppHaptics
 
 /**
- * Unified cross-plugin Reels Albums hub:
+ * Unified cross-plugin Reels Albums hub styled with Aurora Design:
  * - Saved tab aggregates local saved albums from every plugin (`ReelsAlbumRepository.subscribeAll`),
- *   showing plugin source badges/icons, source filter chips, search, sort, missing-source cleanup,
- *   and deep links to [ReelsAlbumScreen] / [ReelsFeedScreen].
- * - Discover tab fans out browse (`AnimeFeedBrowseSource`) and search (`AnimeAlbumSearchSource` +
- *   local directory matching fallback) across all installed & enabled Reels plugins with isolated
- *   per-plugin status/auth/rate-limit cards and per-plugin Load More.
+ *   showing plugin source badges/icons, source filter chips, search, sort, and missing-source cleanup.
+ * - Discover tab fans out browse (`AnimeFeedBrowseSource`), album search (`AnimeAlbumSearchSource`),
+ *   and inline search order switching (`AnimeAlbumSearchOrderSource`, contract v32) directly below
+ *   the search bar without visiting extension settings.
  */
 data class ReelsAlbumsScreen(
     val sourceId: Long? = null,
@@ -115,6 +118,7 @@ data class ReelsAlbumsScreen(
         val screenModel = rememberScreenModel { ReelsAlbumsScreenModel(sourceId) }
         val state by screenModel.state.collectAsStateWithLifecycle()
         val snackbarHostState = remember { SnackbarHostState() }
+        val colors = AuroraTheme.colors
 
         var selectedTab by rememberSaveable { mutableStateOf(initialTab) }
         var showSortMenu by remember { mutableStateOf(false) }
@@ -149,7 +153,7 @@ data class ReelsAlbumsScreen(
                 Text(
                     text = stringResource(MR.strings.reels_albums_cleanup_confirm),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = AuroraTheme.colors.textPrimary,
+                    color = colors.textPrimary,
                 )
             }
         }
@@ -167,20 +171,22 @@ data class ReelsAlbumsScreen(
         }
 
         Scaffold(
+            containerColor = Color.Transparent,
+            modifier = Modifier
+                .fillMaxSize()
+                .reelsAuroraBackdrop(colors),
             topBar = {
-                AppBar(
+                ReelsAuroraTopBar(
                     title = stringResource(MR.strings.reels_albums),
-                    navigateUp = navigator::pop,
+                    onNavigateUp = navigator::pop,
                     actions = {
                         if (selectedTab == ReelsAlbumsTab.Saved) {
                             Box {
-                                IconButton(onClick = { showSortMenu = true }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Outlined.Sort,
-                                        contentDescription = stringResource(MR.strings.action_sort),
-                                        tint = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                }
+                                ReelsAuroraIconButton(
+                                    icon = Icons.AutoMirrored.Outlined.Sort,
+                                    contentDescription = stringResource(MR.strings.action_sort),
+                                    onClick = { showSortMenu = true },
+                                )
                                 DropdownMenu(
                                     expanded = showSortMenu,
                                     onDismissRequest = { showSortMenu = false },
@@ -208,29 +214,24 @@ data class ReelsAlbumsScreen(
                                 }
                             }
                             if (state.missingSourceIds.isNotEmpty()) {
-                                IconButton(onClick = { confirmCleanup = true }) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.DeleteSweep,
-                                        contentDescription = stringResource(MR.strings.reels_cleanup_missing),
-                                        tint = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-                            }
-                            IconButton(onClick = { selectedTab = ReelsAlbumsTab.Discover }) {
-                                Icon(
-                                    imageVector = Icons.Filled.Add,
-                                    contentDescription = stringResource(MR.strings.reels_album_add),
-                                    tint = MaterialTheme.colorScheme.onSurface,
+                                ReelsAuroraIconButton(
+                                    icon = Icons.Outlined.DeleteSweep,
+                                    contentDescription = stringResource(MR.strings.reels_cleanup_missing),
+                                    iconTint = colors.error,
+                                    onClick = { confirmCleanup = true },
                                 )
                             }
+                            ReelsAuroraIconButton(
+                                icon = Icons.Filled.Add,
+                                contentDescription = stringResource(MR.strings.reels_album_add),
+                                onClick = { selectedTab = ReelsAlbumsTab.Discover },
+                            )
                         } else {
-                            IconButton(onClick = screenModel::refreshRemote) {
-                                Icon(
-                                    imageVector = Icons.Filled.Refresh,
-                                    contentDescription = stringResource(MR.strings.action_entry_refresh),
-                                    tint = MaterialTheme.colorScheme.onSurface,
-                                )
-                            }
+                            ReelsAuroraIconButton(
+                                icon = Icons.Filled.Refresh,
+                                contentDescription = stringResource(MR.strings.action_entry_refresh),
+                                onClick = screenModel::refreshRemote,
+                            )
                         }
                     },
                 )
@@ -287,6 +288,7 @@ data class ReelsAlbumsScreen(
                         state = state,
                         onSearchQueryChange = screenModel::setRemoteSearchQuery,
                         onSearchSubmit = screenModel::submitRemoteSearch,
+                        onSelectSearchOrder = screenModel::setSourceSearchOrder,
                         onOpenCategory = { group, category ->
                             navigator.push(
                                 ReelsAlbumScreen(
@@ -329,11 +331,40 @@ private fun AlbumsModeTabsRow(
     onSelectTab: (ReelsAlbumsTab) -> Unit,
 ) {
     val colors = AuroraTheme.colors
+    val chrome = chromeAccentDetails()
+    val appHaptics = LocalAppHaptics.current
+    val pillShape = RoundedCornerShape(999.dp)
+    val containerBg = when {
+        colors.isEInk -> colors.surface
+        colors.isDark -> Color.White.copy(alpha = 0.05f)
+        else -> Color.White.copy(alpha = 0.55f)
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .clip(pillShape)
+            .background(containerBg, pillShape)
+            .then(
+                if (colors.isEInk) {
+                    Modifier.border(1.dp, colors.textPrimary, pillShape)
+                } else {
+                    Modifier.border(
+                        width = 1.dp,
+                        brush = Brush.verticalGradient(
+                            if (colors.isDark) {
+                                listOf(Color.White.copy(alpha = 0.18f), Color.White.copy(alpha = 0.04f))
+                            } else {
+                                listOf(Color.Black.copy(alpha = 0.10f), Color.Black.copy(alpha = 0.04f))
+                            },
+                        ),
+                        shape = pillShape,
+                    )
+                },
+            )
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         ReelsAlbumsTab.entries.forEach { tab ->
             val selected = tab == selectedTab
@@ -344,39 +375,72 @@ private fun AlbumsModeTabsRow(
                 }
                 ReelsAlbumsTab.Discover -> stringResource(MR.strings.reels_albums_tab_discover)
             }
-            val bg = if (selected) {
-                if (colors.isEInk) colors.textPrimary else colors.accent.copy(alpha = 0.16f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerLow
+            val contentColor = when {
+                !selected -> colors.textSecondary
+                colors.isEInk -> colors.background
+                else -> Color.White
             }
-            val borderColor = if (selected) {
-                if (colors.isEInk) colors.textPrimary else colors.accent.copy(alpha = 0.55f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-            }
-            val contentColor = if (selected) {
-                if (colors.isEInk) colors.textOnAccent else colors.accent
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            }
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(bg)
-                    .border(1.dp, borderColor, RoundedCornerShape(12.dp))
-                    .clickable { onSelectTab(tab) }
-                    .padding(vertical = 10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    color = contentColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            Box(modifier = Modifier.weight(1f)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(pillShape)
+                        .then(
+                            when {
+                                !selected -> Modifier
+                                colors.isEInk -> Modifier.background(colors.textPrimary, pillShape)
+                                else -> Modifier
+                                    .background(
+                                        brush = Brush.linearGradient(
+                                            listOf(
+                                                colors.accent.copy(alpha = 0.48f),
+                                                lerp(colors.accent, Color.Black, 0.45f).copy(alpha = 0.52f),
+                                            ),
+                                        ),
+                                        shape = pillShape,
+                                    )
+                                    .border(1.dp, colors.accent.copy(alpha = 0.65f), pillShape)
+                            },
+                        )
+                        .clickable {
+                            appHaptics.tap()
+                            onSelectTab(tab)
+                        }
+                        .padding(vertical = 9.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = title,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (selected && !colors.isEInk) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(pillShape),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            chrome.copy(alpha = 0.65f),
+                                            Color.Transparent,
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                }
             }
         }
     }
@@ -393,29 +457,30 @@ private fun SourceFilterChipsRow(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        FilterChip(
+        ReelsAuroraChip(
+            label = stringResource(MR.strings.reels_search_tab_all),
             selected = selectedSourceId == null,
             onClick = { onSelectSource(null) },
-            label = { Text(stringResource(MR.strings.reels_search_tab_all)) },
         )
         chips.forEach { chip ->
             val icon = sourceIcons[chip.sourceId]
-            FilterChip(
+            ReelsAuroraChip(
+                label = chip.name,
                 selected = selectedSourceId == chip.sourceId,
                 onClick = {
                     val next = if (selectedSourceId == chip.sourceId) null else chip.sourceId
                     onSelectSource(next)
                 },
-                leadingIcon = if (icon != null) {
+                leadingContent = if (icon != null) {
                     {
                         Image(
                             bitmap = icon,
                             contentDescription = null,
                             modifier = Modifier
-                                .size(18.dp)
+                                .size(16.dp)
                                 .clip(CircleShape),
                             contentScale = ContentScale.Crop,
                         )
@@ -423,13 +488,41 @@ private fun SourceFilterChipsRow(
                 } else {
                     null
                 },
-                label = {
-                    Text(
-                        text = chip.name,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun InlineSearchOrderBar(
+    orders: List<AlbumSearchOrder>,
+    selectedOrderId: String?,
+    onSelectOrder: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = AuroraTheme.colors
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(MR.strings.reels_albums_search_order),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            color = colors.textSecondary,
+            maxLines = 1,
+            softWrap = false,
+        )
+        orders.forEach { order ->
+            val selected = order.id == selectedOrderId
+            ReelsAuroraChip(
+                label = order.label,
+                selected = selected,
+                onClick = { onSelectOrder(order.id) },
             )
         }
     }
@@ -447,11 +540,12 @@ private fun SavedAlbumsTabContent(
     val visible = state.visibleSavedAlbums
     Column(modifier = Modifier.fillMaxSize()) {
         if (state.savedAlbums.isNotEmpty() || state.savedSearchQuery.isNotEmpty()) {
-            SearchFieldBar(
+            ReelsAuroraSearchField(
                 query = state.savedSearchQuery,
                 onQueryChange = onSearchQueryChange,
-                onSubmit = {},
                 placeholder = stringResource(MR.strings.reels_albums_search_hint),
+                clearContentDescription = stringResource(MR.strings.action_clear),
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
             )
         }
         when {
@@ -477,7 +571,7 @@ private fun SavedAlbumsTabContent(
             else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(
@@ -508,6 +602,7 @@ private fun DiscoverAlbumsTabContent(
     state: ReelsAlbumsScreenModel.State,
     onSearchQueryChange: (String) -> Unit,
     onSearchSubmit: () -> Unit,
+    onSelectSearchOrder: (Long, String) -> Unit,
     onOpenCategory: (RemoteAlbumSourceGroup, FeedCategory) -> Unit,
     onPlayCategory: (RemoteAlbumSourceGroup, FeedCategory) -> Unit,
     onToggleSave: (Long, FeedCategory) -> Unit,
@@ -517,14 +612,32 @@ private fun DiscoverAlbumsTabContent(
 ) {
     val groups = state.visibleRemoteGroups
     val savedKeys = state.savedKeys
+    val colors = AuroraTheme.colors
+
+    // If a single order-capable group is visible (e.g. user selected Erome or BAlbums chip),
+    // hoist its order pills directly below the search bar for zero-scroll access.
+    val orderCapableGroups = groups.filter { it.searchOrders.isNotEmpty() }
+    val hoistedOrderGroup = orderCapableGroups.singleOrNull()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        SearchFieldBar(
+        ReelsAuroraSearchField(
             query = state.remoteSearchQuery,
             onQueryChange = onSearchQueryChange,
             onSubmit = onSearchSubmit,
             placeholder = stringResource(MR.strings.reels_albums_search_hint),
+            clearContentDescription = stringResource(MR.strings.action_clear),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
         )
+
+        if (hoistedOrderGroup != null) {
+            InlineSearchOrderBar(
+                orders = hoistedOrderGroup.searchOrders,
+                selectedOrderId = hoistedOrderGroup.selectedSearchOrderId,
+                onSelectOrder = { orderId -> onSelectSearchOrder(hoistedOrderGroup.sourceId, orderId) },
+            )
+        }
+
+        ReelsAuroraGlowDivider(modifier = Modifier.padding(top = 4.dp, bottom = 4.dp))
 
         if (groups.isEmpty() && !state.isRemoteRefreshing) {
             EmptyScreen(
@@ -536,7 +649,7 @@ private fun DiscoverAlbumsTabContent(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 16.dp),
+            contentPadding = PaddingValues(bottom = 18.dp),
         ) {
             groups.forEach { group ->
                 item(key = "header:${group.sourceId}") {
@@ -545,6 +658,18 @@ private fun DiscoverAlbumsTabContent(
                         icon = state.sourceIcons[group.sourceId],
                         onRetry = { onRetrySource(group.sourceId) },
                     )
+                }
+
+                // When multiple order-capable plugins are shown at once ("All"), render per-source
+                // inline order pills directly under each plugin's header.
+                if (hoistedOrderGroup == null && group.searchOrders.isNotEmpty()) {
+                    item(key = "orders:${group.sourceId}") {
+                        InlineSearchOrderBar(
+                            orders = group.searchOrders,
+                            selectedOrderId = group.selectedSearchOrderId,
+                            onSelectOrder = { orderId -> onSelectSearchOrder(group.sourceId, orderId) },
+                        )
+                    }
                 }
 
                 when (val status = group.status) {
@@ -561,6 +686,7 @@ private fun DiscoverAlbumsTabContent(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(24.dp),
                                     strokeWidth = 2.5.dp,
+                                    color = if (colors.isEInk) colors.textPrimary else colors.accent,
                                 )
                             }
                         }
@@ -613,7 +739,7 @@ private fun DiscoverAlbumsTabContent(
                                         },
                                     ),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = colors.textSecondary,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
                                 )
                             }
@@ -649,38 +775,6 @@ private fun DiscoverAlbumsTabContent(
 }
 
 @Composable
-private fun SearchFieldBar(
-    query: String,
-    onQueryChange: (String) -> Unit,
-    onSubmit: () -> Unit,
-    placeholder: String,
-) {
-    OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
-        singleLine = true,
-        placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-        trailingIcon = {
-            if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
-                    Icon(
-                        imageVector = Icons.Filled.Close,
-                        contentDescription = stringResource(MR.strings.action_clear),
-                    )
-                }
-            }
-        },
-        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-    )
-}
-
-@Composable
 private fun SavedAlbumRow(
     album: ReelsAlbum,
     sourceName: String,
@@ -690,60 +784,135 @@ private fun SavedAlbumRow(
     onPlay: () -> Unit,
     onRemove: () -> Unit,
 ) {
-    Row(
+    val colors = AuroraTheme.colors
+    val chrome = chromeAccentDetails()
+    val cardShape = RoundedCornerShape(16.dp)
+    val cardBg = when {
+        colors.isEInk -> colors.surface
+        colors.isDark -> Color.White.copy(alpha = 0.06f)
+        else -> Color.White.copy(alpha = 0.72f)
+    }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(cardBg, cardShape)
+                .then(
+                    if (colors.isEInk) {
+                        Modifier.border(1.dp, colors.textPrimary, cardShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .clickable(onClick = onOpen)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(width = 54.dp, height = 68.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(colors.cardBackground),
+                contentAlignment = Alignment.Center,
+            ) {
+                AsyncImage(
+                    model = album.coverUrl,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    text = album.name,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                SourceBadgePill(
+                    sourceName = sourceName,
+                    sourceIcon = sourceIcon,
+                    isMissing = isMissingSource,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MiniGlassActionButton(
+                    icon = Icons.Filled.PlayArrow,
+                    contentDescription = stringResource(MR.strings.reels_album_play_as_feed),
+                    onClick = onPlay,
+                )
+                MiniGlassActionButton(
+                    icon = Icons.Outlined.DeleteOutline,
+                    contentDescription = stringResource(MR.strings.reels_album_remove),
+                    onClick = onRemove,
+                )
+            }
+        }
+        if (!colors.isEInk) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(cardShape),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    chrome.copy(alpha = 0.40f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniGlassActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    active: Boolean = false,
+) {
+    val colors = AuroraTheme.colors
+    val appHaptics = LocalAppHaptics.current
+    Box(
         modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .size(36.dp)
+            .auroraHeaderIconSurface(
+                colors = colors,
+                shape = CircleShape,
+                hazeState = LocalHomeHazeState.current,
+                isActive = active,
+            )
+            .clickable {
+                appHaptics.tap()
+                onClick()
+            },
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier
-                .size(width = 56.dp, height = 72.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
-        ) {
-            AsyncImage(
-                model = album.coverUrl,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = album.name,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            SourceBadgePill(
-                sourceName = sourceName,
-                sourceIcon = sourceIcon,
-                isMissing = isMissingSource,
-            )
-        }
-        IconButton(onClick = onPlay) {
-            Icon(
-                imageVector = Icons.Filled.PlayArrow,
-                contentDescription = stringResource(MR.strings.reels_album_play_as_feed),
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        IconButton(onClick = onRemove) {
-            Icon(
-                imageVector = Icons.Outlined.DeleteOutline,
-                contentDescription = stringResource(MR.strings.reels_album_remove),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = resolveAuroraHeaderIconTint(colors = colors, isActive = active),
+            modifier = Modifier.size(17.dp),
+        )
     }
 }
 
@@ -753,21 +922,30 @@ private fun SourceBadgePill(
     sourceIcon: ImageBitmap?,
     isMissing: Boolean,
 ) {
-    val bgColor = if (isMissing) {
-        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f)
-    } else {
-        MaterialTheme.colorScheme.surfaceContainerHighest
+    val colors = AuroraTheme.colors
+    val bgColor = when {
+        isMissing -> colors.error.copy(alpha = 0.18f)
+        colors.isEInk -> colors.cardBackground
+        colors.isDark -> Color.White.copy(alpha = 0.08f)
+        else -> colors.cardBackground
     }
-    val textColor = if (isMissing) {
-        MaterialTheme.colorScheme.onErrorContainer
-    } else {
-        MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val textColor = if (isMissing) colors.error else colors.textSecondary
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(999.dp))
             .background(bgColor)
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .then(
+                if (colors.isEInk || isMissing) {
+                    Modifier.border(
+                        0.5.dp,
+                        if (isMissing) colors.error.copy(alpha = 0.45f) else colors.divider,
+                        RoundedCornerShape(999.dp),
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .padding(horizontal = 7.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -783,7 +961,8 @@ private fun SourceBadgePill(
         }
         Text(
             text = sourceName,
-            style = MaterialTheme.typography.labelSmall,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
             color = textColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -797,10 +976,11 @@ private fun RemoteSourceHeader(
     icon: ImageBitmap?,
     onRetry: () -> Unit,
 ) {
+    val colors = AuroraTheme.colors
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+            .padding(start = 16.dp, end = 12.dp, top = 12.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
@@ -809,90 +989,88 @@ private fun RemoteSourceHeader(
                 contentDescription = null,
                 modifier = Modifier
                     .size(20.dp)
-                    .clip(CircleShape),
+                    .clip(RoundedCornerShape(6.dp)),
                 contentScale = ContentScale.Crop,
             )
             Spacer(modifier = Modifier.width(8.dp))
         }
         Text(
             text = group.sourceName,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            fontSize = 13.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = colors.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
         if (group.status !is RemoteSourceStatus.Loading) {
-            IconButton(
+            MiniGlassActionButton(
+                icon = Icons.Filled.Refresh,
+                contentDescription = stringResource(MR.strings.action_entry_refresh),
                 onClick = onRetry,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.Refresh,
-                    contentDescription = stringResource(MR.strings.action_entry_refresh),
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            )
         }
     }
 }
 
 @Composable
 private fun RemoteSourceStatusBanner(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     message: String,
     primaryLabel: String?,
     onPrimaryClick: () -> Unit,
     secondaryLabel: String? = null,
     onSecondaryClick: (() -> Unit)? = null,
 ) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    val colors = AuroraTheme.colors
+    val shape = RoundedCornerShape(14.dp)
+    val bg = when {
+        colors.isEInk -> colors.surface
+        colors.isDark -> Color.White.copy(alpha = 0.08f)
+        else -> Color.White.copy(alpha = 0.84f)
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .clip(shape)
+            .background(bg, shape)
+            .border(1.dp, if (colors.isEInk) colors.textPrimary else colors.divider, shape)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (primaryLabel != null || secondaryLabel != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (primaryLabel != null) {
-                        TextButton(
-                            onClick = onPrimaryClick,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(primaryLabel)
-                        }
-                    }
-                    if (secondaryLabel != null && onSecondaryClick != null) {
-                        TextButton(
-                            onClick = onSecondaryClick,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        ) {
-                            Text(secondaryLabel)
-                        }
-                    }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.textSecondary,
+            )
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+            )
+        }
+        if (primaryLabel != null || secondaryLabel != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (primaryLabel != null) {
+                    ReelsAuroraChip(
+                        label = primaryLabel,
+                        selected = true,
+                        onClick = onPrimaryClick,
+                    )
+                }
+                if (secondaryLabel != null && onSecondaryClick != null) {
+                    ReelsAuroraChip(
+                        label = secondaryLabel,
+                        selected = false,
+                        onClick = onSecondaryClick,
+                    )
                 }
             }
         }
@@ -907,72 +1085,119 @@ private fun RemoteCategoryRow(
     onPlay: () -> Unit,
     onToggleSave: () -> Unit,
 ) {
-    Row(
+    val colors = AuroraTheme.colors
+    val chrome = chromeAccentDetails()
+    val cardShape = RoundedCornerShape(16.dp)
+    val cardBg = when {
+        colors.isEInk -> colors.surface
+        colors.isDark -> Color.White.copy(alpha = 0.06f)
+        else -> Color.White.copy(alpha = 0.72f)
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onOpen)
-            .padding(horizontal = 16.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 14.dp, vertical = 4.dp),
     ) {
-        Box(
+        Row(
             modifier = Modifier
-                .size(width = 48.dp, height = 60.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-            contentAlignment = Alignment.Center,
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(cardBg, cardShape)
+                .then(
+                    if (colors.isEInk) {
+                        Modifier.border(1.dp, colors.textPrimary, cardShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .clickable(onClick = onOpen)
+                .padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (!category.imageUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = category.imageUrl,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    imageVector = Icons.Outlined.PhotoLibrary,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(20.dp),
-                )
+            Box(
+                modifier = Modifier
+                    .size(width = 50.dp, height = 64.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.cardBackground),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (!category.imageUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = category.imageUrl,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Outlined.PhotoLibrary,
+                        contentDescription = null,
+                        tint = colors.textSecondary.copy(alpha = 0.65f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
             }
-        }
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = category.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            category.itemCount?.let { count ->
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 11.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
                 Text(
-                    text = stringResource(MR.strings.reels_albums_items_count, count.toInt()),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = category.name,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                category.itemCount?.let { count ->
+                    Text(
+                        text = stringResource(MR.strings.reels_albums_items_count, count.toInt()),
+                        fontSize = 11.sp,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                MiniGlassActionButton(
+                    icon = Icons.Filled.PlayArrow,
+                    contentDescription = stringResource(MR.strings.reels_album_play_as_feed),
+                    onClick = onPlay,
+                )
+                MiniGlassActionButton(
+                    icon = if (isSaved) Icons.Filled.Check else Icons.Filled.Add,
+                    contentDescription = stringResource(
+                        if (isSaved) MR.strings.reels_album_remove else MR.strings.reels_album_add,
+                    ),
+                    active = isSaved,
+                    onClick = onToggleSave,
                 )
             }
         }
-        IconButton(onClick = onPlay) {
-            Icon(
-                imageVector = Icons.Filled.PlayArrow,
-                contentDescription = stringResource(MR.strings.reels_album_play_as_feed),
-                tint = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        IconButton(onClick = onToggleSave) {
-            Icon(
-                imageVector = if (isSaved) Icons.Filled.CheckCircle else Icons.Outlined.AddCircle,
-                contentDescription = stringResource(
-                    if (isSaved) MR.strings.reels_album_remove else MR.strings.reels_album_add,
-                ),
-                tint = if (isSaved) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-            )
+        if (!colors.isEInk) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(cardShape),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    chrome.copy(alpha = 0.40f),
+                                    Color.Transparent,
+                                ),
+                            ),
+                        ),
+                )
+            }
         }
     }
 }
@@ -982,10 +1207,11 @@ private fun RemoteGroupFooter(
     group: RemoteAlbumSourceGroup,
     onLoadMore: () -> Unit,
 ) {
+    val colors = AuroraTheme.colors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         when {
@@ -994,11 +1220,15 @@ private fun RemoteGroupFooter(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
+                        color = if (colors.isEInk) colors.textPrimary else colors.accent,
+                    )
                     Text(
                         text = stringResource(MR.strings.reels_loading_more),
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = colors.textSecondary,
                     )
                 }
             }
@@ -1010,20 +1240,21 @@ private fun RemoteGroupFooter(
                         group.pageError
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
+                    color = colors.error,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                TextButton(onClick = onLoadMore) {
-                    Text(stringResource(MR.strings.action_retry))
-                }
+                Spacer(modifier = Modifier.height(6.dp))
+                ReelsAuroraChip(
+                    label = stringResource(MR.strings.action_retry),
+                    selected = true,
+                    onClick = onLoadMore,
+                )
             }
             group.pagination.canLoadMore -> {
-                OutlinedButton(
+                ReelsAuroraChip(
+                    label = stringResource(MR.strings.reels_albums_load_more),
+                    selected = false,
                     onClick = onLoadMore,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                ) {
-                    Text(stringResource(MR.strings.reels_albums_load_more))
-                }
+                )
             }
         }
     }

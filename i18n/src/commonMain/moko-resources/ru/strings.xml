@@ -1901,11 +1901,22 @@
     <string name="reels_filter_sort_longest">Сначала длинные</string>
     <string name="reels_filter_sort_shortest">Сначала короткие</string>
     <string name="reels_filter_sort_popular">Популярные</string>
+    <string name="reels_filter_section_media">Тип медиа</string>
+    <string name="reels_filter_media_all">Все</string>
+    <string name="reels_filter_media_video_only">Только видео</string>
+    <string name="reels_filter_media_photo_only">Только фото</string>
     <string name="reels_filter_section_duration">Длительность</string>
-    <string name="reels_filter_duration_all">Все</string>
+    <string name="reels_filter_duration_all">Любая</string>
     <string name="reels_filter_duration_short">&lt; 1 мин</string>
     <string name="reels_filter_duration_medium">1–5 мин</string>
     <string name="reels_filter_duration_long">&gt; 5 мин</string>
+    <string name="reels_filter_duration_gte_30s">≥ 30 сек</string>
+    <string name="reels_filter_duration_gte_1m">≥ 1 мин</string>
+    <string name="reels_filter_duration_gte_3m">≥ 3 мин</string>
+    <string name="reels_filter_duration_gte_5m">≥ 5 мин</string>
+    <string name="reels_filter_duration_gte_10m">≥ 10 мин</string>
+    <string name="reels_albums_search_order">Порядок</string>
+    <string name="reels_media_badge_photo">ФОТО</string>
     <string name="reels_filter_section_watch">Просмотр</string>
     <string name="reels_filter_watch_all">Все</string>
     <string name="reels_filter_watch_unwatched">Непросмотренные</string>
@@ -2066,4 +2077,7 @@
     <string name="reels_gesture_pull_up_seek_subtitle">Удержание сбоку и подъём вверх на шкале (как в YouTube)</string>
     <string name="reels_gesture_brightness_label">Яркость</string>
     <string name="reels_gesture_volume_label">Громкость</string>
+    <string name="reels_album_grid_columns">Колонки: %1$d</string>
+    <string name="reels_album_jump_last">Был на #%1$d</string>
+    <string name="reels_album_last_visited_marker">Последний раз здесь</string>
 </resources>

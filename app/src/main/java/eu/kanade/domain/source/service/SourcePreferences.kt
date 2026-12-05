@@ -232,6 +232,15 @@ class SourcePreferences(
     }
     fun reelsNichesSort() = preferenceStore.getString("pref_reels_niches_sort", "")
     fun reelsNichesSavedOnly() = preferenceStore.getBoolean("pref_reels_niches_saved_only", false)
+    fun reelsAlbumGridColumns() = preferenceStore.getInt("pref_reels_album_grid_columns", 3)
+    fun reelsLibraryGridColumns() = preferenceStore.getInt("pref_reels_library_grid_columns", 2)
+    fun reelsAlbumLastOpenedVideo(sourceId: Long, albumId: String): Preference<String> {
+        val normalized = albumId.trim().lowercase()
+        return preferenceStore.getString(
+            Preference.appStateKey("reels_album_last_opened_${sourceId}_$normalized"),
+            "",
+        )
+    }
 
     // Reels owns its incognito: the global switch, the NSFW auto policy and the per-extension
     // incognito set deliberately do NOT apply inside the feed (product decision) — this

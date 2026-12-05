@@ -29,8 +29,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -69,8 +67,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
@@ -95,7 +92,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -107,7 +103,9 @@ import androidx.compose.ui.window.PopupProperties
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import eu.kanade.presentation.browse.components.chromeAccentDetails
 import eu.kanade.presentation.theme.AuroraTheme
+import eu.kanade.tachiyomi.animesource.model.AlbumSearchOrder
 import eu.kanade.tachiyomi.animesource.model.SearchSuggestion
 import eu.kanade.tachiyomi.animesource.model.SearchSuggestions
 import tachiyomi.i18n.MR
@@ -138,6 +136,10 @@ fun ReelsTopBar(
     // Categorized search hits (contract v20): rendered as tabs under the chips while a
     // query is active; null hides the whole block.
     searchSuggestions: SearchSuggestions? = null,
+    // Inline album search ordering (contract v32, e.g. Hot / New).
+    albumSearchOrders: List<AlbumSearchOrder> = emptyList(),
+    selectedAlbumSearchOrderId: String? = null,
+    onSelectAlbumSearchOrder: (String) -> Unit = {},
     showFilter: Boolean = true,
     isFilterActive: Boolean = false,
     // Favorites keeps a first-class circle (frequent, one-tap local action) — a hub with a
@@ -596,7 +598,7 @@ fun ReelsTopBar(
             }
         }
 
-        // Active Filter / Tag badge (Dedicated sub-row so it never clips)
+        // Active Filter / Tag badge (Dedicated sub-row so it never clips) + inline order pills
         AnimatedVisibility(
             visible = searchQuery.isNotBlank(),
             enter = fadeIn() + expandVertically(),
@@ -605,8 +607,10 @@ fun ReelsTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.Start,
+                    .padding(top = 8.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
@@ -634,6 +638,16 @@ fun ReelsTopBar(
                         )
                     }
                 }
+                if (albumSearchOrders.isNotEmpty() && !isSearchBarOpen) {
+                    albumSearchOrders.forEach { order ->
+                        ReelsAuroraChip(
+                            label = order.label,
+                            selected = order.id == selectedAlbumSearchOrderId,
+                            onClick = { onSelectAlbumSearchOrder(order.id) },
+                            forceDarkGlass = true,
+                        )
+                    }
+                }
             }
         }
 
@@ -643,112 +657,122 @@ fun ReelsTopBar(
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
-            Column(
+            val panelShape = RoundedCornerShape(18.dp)
+            val panelChrome = chromeAccentDetails()
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp)
-                    .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(16.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(top = 10.dp),
             ) {
-                // Search Input Field
-                TextField(
-                    value = textInput,
-                    onValueChange = { textInput = it },
-                    placeholder = {
-                        Text(
-                            text = stringResource(MR.strings.reels_search_hint),
-                            color = Color.White.copy(alpha = 0.5f),
-                            fontSize = 14.sp,
-                        )
-                    },
-                    singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.White.copy(alpha = 0.08f),
-                        unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(panelShape)
+                        .background(Color(0xD90E1118), panelShape)
+                        .border(1.dp, Color.White.copy(alpha = 0.14f), panelShape)
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ReelsAuroraSearchField(
+                        query = textInput,
+                        onQueryChange = { textInput = it },
+                        placeholder = stringResource(MR.strings.reels_search_hint),
+                        onSubmit = {
                             focusManager.clearFocus()
                             onSearch(textInput)
                         },
-                    ),
-                    trailingIcon = {
-                        if (textInput.isNotBlank()) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(MR.strings.action_clear),
-                                tint = Color.White.copy(alpha = 0.7f),
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clickable {
-                                        textInput = ""
-                                        onClearSearch()
-                                    },
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                        onClear = {
+                            textInput = ""
+                            onClearSearch()
+                        },
+                        clearContentDescription = stringResource(MR.strings.action_clear),
+                        forceDarkGlass = true,
+                    )
 
-                // Quick Popular Tag Chips Scroll
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    // Source-provided chips only: the static fallback list was removed (the source's own
-                    // hints are authoritative; no chips are shown when it supplies none).
-                    searchHints.forEach { tag ->
-                        val isSelected = searchQuery.equals(tag, ignoreCase = true)
-                        Box(
+                    // Inline search order pills (contract v32: e.g. Hot / New directly inside search bar)
+                    if (albumSearchOrders.isNotEmpty()) {
+                        Row(
                             modifier = Modifier
-                                .background(
-                                    if (isSelected) {
-                                        AuroraTheme.colors.accent.copy(alpha = 0.3f)
-                                    } else {
-                                        Color.White.copy(alpha = 0.1f)
-                                    },
-                                    RoundedCornerShape(8.dp),
-                                )
-                                .border(
-                                    1.dp,
-                                    if (isSelected) AuroraTheme.colors.accent else Color.White.copy(alpha = 0.2f),
-                                    RoundedCornerShape(8.dp),
-                                )
-                                .clickable {
-                                    textInput = tag
-                                    focusManager.clearFocus()
-                                    onSearch(tag)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "#$tag",
-                                color = if (isSelected) AuroraTheme.colors.accent else Color.White,
+                                text = stringResource(MR.strings.reels_albums_search_order),
+                                color = Color.White.copy(alpha = 0.65f),
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
+                            albumSearchOrders.forEach { order ->
+                                ReelsAuroraChip(
+                                    label = order.label,
+                                    selected = order.id == selectedAlbumSearchOrderId,
+                                    onClick = { onSelectAlbumSearchOrder(order.id) },
+                                    forceDarkGlass = true,
+                                )
+                            }
                         }
                     }
-                }
 
-                // Categorized search tabs (contract v20): niches/creators/tags with previews — live
-                // while typing (site parity), not only after submit.
-                if (searchSuggestions != null && textInput.isNotBlank()) {
-                    SearchSuggestionTabs(
-                        suggestions = searchSuggestions,
-                        onSuggestionClick = onSuggestionClick,
-                        onAllClick = { onSearch(textInput) },
-                    )
+                    // Quick Popular Tag Chips Scroll
+                    if (searchHints.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            // Source-provided chips only: the static fallback list was removed (the source's own
+                            // hints are authoritative; no chips are shown when it supplies none).
+                            searchHints.forEach { tag ->
+                                val isSelected = searchQuery.equals(tag, ignoreCase = true)
+                                ReelsAuroraChip(
+                                    label = "#$tag",
+                                    selected = isSelected,
+                                    onClick = {
+                                        textInput = tag
+                                        focusManager.clearFocus()
+                                        onSearch(tag)
+                                    },
+                                    forceDarkGlass = true,
+                                )
+                            }
+                        }
+                    }
+
+                    // Categorized search tabs (contract v20): niches/creators/tags with previews — live
+                    // while typing (site parity), not only after submit.
+                    if (searchSuggestions != null && textInput.isNotBlank()) {
+                        SearchSuggestionTabs(
+                            suggestions = searchSuggestions,
+                            onSuggestionClick = onSuggestionClick,
+                            onAllClick = { onSearch(textInput) },
+                        )
+                    }
+                }
+                if (!isEInk) {
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .clip(panelShape),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            panelChrome.copy(alpha = 0.55f),
+                                            Color.Transparent,
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
                 }
             }
         }

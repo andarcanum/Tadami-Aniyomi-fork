@@ -56,12 +56,12 @@ internal object AnimeExtensionLoader {
     /**
      * Highest `tachiyomix.extensionLib` the host accepts.
      *
-     * Raised to 31.0 by the reels feed-contract v31 capability (`AnimeFeedLifecycleSource`):
+     * Raised to 33.0 by the reels feed-contract v33 capability (`AnimeFeedItemMetadataResolverSource`):
      * a plugin implementing the new interface links against it, so an older host must refuse it
      * instead of failing to load its class. Raising the ceiling is non-breaking for every
-     * already-published plugin — their declared lib versions stay inside `12.0..30.0`.
+     * already-published plugin — their declared lib versions stay inside `12.0..32.0`.
      */
-    const val LIB_VERSION_MAX = 31.0
+    const val LIB_VERSION_MAX = 33.0
 
     val SUPPORTED_LIB_VERSIONS: ClosedFloatingPointRange<Double> = LIB_VERSION_MIN..LIB_VERSION_MAX
 

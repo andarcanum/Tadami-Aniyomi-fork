@@ -1976,6 +1976,9 @@ data class ReelsFeedScreen(
                     searchHints = state.searchHints,
                     // Categorized search tabs (contract v20) with preview rows.
                     searchSuggestions = state.searchSuggestions,
+                    albumSearchOrders = state.albumSearchOrders,
+                    selectedAlbumSearchOrderId = state.selectedAlbumSearchOrderId,
+                    onSelectAlbumSearchOrder = screenModel::selectAlbumSearchOrder,
                     onSuggestionClick = { suggestion ->
                         when (suggestion.kind) {
                             SearchSuggestionKind.NICHE -> navigator.push(
@@ -2681,9 +2684,15 @@ private fun AlbumSearchResults(
 ) {
     // Report fix: the list lives under the overlay top bar — pad for status bar + bar height
     // so the first album card is never hidden beneath the chrome; the open search block
-    // (device fix) adds its own height on top.
-    val topPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp +
-        if (state.isSearchBarOpen) 116.dp else 0.dp
+    // (device fix) and inline search order bar add their own height on top.
+    val hasOrderBar = state.albumSearchOrders.isNotEmpty()
+    val searchOverlayExtra = when {
+        state.isSearchBarOpen && hasOrderBar -> 160.dp
+        state.isSearchBarOpen -> 116.dp
+        state.searchQuery.isNotBlank() -> 44.dp
+        else -> 0.dp
+    }
+    val topPadding = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 64.dp + searchOverlayExtra
     if (state.albumSearchResults.isEmpty() && !state.isLoading) {
         ReelsEmptySearchState(onResetSearch = onResetSearch, modifier = Modifier.padding(top = topPadding))
         return
