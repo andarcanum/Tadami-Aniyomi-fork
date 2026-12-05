@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -36,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -93,7 +96,7 @@ private fun hsvArgb(hue: Float, saturation: Float, value: Float): Int {
     return android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, value))
 }
 
-private fun hexLabel(argb: Int): String = String.format(java.util.Locale.US, "#%08x", argb)
+private fun hexLabel(argb: Int): String = String.format(java.util.Locale.US, "#%06X", argb and 0xFFFFFF)
 
 object CustomThemeColorScreen : Screen() {
 
@@ -108,9 +111,9 @@ object CustomThemeColorScreen : Screen() {
         val initialHsv = remember {
             FloatArray(3).also { android.graphics.Color.colorToHSV(savedColor, it) }
         }
-        var hue by remember { mutableFloatStateOf(initialHsv[0]) }
-        var saturation by remember { mutableFloatStateOf(initialHsv[1]) }
-        var brightness by remember { mutableFloatStateOf(initialHsv[2]) }
+        var hue by rememberSaveable { mutableFloatStateOf(initialHsv[0]) }
+        var saturation by rememberSaveable { mutableFloatStateOf(initialHsv[1]) }
+        var brightness by rememberSaveable { mutableFloatStateOf(initialHsv[2]) }
         val selectedArgb = hsvArgb(hue, saturation, brightness)
 
         fun select(argb: Int) {
@@ -146,7 +149,7 @@ object CustomThemeColorScreen : Screen() {
                             hue = newHue
                             saturation = newSaturation
                         },
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                        modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 24.dp, vertical = 8.dp),
                     )
                 }
                 item {
@@ -155,7 +158,7 @@ object CustomThemeColorScreen : Screen() {
                         saturation = saturation,
                         brightness = brightness,
                         onChange = { brightness = it },
-                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp),
+                        modifier = Modifier.widthIn(max = 320.dp).padding(horizontal = 24.dp, vertical = 12.dp),
                     )
                 }
                 item {
@@ -201,7 +204,7 @@ object CustomThemeColorScreen : Screen() {
                                         modifier = Modifier
                                             .size(40.dp)
                                             .background(Color(argb), RoundedCornerShape(10.dp))
-                                            .clickable { select(argb) },
+                                            .clickable(role = Role.Button, onClickLabel = hexLabel(argb)) { select(argb) },
                                     )
                                 }
                             }
