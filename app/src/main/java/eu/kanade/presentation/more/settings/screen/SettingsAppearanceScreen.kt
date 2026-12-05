@@ -25,11 +25,13 @@ import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import com.materialkolor.PaletteStyle
 import eu.kanade.domain.tutorial.TutorialPreferences
 import eu.kanade.domain.tutorial.model.TutorialMode
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.UserProfilePreferences
 import eu.kanade.domain.ui.model.AnimeMetadataSource
+import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.model.AuroraTitleHeroCtaMode
 import eu.kanade.domain.ui.model.BottomNavAppearance
 import eu.kanade.domain.ui.model.EInkProfile
@@ -77,6 +79,7 @@ import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.LocalDate
+import java.util.Locale
 
 object SettingsAppearanceScreen : SearchableSettings {
 
@@ -153,6 +156,33 @@ object SettingsAppearanceScreen : SearchableSettings {
                         }
                     },
                 )
+                if (appTheme == AppTheme.CUSTOM) {
+                    val colorThemePref = uiPreferences.colorTheme()
+                    val customStylePref = uiPreferences.customThemeStyle()
+                    val currentColor = colorThemePref.get()
+
+                    add(
+                        Preference.PreferenceItem.TextPreference(
+                            title = stringResource(MR.strings.pref_custom_theme_color),
+                            subtitle = String.format(Locale.getDefault(), "#%06X", currentColor and 0xFFFFFF),
+                            onClick = { navigator.push(CustomThemeColorScreen) },
+                        ),
+                    )
+
+                    add(
+                        Preference.PreferenceItem.ListPreference(
+                            preference = customStylePref,
+                            entries = PaletteStyle.entries
+                                .associateWith { customStyleLabel(it) }
+                                .toImmutableMap(),
+                            title = stringResource(MR.strings.pref_custom_theme_style),
+                            onValueChanged = {
+                                (context as? Activity)?.let { ActivityCompat.recreate(it) }
+                                true
+                            },
+                        ),
+                    )
+                }
                 add(
                     Preference.PreferenceItem.SwitchPreference(
                         preference = amoledPref,
@@ -968,3 +998,17 @@ private val DateFormats = listOf(
     "dd MMM yyyy",
     "MMM dd, yyyy",
 )
+
+@Composable
+private fun customStyleLabel(style: PaletteStyle): String = when (style) {
+    PaletteStyle.TonalSpot -> stringResource(MR.strings.custom_style_tonal_spot)
+    PaletteStyle.Neutral -> stringResource(MR.strings.custom_style_neutral)
+    PaletteStyle.Vibrant -> stringResource(MR.strings.custom_style_vibrant)
+    PaletteStyle.Expressive -> stringResource(MR.strings.custom_style_expressive)
+    PaletteStyle.Rainbow -> stringResource(MR.strings.custom_style_rainbow)
+    PaletteStyle.FruitSalad -> stringResource(MR.strings.custom_style_fruit_salad)
+    PaletteStyle.Monochrome -> stringResource(MR.strings.custom_style_monochrome)
+    PaletteStyle.Fidelity -> stringResource(MR.strings.custom_style_fidelity)
+    PaletteStyle.Content -> stringResource(MR.strings.custom_style_content)
+    else -> style.name
+}

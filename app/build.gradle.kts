@@ -328,6 +328,7 @@ dependencies {
 
     // UI libraries
     implementation(libs.material)
+    implementation(libs.material.kolor)
     implementation(libs.flexible.adapter.core)
     implementation(libs.photoview)
     implementation(libs.directionalviewpager) {
