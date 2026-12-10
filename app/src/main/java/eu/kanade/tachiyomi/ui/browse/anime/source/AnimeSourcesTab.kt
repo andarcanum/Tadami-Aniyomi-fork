@@ -14,6 +14,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.browse.anime.AnimeSourceOptionsDialog
 import eu.kanade.presentation.browse.anime.AnimeSourceUiModel
 import eu.kanade.presentation.browse.anime.AnimeSourcesScreen
+import eu.kanade.presentation.browse.components.SourceUninstallConfirmDialog
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.TabContent
 import eu.kanade.tachiyomi.ui.browse.anime.source.browse.BrowseAnimeSourcePagerScreen
@@ -93,20 +94,34 @@ fun Screen.animeSourcesTab(): TabContent {
                 onToggleLanguage = screenModel::toggleLanguage,
             )
 
-            state.dialog?.let { dialog ->
-                val source = dialog.source
-                AnimeSourceOptionsDialog(
-                    source = source,
-                    onClickPin = {
-                        screenModel.togglePin(source)
-                        screenModel.closeDialog()
-                    },
-                    onClickDisable = {
-                        screenModel.toggleSource(source)
-                        screenModel.closeDialog()
-                    },
-                    onDismiss = screenModel::closeDialog,
-                )
+            when (val dialog = state.dialog) {
+                is AnimeSourcesScreenModel.Dialog.Options -> {
+                    val source = dialog.source
+                    AnimeSourceOptionsDialog(
+                        source = source,
+                        onClickPin = {
+                            screenModel.togglePin(source)
+                            screenModel.closeDialog()
+                        },
+                        onClickDisable = {
+                            screenModel.toggleSource(source)
+                            screenModel.closeDialog()
+                        },
+                        onClickUninstall = {
+                            screenModel.requestUninstall(source)
+                        }.takeIf { dialog.canUninstall },
+                        onDismiss = screenModel::closeDialog,
+                    )
+                }
+                is AnimeSourcesScreenModel.Dialog.UninstallConfirm -> {
+                    SourceUninstallConfirmDialog(
+                        extensionName = dialog.extensionName,
+                        sourceCount = dialog.sourceCount,
+                        onConfirm = { screenModel.confirmUninstall(dialog.source) },
+                        onDismiss = screenModel::closeDialog,
+                    )
+                }
+                null -> Unit
             }
 
             val internalErrString = stringResource(MR.strings.internal_error)

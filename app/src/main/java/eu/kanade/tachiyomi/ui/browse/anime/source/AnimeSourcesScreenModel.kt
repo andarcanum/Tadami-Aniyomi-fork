@@ -9,6 +9,8 @@ import eu.kanade.domain.source.anime.interactor.ToggleAnimeSourcePin
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.browse.anime.AnimeSourceUiModel
+import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
+import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
 import eu.kanade.tachiyomi.util.system.LAST_USED_KEY
 import eu.kanade.tachiyomi.util.system.PINNED_KEY
 import eu.kanade.tachiyomi.util.system.REELS_KEY
@@ -32,6 +34,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.source.anime.model.AnimeSource
 import tachiyomi.domain.source.anime.model.Pin
 import tachiyomi.domain.source.anime.service.AnimeSourceManager
+import tachiyomi.source.local.entries.anime.LocalAnimeSource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.TreeMap
@@ -44,6 +47,8 @@ class AnimeSourcesScreenModel(
     private val toggleSource: ToggleAnimeSource = Injekt.get(),
     private val toggleSourcePin: ToggleAnimeSourcePin = Injekt.get(),
     private val sourceManager: AnimeSourceManager? = runCatching { Injekt.get<AnimeSourceManager>() }.getOrNull(),
+    private val extensionManager: AnimeExtensionManager? =
+        runCatching { Injekt.get<AnimeExtensionManager>() }.getOrNull(),
 ) : StateScreenModel<AnimeSourcesScreenModel.State>(State()) {
 
     private val _events = Channel<Event>(Int.MAX_VALUE)
@@ -180,8 +185,41 @@ class AnimeSourcesScreenModel(
         toggleSourcePin.await(source)
     }
 
+    private fun findInstalledExtension(source: AnimeSource): AnimeExtension.Installed? {
+        if (source.isFeedSource || source.id == LocalAnimeSource.ID) return null
+        return extensionManager?.installedExtensionsFlow?.value?.firstOrNull { extension ->
+            extension.sources.any { it.id == source.id }
+        }
+    }
+
     fun showSourceDialog(source: AnimeSource) {
-        mutableState.update { it.copy(dialog = Dialog(source)) }
+        val canUninstall = findInstalledExtension(source) != null
+        mutableState.update { it.copy(dialog = Dialog.Options(source = source, canUninstall = canUninstall)) }
+    }
+
+    fun requestUninstall(source: AnimeSource) {
+        val extension = findInstalledExtension(source)
+        if (extension == null) {
+            closeDialog()
+            return
+        }
+        mutableState.update {
+            it.copy(
+                dialog = Dialog.UninstallConfirm(
+                    source = source,
+                    extensionName = extension.name,
+                    sourceCount = extension.sources.size,
+                ),
+            )
+        }
+    }
+
+    fun confirmUninstall(source: AnimeSource) {
+        val extension = findInstalledExtension(source)
+        closeDialog()
+        if (extension != null) {
+            extensionManager?.uninstallExtension(extension)
+        }
     }
 
     fun closeDialog() {
@@ -192,7 +230,19 @@ class AnimeSourcesScreenModel(
         data object FailedFetchingSources : Event
     }
 
-    data class Dialog(val source: AnimeSource)
+    @Immutable
+    sealed interface Dialog {
+        data class Options(
+            val source: AnimeSource,
+            val canUninstall: Boolean = false,
+        ) : Dialog
+
+        data class UninstallConfirm(
+            val source: AnimeSource,
+            val extensionName: String,
+            val sourceCount: Int,
+        ) : Dialog
+    }
 
     @Immutable
     data class State(

@@ -482,6 +482,7 @@
     <string name="ext_uninstall">Uninstall</string>
     <string name="ext_update_to">Update to %1$s</string>
     <string name="ext_uninstall_confirm">Uninstall %1$s? Its sources will disappear from the lists. Entries already in your library will remain.</string>
+    <string name="ext_uninstall_multi_source_warning">This extension provides %1$d sources — all of them will be removed.</string>
     <string name="ext_remove">Remove</string>
     <string name="ext_confirm_remove">Remove Extension?</string>
     <string name="ext_app_info">App info</string>

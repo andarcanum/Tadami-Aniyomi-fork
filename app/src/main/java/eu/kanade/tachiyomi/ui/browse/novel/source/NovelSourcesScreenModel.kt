@@ -8,6 +8,7 @@ import eu.kanade.domain.source.novel.interactor.ToggleNovelSource
 import eu.kanade.domain.source.novel.interactor.ToggleNovelSourcePin
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.browse.novel.NovelSourceUiModel
+import eu.kanade.tachiyomi.extension.novel.NovelExtensionManager
 import eu.kanade.tachiyomi.util.system.LAST_USED_KEY
 import eu.kanade.tachiyomi.util.system.PINNED_KEY
 import kotlinx.collections.immutable.ImmutableList
@@ -16,6 +17,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableSet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collectLatest
@@ -42,6 +44,8 @@ class NovelSourcesScreenModel(
     // BRN-15: nullable + runCatching so DI-less unit tests can construct the SM (the gate is
     // then skipped - test flows emit real sources immediately).
     private val sourceManager: NovelSourceManager? = runCatching { Injekt.get<NovelSourceManager>() }.getOrNull(),
+    private val extensionManager: NovelExtensionManager? =
+        runCatching { Injekt.get<NovelExtensionManager>() }.getOrNull(),
 ) : StateScreenModel<NovelSourcesScreenModel.State>(State()) {
 
     private val _events = Channel<Event>(Int.MAX_VALUE)
@@ -161,7 +165,52 @@ class NovelSourcesScreenModel(
     }
 
     fun showSourceDialog(source: Source) {
-        mutableState.update { it.copy(dialog = Dialog(source)) }
+        val canUninstall = extensionManager?.getPluginId(source.id) != null
+        mutableState.update { it.copy(dialog = Dialog.Options(source = source, canUninstall = canUninstall)) }
+    }
+
+    fun requestUninstall(source: Source) {
+        val manager = extensionManager
+        val pluginId = manager?.getPluginId(source.id)
+        if (manager == null || pluginId == null) {
+            closeDialog()
+            return
+        }
+        screenModelScope.launchIO {
+            val plugin = manager.installedPluginsFlow.first().firstOrNull { it.id == pluginId }
+            if (plugin == null) {
+                closeDialog()
+                return@launchIO
+            }
+            val sourceCount = manager.installedSourcesFlow.first()
+                .count { manager.getPluginId(it.id) == plugin.id }
+                .coerceAtLeast(1)
+            mutableState.update {
+                it.copy(
+                    dialog = Dialog.UninstallConfirm(
+                        source = source,
+                        extensionName = plugin.name,
+                        sourceCount = sourceCount,
+                    ),
+                )
+            }
+        }
+    }
+
+    fun confirmUninstall(source: Source) {
+        closeDialog()
+        val manager = extensionManager ?: return
+        screenModelScope.launchIO {
+            val pluginId = manager.getPluginId(source.id) ?: return@launchIO
+            val plugin = manager.installedPluginsFlow.first().firstOrNull { it.id == pluginId } ?: return@launchIO
+            try {
+                manager.uninstallPlugin(plugin)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "Failed to uninstall novel plugin ${plugin.id}" }
+            }
+        }
     }
 
     fun closeDialog() {
@@ -172,7 +221,19 @@ class NovelSourcesScreenModel(
         data object FailedFetchingSources : Event
     }
 
-    data class Dialog(val source: Source)
+    @Immutable
+    sealed interface Dialog {
+        data class Options(
+            val source: Source,
+            val canUninstall: Boolean = false,
+        ) : Dialog
+
+        data class UninstallConfirm(
+            val source: Source,
+            val extensionName: String,
+            val sourceCount: Int,
+        ) : Dialog
+    }
 
     @Immutable
     data class State(

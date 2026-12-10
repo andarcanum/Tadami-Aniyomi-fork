@@ -291,6 +291,7 @@
     <string name="ext_uninstall">Удалить</string>
     <string name="ext_update_to">Обновить до %1$s</string>
     <string name="ext_uninstall_confirm">Удалить %1$s? Его источники исчезнут из списков. Тайтлы, уже добавленные в библиотеку, останутся.</string>
+    <string name="ext_uninstall_multi_source_warning">Это расширение содержит %1$d источников — все они будут удалены.</string>
     <string name="untrusted_extension">Ненадёжное расширение</string>
     <string name="untrusted_extension_message">Вредоносные расширения могут считывать любые хранящиеся учётные данные для входа или выполнять произвольный код.
 \n

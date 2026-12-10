@@ -28,8 +28,9 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.kanade.presentation.browse.components.SourceOptionAction
+import eu.kanade.presentation.browse.components.SourceOptionsAuroraDialog
 import eu.kanade.presentation.browse.novel.components.BaseNovelSourceItem
 import eu.kanade.presentation.browse.novel.components.NovelSourceIcon
 import eu.kanade.presentation.theme.AuroraTheme
@@ -552,32 +555,39 @@ fun NovelSourceOptionsDialog(
     source: Source,
     onClickPin: () -> Unit,
     onClickDisable: () -> Unit,
+    onClickUninstall: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        title = {
-            Text(text = source.visualName)
-        },
-        text = {
-            Column {
-                val textId = if (Pin.Pinned in source.pin) MR.strings.action_unpin else MR.strings.action_pin
-                Text(
-                    text = stringResource(textId),
-                    modifier = Modifier
-                        .clickable(onClick = onClickPin)
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp),
-                )
-                Text(
-                    text = stringResource(MR.strings.action_disable),
-                    modifier = Modifier
-                        .clickable(onClick = onClickDisable)
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp),
-                )
-            }
-        },
-        onDismissRequest = onDismiss,
-        confirmButton = {},
+    val isPinned = Pin.Pinned in source.pin
+    val actions = buildList {
+        add(
+            SourceOptionAction(
+                label = stringResource(if (isPinned) MR.strings.action_unpin else MR.strings.action_pin),
+                icon = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                onClick = onClickPin,
+            ),
+        )
+        add(
+            SourceOptionAction(
+                label = stringResource(MR.strings.action_disable),
+                icon = Icons.Outlined.VisibilityOff,
+                onClick = onClickDisable,
+            ),
+        )
+        if (onClickUninstall != null) {
+            add(
+                SourceOptionAction(
+                    label = stringResource(MR.strings.ext_uninstall),
+                    icon = Icons.Outlined.DeleteOutline,
+                    onClick = onClickUninstall,
+                    destructive = true,
+                ),
+            )
+        }
+    }
+    SourceOptionsAuroraDialog(
+        title = source.visualName,
+        actions = actions,
+        onDismiss = onDismiss,
     )
 }

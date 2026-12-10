@@ -10,6 +10,8 @@ import eu.kanade.domain.source.manga.interactor.ToggleMangaSourcePin
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.source.service.SourcePreferences.DataSaver
 import eu.kanade.presentation.browse.manga.MangaSourceUiModel
+import eu.kanade.tachiyomi.extension.manga.MangaExtensionManager
+import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
 import eu.kanade.tachiyomi.util.system.LAST_USED_KEY
 import eu.kanade.tachiyomi.util.system.PINNED_KEY
 import kotlinx.collections.immutable.ImmutableList
@@ -32,6 +34,7 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.source.manga.model.Pin
 import tachiyomi.domain.source.manga.model.Source
 import tachiyomi.domain.source.manga.service.MangaSourceManager
+import tachiyomi.source.local.entries.manga.LocalMangaSource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.TreeMap
@@ -46,6 +49,8 @@ class MangaSourcesScreenModel(
     // SY -->
     private val toggleExcludeFromMangaDataSaver: ToggleExcludeFromMangaDataSaver = Injekt.get(),
     // SY <--
+    private val extensionManager: MangaExtensionManager? =
+        runCatching { Injekt.get<MangaExtensionManager>() }.getOrNull(),
 ) : StateScreenModel<MangaSourcesScreenModel.State>(State()) {
 
     private val _events = Channel<Event>(Int.MAX_VALUE)
@@ -190,8 +195,41 @@ class MangaSourcesScreenModel(
     }
     // SY <--
 
+    private fun findInstalledExtension(source: Source): MangaExtension.Installed? {
+        if (source.id == LocalMangaSource.ID) return null
+        return extensionManager?.installedExtensionsFlow?.value?.firstOrNull { extension ->
+            extension.sources.any { it.id == source.id }
+        }
+    }
+
     fun showSourceDialog(source: Source) {
-        mutableState.update { it.copy(dialog = Dialog(source)) }
+        val canUninstall = findInstalledExtension(source) != null
+        mutableState.update { it.copy(dialog = Dialog.Options(source = source, canUninstall = canUninstall)) }
+    }
+
+    fun requestUninstall(source: Source) {
+        val extension = findInstalledExtension(source)
+        if (extension == null) {
+            closeDialog()
+            return
+        }
+        mutableState.update {
+            it.copy(
+                dialog = Dialog.UninstallConfirm(
+                    source = source,
+                    extensionName = extension.name,
+                    sourceCount = extension.sources.size,
+                ),
+            )
+        }
+    }
+
+    fun confirmUninstall(source: Source) {
+        val extension = findInstalledExtension(source)
+        closeDialog()
+        if (extension != null) {
+            extensionManager?.uninstallExtension(extension)
+        }
     }
 
     fun closeDialog() {
@@ -202,7 +240,19 @@ class MangaSourcesScreenModel(
         data object FailedFetchingSources : Event
     }
 
-    data class Dialog(val source: Source)
+    @Immutable
+    sealed interface Dialog {
+        data class Options(
+            val source: Source,
+            val canUninstall: Boolean = false,
+        ) : Dialog
+
+        data class UninstallConfirm(
+            val source: Source,
+            val extensionName: String,
+            val sourceCount: Int,
+        ) : Dialog
+    }
 
     @Immutable
     data class State(

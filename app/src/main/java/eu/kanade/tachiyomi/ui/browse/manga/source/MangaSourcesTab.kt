@@ -11,6 +11,7 @@ import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.presentation.browse.components.SourceUninstallConfirmDialog
 import eu.kanade.presentation.browse.manga.MangaSourceOptionsDialog
 import eu.kanade.presentation.browse.manga.MangaSourceUiModel
 import eu.kanade.presentation.browse.manga.MangaSourcesScreen
@@ -86,24 +87,38 @@ fun Screen.mangaSourcesTab(): TabContent {
                 onToggleLanguage = screenModel::toggleLanguage,
             )
 
-            state.dialog?.let { dialog ->
-                val source = dialog.source
-                MangaSourceOptionsDialog(
-                    source = source,
-                    onClickPin = {
-                        screenModel.togglePin(source)
-                        screenModel.closeDialog()
-                    },
-                    onClickDisable = {
-                        screenModel.toggleSource(source)
-                        screenModel.closeDialog()
-                    },
-                    onClickToggleDataSaver = {
-                        screenModel.toggleExcludeFromMangaDataSaver(source)
-                        screenModel.closeDialog()
-                    }.takeIf { state.dataSaverEnabled },
-                    onDismiss = screenModel::closeDialog,
-                )
+            when (val dialog = state.dialog) {
+                is MangaSourcesScreenModel.Dialog.Options -> {
+                    val source = dialog.source
+                    MangaSourceOptionsDialog(
+                        source = source,
+                        onClickPin = {
+                            screenModel.togglePin(source)
+                            screenModel.closeDialog()
+                        },
+                        onClickDisable = {
+                            screenModel.toggleSource(source)
+                            screenModel.closeDialog()
+                        },
+                        onClickToggleDataSaver = {
+                            screenModel.toggleExcludeFromMangaDataSaver(source)
+                            screenModel.closeDialog()
+                        }.takeIf { state.dataSaverEnabled },
+                        onClickUninstall = {
+                            screenModel.requestUninstall(source)
+                        }.takeIf { dialog.canUninstall },
+                        onDismiss = screenModel::closeDialog,
+                    )
+                }
+                is MangaSourcesScreenModel.Dialog.UninstallConfirm -> {
+                    SourceUninstallConfirmDialog(
+                        extensionName = dialog.extensionName,
+                        sourceCount = dialog.sourceCount,
+                        onConfirm = { screenModel.confirmUninstall(dialog.source) },
+                        onDismiss = screenModel::closeDialog,
+                    )
+                }
+                null -> Unit
             }
 
             val internalErrString = stringResource(MR.strings.internal_error)

@@ -11,6 +11,7 @@ import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.presentation.browse.components.SourceUninstallConfirmDialog
 import eu.kanade.presentation.browse.novel.NovelSourceOptionsDialog
 import eu.kanade.presentation.browse.novel.NovelSourceUiModel
 import eu.kanade.presentation.browse.novel.NovelSourcesScreen
@@ -86,19 +87,34 @@ fun Screen.novelSourcesTab(): TabContent {
                 onToggleLanguage = screenModel::toggleLanguage,
             )
 
-            state.dialog?.let { dialog ->
-                NovelSourceOptionsDialog(
-                    source = dialog.source,
-                    onClickPin = {
-                        screenModel.togglePin(dialog.source)
-                        screenModel.closeDialog()
-                    },
-                    onClickDisable = {
-                        screenModel.toggleSource(dialog.source)
-                        screenModel.closeDialog()
-                    },
-                    onDismiss = screenModel::closeDialog,
-                )
+            when (val dialog = state.dialog) {
+                is NovelSourcesScreenModel.Dialog.Options -> {
+                    val source = dialog.source
+                    NovelSourceOptionsDialog(
+                        source = source,
+                        onClickPin = {
+                            screenModel.togglePin(source)
+                            screenModel.closeDialog()
+                        },
+                        onClickDisable = {
+                            screenModel.toggleSource(source)
+                            screenModel.closeDialog()
+                        },
+                        onClickUninstall = {
+                            screenModel.requestUninstall(source)
+                        }.takeIf { dialog.canUninstall },
+                        onDismiss = screenModel::closeDialog,
+                    )
+                }
+                is NovelSourcesScreenModel.Dialog.UninstallConfirm -> {
+                    SourceUninstallConfirmDialog(
+                        extensionName = dialog.extensionName,
+                        sourceCount = dialog.sourceCount,
+                        onConfirm = { screenModel.confirmUninstall(dialog.source) },
+                        onDismiss = screenModel::closeDialog,
+                    )
+                }
+                null -> Unit
             }
 
             val internalErrString = stringResource(MR.strings.internal_error)
