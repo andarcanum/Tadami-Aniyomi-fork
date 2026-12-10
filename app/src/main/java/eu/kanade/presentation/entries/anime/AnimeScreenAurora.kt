@@ -1917,6 +1917,7 @@ fun AnimeScreenAuroraImpl(
                     onClick = onFilterButtonClicked,
                     icon = Icons.Default.FilterList,
                     contentDescription = null,
+                    iconTint = if (hasFilters) colors.accent else colors.textPrimary.copy(alpha = 0.7f),
                     hazeState = hazeState,
                     scrollProgress = topBarScrollProgress,
                     isPosterMode = isPosterMode,
