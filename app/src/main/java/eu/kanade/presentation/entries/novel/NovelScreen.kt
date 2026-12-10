@@ -114,7 +114,6 @@ import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.theme.active
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -965,13 +964,13 @@ fun NovelScreen(
                                 Icon(
                                     imageVector = Icons.Outlined.FilterList,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.active,
+                                    tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp),
                                 )
                                 Text(
                                     text = stringResource(MR.strings.action_filter),
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.active,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
