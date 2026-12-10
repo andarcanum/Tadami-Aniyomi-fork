@@ -1636,6 +1636,12 @@ data object AnimeLibraryTab : Tab {
                 null -> Unit
             }
         }
+        val auroraHasActiveFilters = when (auroraCurrentSection) {
+            Section.Anime -> animeStateHolder.value.hasActiveFilters
+            Section.Manga -> mangaStateHolder.value.hasActiveFilters
+            Section.Novel -> novelStateHolder.value.hasActiveFilters
+            Section.Reels, null -> false
+        }
         val onAuroraRefreshCurrent: () -> Unit = {
             // I15: refresh lambdas are suspend (blocking WM guard) - launch them off MAIN.
             scope.launch {
@@ -2086,6 +2092,7 @@ data object AnimeLibraryTab : Tab {
                                     searchQuery = auroraSearchQuery,
                                     onSearchQueryChange = onAuroraSearchQueryChange,
                                     onFilterClick = onAuroraFilterClick,
+                                    hasActiveFilters = auroraHasActiveFilters,
                                     topChromeVisible = immersiveChromeState.isVisible ||
                                         activeSelectionHeader.selectionCount > 0,
                                     onRefreshCurrent = onAuroraRefreshCurrent,
@@ -2839,6 +2846,7 @@ private fun AuroraLibraryPinnedHeader(
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
     onFilterClick: () -> Unit,
+    hasActiveFilters: Boolean = false,
     topChromeVisible: Boolean,
     onRefreshCurrent: () -> Unit,
     onRefreshGlobal: () -> Unit,
@@ -3073,6 +3081,7 @@ private fun AuroraLibraryPinnedHeader(
                                 onClick = onFilterClick,
                                 icon = Icons.Filled.FilterList,
                                 contentDescription = null,
+                                tint = if (hasActiveFilters) colors.accent else colors.textPrimary.copy(alpha = 0.7f),
                                 hazeState = homeHazeState,
                             )
                             androidx.compose.foundation.layout.Box {
