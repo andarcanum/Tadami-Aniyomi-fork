@@ -595,6 +595,7 @@ fun PlayerControls(
                     BottomRightPlayerControls(
                         layoutSlots = bottomRightLayoutSlots,
                         slotActions = bottomSlotActions,
+                        compactSpacing = activeLayoutOrientation == PlayerLayoutOrientation.Portrait,
                     )
                 }
                 // Bottom left controls
@@ -624,6 +625,7 @@ fun PlayerControls(
                         slotActions = bottomSlotActions,
                         currentChapter = currentChapterSegment,
                         onOpenSheet = viewModel::showSheet,
+                        compactSpacing = activeLayoutOrientation == PlayerLayoutOrientation.Portrait,
                     )
                 }
 

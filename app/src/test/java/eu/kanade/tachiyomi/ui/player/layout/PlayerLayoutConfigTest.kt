@@ -20,9 +20,13 @@ class PlayerLayoutConfigTest {
     }
 
     @Test
-    fun `landscape defaults shift rotate screen into the bottom right region`() {
+    fun `portrait and landscape defaults keep rotate screen in the bottom right region`() {
         val config = PlayerLayoutConfig()
 
+        config.regionFor(
+            orientation = PlayerLayoutOrientation.Portrait,
+            slot = PlayerLayoutSlot.RotateScreen,
+        ) shouldBe PlayerLayoutRegion.BottomRight
         config.regionFor(
             orientation = PlayerLayoutOrientation.Landscape,
             slot = PlayerLayoutSlot.RotateScreen,

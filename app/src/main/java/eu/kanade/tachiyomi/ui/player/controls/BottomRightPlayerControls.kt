@@ -28,6 +28,7 @@ fun BottomRightPlayerControls(
     layoutSlots: Set<PlayerLayoutSlot>,
     slotActions: BottomPlayerSlotActions,
     modifier: Modifier = Modifier,
+    compactSpacing: Boolean = false,
 ) {
     Row(
         modifier = modifier,
@@ -36,6 +37,7 @@ fun BottomRightPlayerControls(
         RenderBottomPlayerSlots(
             layoutSlots = layoutSlots,
             actions = slotActions,
+            compactSpacing = compactSpacing,
         )
     }
 }

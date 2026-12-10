@@ -20,8 +20,10 @@ package eu.kanade.tachiyomi.ui.player.controls
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -43,17 +45,21 @@ fun BottomLeftPlayerControls(
     currentChapter: Segment?,
     onOpenSheet: (Sheets) -> Unit,
     modifier: Modifier = Modifier,
+    compactSpacing: Boolean = false,
 ) {
     val playerPreferences = remember { Injekt.get<PlayerPreferences>() }
     val showCurrentChapter by playerPreferences.showCurrentChapter().collectAsState()
 
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         RenderBottomPlayerSlots(
             layoutSlots = layoutSlots,
             actions = slotActions,
+            compactSpacing = compactSpacing,
         )
         AnimatedVisibility(
             visible = currentChapter != null && showCurrentChapter,
