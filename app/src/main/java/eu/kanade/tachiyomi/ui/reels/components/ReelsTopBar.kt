@@ -668,7 +668,7 @@ fun ReelsTopBar(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(panelShape)
-                        .background(Color(0xD90E1118), panelShape)
+                        .background(auroraColors.cardBackground.copy(alpha = 0.88f), panelShape)
                         .border(1.dp, Color.White.copy(alpha = 0.14f), panelShape)
                         .padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),

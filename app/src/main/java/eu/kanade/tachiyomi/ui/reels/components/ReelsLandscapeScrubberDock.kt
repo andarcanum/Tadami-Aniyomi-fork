@@ -84,8 +84,6 @@ import kotlin.math.roundToInt
 internal const val REELS_LANDSCAPE_DOCK_HEIGHT_DP = 48f
 internal const val REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP = 36f
 internal val REELS_LANDSCAPE_SPEED_STEPS = listOf(1f, 1.25f, 1.5f, 2f, 0.75f)
-private val DockLikeTint = Color(0xFFFF4D6D)
-private val DockSavedTint = Color(0xFF34D399)
 
 /** Cycles through standard landscape playback speeds (`1× -> 1.25× -> 1.5× -> 2× -> 0.75× -> 1×`). */
 internal fun nextReelsLandscapeSpeed(current: Float): Float {
@@ -406,7 +404,7 @@ fun ReelsLandscapeScrubberDock(
                     val likeA11y = stringResource(
                         if (isLiked) MR.strings.reels_feed_action_liked else MR.strings.reels_feed_action_like,
                     )
-                    val likeTint = if (isLiked) DockLikeTint else contentTint
+                    val likeTint = if (isLiked) auroraColors.error else contentTint
                     val likeIcon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
                     if (likesCount != null && likesCount > 0L) {
                         DockUnifiedPill(
@@ -445,7 +443,7 @@ fun ReelsLandscapeScrubberDock(
                         icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Outlined.Download,
                         contentDescription = downloadA11y,
                         tint = when {
-                            isDownloaded -> DockSavedTint
+                            isDownloaded -> auroraColors.success
                             isPartial -> auroraColors.accent
                             else -> contentTint
                         },
@@ -468,7 +466,7 @@ fun ReelsLandscapeScrubberDock(
                 DockUnifiedIconButton(
                     icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
                     contentDescription = stringResource(MR.strings.reels_feed_action_sound),
-                    tint = if (isMuted) Color(0xFFF87171) else contentTint,
+                    tint = if (isMuted) auroraColors.error else contentTint,
                     isActive = isMuted,
                     onClick = onToggleMute,
                 )

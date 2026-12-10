@@ -510,13 +510,11 @@ private fun NetworkOfflineTabContent(
                     shape = CircleShape,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (isDownloaded) {
-                            Color(
-                                0xFFFF3366,
-                            ).copy(alpha = 0.22f)
+                            AuroraTheme.colors.success.copy(alpha = 0.22f)
                         } else {
                             AuroraTheme.colors.accent
                         },
-                        contentColor = if (isDownloaded) Color(0xFFFF3366) else Color.Black,
+                        contentColor = if (isDownloaded) AuroraTheme.colors.success else AuroraTheme.colors.textOnAccent,
                     ),
                     modifier = Modifier.height(32.dp),
                 ) {

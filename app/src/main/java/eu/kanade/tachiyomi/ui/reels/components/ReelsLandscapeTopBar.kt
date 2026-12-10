@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StayCurrentPortrait
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -72,7 +71,8 @@ fun ReelsLandscapeTopBar(
     sourceName: String,
     onBackClick: () -> Unit,
     onOpenPlaylist: () -> Unit,
-    onClearDisplay: () -> Unit,
+    @Suppress("UNUSED_PARAMETER")
+    onClearDisplay: () -> Unit = {},
     playbackSpeed: Float = 1f,
     isCropMode: Boolean = false,
     onCycleSpeed: () -> Unit = {},
@@ -253,12 +253,6 @@ fun ReelsLandscapeTopBar(
                 )
             }
 
-            LandscapeTopCircleButton(
-                icon = Icons.Filled.VisibilityOff,
-                contentDescription = stringResource(MR.strings.reels_clear_display),
-                tint = contentTint,
-                onClick = onClearDisplay,
-            )
         }
     }
 }
@@ -269,7 +263,7 @@ private fun ActiveSourceDot() {
         modifier = Modifier
             .size(8.dp)
             .clip(CircleShape)
-            .background(Color(0xFF10B981)),
+            .background(AuroraTheme.colors.success),
     )
 }
 

@@ -47,7 +47,6 @@ import eu.kanade.presentation.theme.AuroraTheme
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
-private val HeartColor = Color(0xFFFF3366)
 
 @Composable
 fun ReelsActionsColumn(
@@ -104,7 +103,7 @@ fun ReelsActionsColumn(
             icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             label = visualLabel,
             contentDescription = likeLabel,
-            tint = if (isLiked) HeartColor else Color.White,
+            tint = if (isLiked) AuroraTheme.colors.error else Color.White,
             modifier = Modifier.scale(scaleHeart),
             stateDescription = likeLabel,
             showLabel = showLabels,
@@ -165,7 +164,7 @@ fun ReelsActionsColumn(
             stateDescription = stringResource(
                 if (isMuted) MR.strings.reels_sound_off else MR.strings.reels_sound_on,
             ),
-            tint = if (isMuted) Color(0xFFF87171) else Color.White,
+            tint = if (isMuted) AuroraTheme.colors.error else Color.White,
             showLabel = showLabels,
             onClick = onToggleMute,
         )

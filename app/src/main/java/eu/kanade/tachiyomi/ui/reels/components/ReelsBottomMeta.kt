@@ -594,7 +594,7 @@ private fun ReelsLandscapeCompactMeta(
                         if (isEInk) {
                             MaterialTheme.colorScheme.surface
                         } else {
-                            Color(0xFF0C0C12).copy(alpha = 0.82f)
+                            AuroraTheme.colors.cardBackground.copy(alpha = 0.86f)
                         },
                     )
                     .border(

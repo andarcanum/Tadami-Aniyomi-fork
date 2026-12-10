@@ -1182,8 +1182,8 @@ fun ReelsVideoPage(
         val isEInk = AuroraTheme.colors.isEInk
         AnimatedVisibility(
             visible = effectiveChromeVisible && !isInPictureInPicture && !isEInk,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(200)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -2238,6 +2238,17 @@ internal fun ReelsHideVideoDialog(
     onSourceBadgeClick: (() -> Unit)?,
     onExcludeSourceFromMix: (() -> Unit)?,
 ) {
+    val auroraColors = AuroraTheme.colors
+    val dangerBg = if (auroraColors.isEInk) {
+        auroraColors.surface
+    } else {
+        auroraColors.error.copy(alpha = if (auroraColors.isDark) 0.14f else 0.09f)
+    }
+    val dangerBorder = if (auroraColors.isEInk) {
+        auroraColors.textPrimary.copy(alpha = 0.35f)
+    } else {
+        auroraColors.error.copy(alpha = 0.32f)
+    }
     AuroraFrostDialog(
         onDismiss = onDismiss,
         title = stringResource(MR.strings.reels_hide_dialog_title),
@@ -2256,8 +2267,8 @@ internal fun ReelsHideVideoDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFEF4444).copy(alpha = 0.15f))
-                    .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .background(dangerBg)
+                    .border(1.dp, dangerBorder, RoundedCornerShape(14.dp))
                     .clickable {
                         onDismiss()
                         onHideVideo()
@@ -2269,12 +2280,12 @@ internal fun ReelsHideVideoDialog(
                 Icon(
                     imageVector = Icons.Filled.VisibilityOff,
                     contentDescription = null,
-                    tint = Color(0xFFF87171),
+                    tint = auroraColors.error,
                     modifier = Modifier.size(20.dp),
                 )
                 Text(
                     text = stringResource(MR.strings.reels_hide_video),
-                    color = Color.White,
+                    color = auroraColors.textPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -2285,8 +2296,8 @@ internal fun ReelsHideVideoDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFEF4444).copy(alpha = 0.15f))
-                        .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                        .background(dangerBg)
+                        .border(1.dp, dangerBorder, RoundedCornerShape(14.dp))
                         .clickable {
                             onDismiss()
                             onHideAuthor()
@@ -2298,12 +2309,12 @@ internal fun ReelsHideVideoDialog(
                     Icon(
                         imageVector = Icons.Filled.Person,
                         contentDescription = null,
-                        tint = Color(0xFFF87171),
+                        tint = auroraColors.error,
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
                         text = stringResource(MR.strings.reels_hide_author),
-                        color = Color.White,
+                        color = auroraColors.textPrimary,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                     )
