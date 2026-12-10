@@ -1623,7 +1623,7 @@ internal fun resolveNovelPageReaderPageBudget(
     screenWidthPx: Int,
     screenHeightPx: Int,
     density: Density,
-    fontSize: Int,
+    fontSize: Float,
     lineHeight: Float,
     marginDp: Int,
     contentPaddingDp: Dp,

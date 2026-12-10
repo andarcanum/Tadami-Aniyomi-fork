@@ -17,7 +17,7 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.TextAlign as ReaderTextAlign
 class NovelPagePaginationCacheTest {
 
     private fun layoutKey(
-        fontSize: Int = 18,
+        fontSize: Float = 18f,
         showPageChapterTitle: Boolean = true,
         fontScale: Float = 1f,
     ): PagePaginationLayoutKey {
@@ -88,7 +88,7 @@ class NovelPagePaginationCacheTest {
         cache.getPlain(
             chapterId = 20L,
             chapterName = "Глава 2",
-            layoutKey = layoutKey(fontSize = 20),
+            layoutKey = layoutKey(fontSize = 20f),
             textBlocks = textBlocks,
             imageBlocks = emptyList(),
         ).shouldBeNull()

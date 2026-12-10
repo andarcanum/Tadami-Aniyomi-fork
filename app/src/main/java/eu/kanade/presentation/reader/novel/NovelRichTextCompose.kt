@@ -139,10 +139,10 @@ internal fun resolveRichImageMaxWidthDp(
 internal fun resolveRichTableColumnWidthsDp(
     rows: List<NovelRichTableRow>,
     columnCount: Int,
-    fontSizeSp: Int,
+    fontSizeSp: Float,
 ): List<Int> {
     val safeCols = columnCount.coerceAtLeast(1)
-    val charWidthDp = (fontSizeSp.coerceIn(12, 32) * 0.56f)
+    val charWidthDp = (fontSizeSp.coerceIn(12f, 32f) * 0.56f)
     return List(safeCols) { colIndex ->
         val maxChars = rows.maxOfOrNull { row ->
             row.cells.getOrNull(colIndex)?.segments?.sumOf { it.text.length } ?: 0

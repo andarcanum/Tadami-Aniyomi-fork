@@ -70,6 +70,9 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderTheme
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderTypographyPreset
 import eu.kanade.tachiyomi.ui.reader.novel.setting.TextAlign
+import eu.kanade.tachiyomi.ui.reader.novel.setting.formatNovelFontSize
+import eu.kanade.tachiyomi.ui.reader.novel.setting.snapNovelFontSize
+import eu.kanade.tachiyomi.ui.reader.novel.setting.snapNovelLineHeight
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import tachiyomi.i18n.aniyomi.AYMR
@@ -314,21 +317,23 @@ fun ReadingTab(
             )
             LnReaderSliderRow(
                 label = stringResource(AYMR.strings.novel_reader_font_size),
-                valueText = { "${it.roundToInt()}sp" },
-                committedValue = settings.fontSize.toFloat(),
+                valueText = { "${formatNovelFontSize(it)}sp" },
+                committedValue = settings.fontSize,
                 range = 12f..28f,
-                steps = 15,
+                steps = 31,
                 onCommit = {
-                    update(it.roundToInt(), { o, v -> o.copy(fontSize = v) }, { preferences.fontSize().set(it) })
+                    val snapped = snapNovelFontSize(it)
+                    update(snapped, { o, v -> o.copy(fontSize = v) }, { preferences.fontSize().set(it) })
                 },
             )
             LnReaderSliderRow(
                 label = stringResource(AYMR.strings.novel_reader_line_height),
-                valueText = { String.format("%.2f", it) },
+                valueText = { String.format("%.2f", snapNovelLineHeight(it)) },
                 committedValue = settings.lineHeight,
-                range = 1.2f..2f,
-                steps = 16,
+                range = 1.0f..2.0f,
+                steps = 19,
                 onCommit = {
+                    val snapped = snapNovelLineHeight(it)
                     if (settings.typographyPreset != NovelReaderTypographyPreset.CUSTOM) {
                         update(
                             NovelReaderTypographyPreset.CUSTOM,
@@ -336,7 +341,7 @@ fun ReadingTab(
                             { preferences.typographyPreset().set(it) },
                         )
                     }
-                    update(it, { o, v -> o.copy(lineHeight = v) }, { preferences.lineHeight().set(it) })
+                    update(snapped, { o, v -> o.copy(lineHeight = v) }, { preferences.lineHeight().set(it) })
                 },
             )
             LnReaderSliderRow(

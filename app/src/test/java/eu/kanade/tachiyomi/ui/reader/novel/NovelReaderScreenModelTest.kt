@@ -1672,12 +1672,12 @@ class NovelReaderScreenModelTest {
                 val initialState = screenModel.state.value.shouldBeInstanceOf<NovelReaderScreenModel.State.Success>()
                 val initialBlocks = initialState.contentBlocks
 
-                prefs.fontSize().set(22)
+                prefs.fontSize().set(22f)
 
                 withTimeout(1_000) {
                     while (true) {
                         val state = screenModel.state.value
-                        if (state is NovelReaderScreenModel.State.Success && state.readerSettings.fontSize == 22) {
+                        if (state is NovelReaderScreenModel.State.Success && state.readerSettings.fontSize == 22f) {
                             break
                         }
                         yield()
@@ -1876,12 +1876,12 @@ class NovelReaderScreenModelTest {
                 val initialState = screenModel.state.value.shouldBeInstanceOf<NovelReaderScreenModel.State.Success>()
                 val initialRichBlocks = initialState.richContentBlocks
 
-                prefs.fontSize().set(22)
+                prefs.fontSize().set(22f)
 
                 withTimeout(1_000) {
                     while (true) {
                         val state = screenModel.state.value
-                        if (state is NovelReaderScreenModel.State.Success && state.readerSettings.fontSize == 22) {
+                        if (state is NovelReaderScreenModel.State.Success && state.readerSettings.fontSize == 22f) {
                             break
                         }
                         yield()

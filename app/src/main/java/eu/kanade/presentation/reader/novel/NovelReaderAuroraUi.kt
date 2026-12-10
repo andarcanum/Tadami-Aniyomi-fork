@@ -51,7 +51,7 @@ internal val NovelGlassContentPadding = 16.dp
 internal fun NovelLiveTypePreview(
     sampleText: String,
     badgeLabel: String,
-    fontSizeSp: Int,
+    fontSizeSp: Float,
     lineHeightEm: Float,
     textAlign: TextAlign?,
     forceBold: Boolean,

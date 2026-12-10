@@ -230,7 +230,7 @@ class NovelPageReaderSourceBlockIndexTest {
     private fun sampleLayoutKey(): PagePaginationLayoutKey {
         return PagePaginationLayoutKey(
             showPageChapterTitle = true,
-            fontSize = 18,
+            fontSize = 18f,
             lineHeight = 1.5f,
             margin = 16,
             textAlign = TextAlign.LEFT,

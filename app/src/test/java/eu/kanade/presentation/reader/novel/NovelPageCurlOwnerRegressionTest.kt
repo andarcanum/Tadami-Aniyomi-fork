@@ -677,7 +677,7 @@ class NovelPageCurlOwnerRegressionTest {
         }
 
         fun readerSettings() = NovelReaderSettings(
-            fontSize = 18,
+            fontSize = 18f,
             lineHeight = 1.2f,
             margin = 8,
             textAlign = TextAlign.LEFT,

@@ -129,6 +129,7 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderTheme
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderTypographyPreset
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelTtsHighlightMode
 import eu.kanade.tachiyomi.ui.reader.novel.setting.TextAlign
+import eu.kanade.tachiyomi.ui.reader.novel.setting.formatNovelFontSize
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.ImmutableMap
@@ -304,25 +305,25 @@ object SettingsNovelReaderScreen : SearchableSettings {
                     title = stringResource(AYMR.strings.novel_reader_typography_scale_preset),
                 ),
                 Preference.PreferenceItem.SliderPreference(
-                    value = fontSize,
+                    value = (fontSize * 2f).roundToInt().coerceIn(24, 56),
                     title = stringResource(AYMR.strings.novel_reader_font_size),
-                    subtitle = "${fontSize}sp",
-                    valueRange = 12..28,
+                    subtitle = "${formatNovelFontSize(fontSize)}sp",
+                    valueRange = 24..56,
                     onValueChanged = {
-                        fontSizePref.set(it)
+                        fontSizePref.set(it / 2f)
                         true
                     },
                 ),
                 Preference.PreferenceItem.SliderPreference(
-                    value = (resolvedLineHeight * 10).toInt(),
+                    value = (resolvedLineHeight * 20f).roundToInt().coerceIn(20, 40),
                     title = stringResource(AYMR.strings.novel_reader_line_height),
                     subtitle = String.format("%.2f", resolvedLineHeight),
-                    valueRange = 12..20,
+                    valueRange = 20..40,
                     onValueChanged = {
                         if (typographyPreset != NovelReaderTypographyPreset.CUSTOM) {
                             typographyPresetPref.set(NovelReaderTypographyPreset.CUSTOM)
                         }
-                        lineHeightPref.set(it / 10f)
+                        lineHeightPref.set(it / 20f)
                         true
                     },
                 ),

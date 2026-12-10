@@ -6861,7 +6861,7 @@ private data class WebReaderClientConfig(
     val paddingTop: Int,
     val paddingBottom: Int,
     val paddingHorizontal: Int,
-    val fontSize: Int,
+    val fontSize: Float,
     val lineHeight: Float,
     val paragraphSpacing: Int,
     val cssTextAlign: String?,

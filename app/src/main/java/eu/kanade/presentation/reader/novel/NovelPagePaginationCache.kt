@@ -8,7 +8,7 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.TextAlign as ReaderTextAlign
 
 internal data class PagePaginationLayoutKey(
     val showPageChapterTitle: Boolean,
-    val fontSize: Int,
+    val fontSize: Float,
     val lineHeight: Float,
     val margin: Int,
     val textAlign: ReaderTextAlign,

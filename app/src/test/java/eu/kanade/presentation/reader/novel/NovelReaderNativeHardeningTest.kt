@@ -107,7 +107,7 @@ class NovelReaderNativeHardeningTest {
                 isHeaderRow = true,
             ),
         )
-        val widths = resolveRichTableColumnWidthsDp(rows = rows, columnCount = 4, fontSizeSp = 18)
+        val widths = resolveRichTableColumnWidthsDp(rows = rows, columnCount = 4, fontSizeSp = 18f)
         assertEquals(4, widths.size)
         assertTrue(widths.all { it in 88..200 })
         assertTrue(widths[1] > widths[0])

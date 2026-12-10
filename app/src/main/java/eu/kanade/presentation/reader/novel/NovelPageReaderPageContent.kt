@@ -146,7 +146,7 @@ internal fun resolveNovelPageReaderContentLayout(
 
 internal fun resolveNovelPageReaderBookBottomInset(
     density: Density,
-    fontSize: Int,
+    fontSize: Float,
     lineHeight: Float,
 ): Dp {
     return with(density) {
@@ -158,7 +158,7 @@ internal fun resolveNovelPageReaderBookBottomInset(
 
 internal fun resolveNovelPageReaderPageFitSafetyInset(
     density: Density,
-    fontSize: Int,
+    fontSize: Float,
     lineHeight: Float,
 ): Dp {
     return with(density) {
