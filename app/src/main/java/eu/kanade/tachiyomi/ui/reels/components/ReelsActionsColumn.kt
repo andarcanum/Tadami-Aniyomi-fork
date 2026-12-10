@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.OfflinePin
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
@@ -56,6 +57,7 @@ fun ReelsActionsColumn(
     onToggleMute: () -> Unit,
     onShare: () -> Unit,
     likesCount: Long? = null,
+    onOpenHide: (() -> Unit)? = null,
     // B3.3 offline-copy slot (offline playlist only): null hides the slot.
     onToggleOffline: (() -> Unit)? = null,
     isOfflineStored: Boolean = false,
@@ -171,9 +173,23 @@ fun ReelsActionsColumn(
     }
 
     @Composable
+    fun HideItem() {
+        if (onOpenHide != null) {
+            ActionIconItem(
+                icon = Icons.Filled.VisibilityOff,
+                label = stringResource(MR.strings.reels_hide_menu),
+                tint = Color.White,
+                showLabel = showLabels,
+                onClick = onOpenHide,
+            )
+        }
+    }
+
+    @Composable
     fun OfflineItem() {
-        // B3.3 offline copy: download / remove the real local file.
-        if (onToggleOffline != null) {
+        // Show offline-copy slot only when primary download isn't present so the rail never
+        // renders two competing Download icons in the same column.
+        if (onToggleOffline != null && onDownload == null) {
             val offlineLabel = offlineSizeText?.takeIf { it.isNotBlank() }
                 ?: stringResource(
                     if (isOfflineStored) MR.strings.reels_download_saved_short else MR.strings.reels_download_video,
@@ -191,17 +207,20 @@ fun ReelsActionsColumn(
         }
     }
 
+    // Ordered top-to-bottom by one-handed thumb frequency: rare session toggles at top,
+    // frequent Hide & Like right in the bottom thumb zone.
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        LikeItem()
+        SoundItem()
         LandscapeItem()
         DownloadItem()
-        ShareItem()
         OfflineItem()
-        SoundItem()
+        ShareItem()
+        HideItem()
+        LikeItem()
     }
 }
 

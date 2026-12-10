@@ -51,6 +51,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -1288,6 +1289,10 @@ data class ReelsFeedScreen(
                     VerticalPager(
                         state = pagerState,
                         beyondViewportPageCount = 1,
+                        flingBehavior = PagerDefaults.flingBehavior(
+                            state = pagerState,
+                            snapPositionalThreshold = 0.22f,
+                        ),
                         key = { index -> pageKeys.getOrNull(index) ?: index },
                         // The pager lives outside the software rotation, so manual swipes in
                         // landscape fullscreen would land sideways; auto-advance still moves
@@ -1454,7 +1459,12 @@ data class ReelsFeedScreen(
                                 onCodecFallback = { screenModel.codecFallbackForIndex(page) },
                                 playbackSpeed = playbackSpeed,
                                 onPlaybackSpeedChange = { playbackSpeed = it },
-                                isAutoAdvance = state.isAutoAdvance,
+                                isAutoAdvance = state.isAutoAdvance &&
+                                    !moreMenuOpen &&
+                                    !qualityDialogVisible &&
+                                    !state.isSearchBarOpen &&
+                                    !state.isFilterDialogOpen &&
+                                    !state.isSourcePickerOpen,
                                 isCropMode = state.isCropMode,
                                 chromeVisible = chromeVisible && (
                                     page == pagerState.settledPage || page == pagerState.currentPage

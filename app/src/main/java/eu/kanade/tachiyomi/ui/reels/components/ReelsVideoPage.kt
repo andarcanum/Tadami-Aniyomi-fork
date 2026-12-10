@@ -909,9 +909,14 @@ fun ReelsVideoPage(
                 // scrubbing in landscape when landscapePullUpSeekEnabled is active.
                 val fineEnterLiftPx = 32.dp.toPx()
                 val fineExitLiftPx = 10.dp.toPx()
+                val palmEdgeMarginPx = 18.dp.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     if (currentIsTouchLocked) return@awaitEachGesture
+                    // Reject accidental palm/finger rests right on the physical screen bezel.
+                    if (down.position.x < palmEdgeMarginPx || down.position.x > size.width - palmEdgeMarginPx) {
+                        return@awaitEachGesture
+                    }
                     val rate = reelsHoldRate(down.position.x, size.width.toFloat())
                         ?: return@awaitEachGesture
                     val useLandscapeHoldSeek =
@@ -1044,11 +1049,14 @@ fun ReelsVideoPage(
                         }
                     },
                     onDoubleTap = { offset ->
-                        // Left / right thirds seek ±10s, center double-tap likes.
+                        // In landscape or long videos (> 60s), left/right thirds seek ±10s and
+                        // center likes. In short portrait reels (<= 60s), double-tap anywhere likes
+                        // so one-handed right-thumb likes never jump +10s to the end of the clip.
                         val activeDurationSec = currentDurationSec
+                        val allowEdgeSeek = currentIsLandscape || activeDurationSec > 60f
                         val seekDeltaSec = when {
-                            activeDurationSec > 0f && offset.x < size.width / 3f -> -10f
-                            activeDurationSec > 0f && offset.x > size.width * 2f / 3f -> 10f
+                            allowEdgeSeek && activeDurationSec > 0f && offset.x < size.width / 3f -> -10f
+                            allowEdgeSeek && activeDurationSec > 0f && offset.x > size.width * 2f / 3f -> 10f
                             else -> 0f
                         }
                         if (seekDeltaSec != 0f) {
@@ -1080,7 +1088,11 @@ fun ReelsVideoPage(
             isPreload = isPreload,
             isMuted = isMuted,
             isPlaying = isPlaying,
-            isAutoAdvance = isAutoAdvance,
+            isAutoAdvance = isAutoAdvance &&
+                !scrubUiState.isActive &&
+                !drawerOpen &&
+                qualityDialogMode == null &&
+                !showHideDialog,
             isCropMode = isCropMode,
             isStill = declaredStill,
             isMediaUnplayable = mediaPlan == ReelMediaPlan.UNPLAYABLE,
@@ -2109,6 +2121,7 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
             // B3.6: share carries the current playback second for a timeline URL.
             onShare = { onShare(progressState.value * durationSec.coerceAtLeast(0f)) },
             likesCount = item.likesCount,
+            onOpenHide = if (showHideAction) onOpenHideDialog else null,
             onToggleOffline = if (showOfflineAction) onToggleOffline else null,
             isOfflineStored = isOfflineStored,
             landscape = landscape,
