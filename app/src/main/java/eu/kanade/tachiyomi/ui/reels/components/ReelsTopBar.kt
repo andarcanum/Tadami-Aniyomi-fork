@@ -29,7 +29,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
@@ -86,20 +85,16 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
+import eu.kanade.presentation.components.AuroraFrostDialog
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -1022,27 +1017,12 @@ private fun ReelsMoreMenu(
     onClearVideoCache: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val density = LocalDensity.current
-    val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
-    Popup(
-        alignment = Alignment.TopEnd,
-        offset = with(density) { IntOffset(x = 0, y = 52.dp.roundToPx()) },
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true),
+    val iconTint = AuroraTheme.colors.textSecondary
+    AuroraFrostDialog(
+        onDismiss = onDismiss,
+        title = stringResource(MR.strings.reels_more),
+        contentSpacing = 2.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .width(220.dp)
-                // Audit UI (device screenshot): 14 rows overflow the viewport and the popup
-                // clipped its own tail — cap the height to the visible area and scroll.
-                .heightIn(max = (LocalConfiguration.current.screenHeightDp - 96).dp)
-                .clip(RoundedCornerShape(14.dp))
-                .verticalScroll(rememberScrollState())
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                .padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
             // Relocated from the top bar (declutter): favorites & local retrospective actions first.
             MoreMenuSection(stringResource(MR.strings.reels_menu_section_feed))
             MoreMenuRow(
@@ -1407,7 +1387,6 @@ private fun ReelsMoreMenu(
                 checked = null,
                 onClick = onClearVideoCache,
             )
-        }
     }
 }
 
@@ -1422,17 +1401,17 @@ private fun MoreMenuRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         icon()
         Text(
             text = label,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 13.sp,
+            color = AuroraTheme.colors.textPrimary,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 2,
             modifier = Modifier.weight(1f),
@@ -1443,22 +1422,19 @@ private fun MoreMenuRow(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
                     tint = AuroraTheme.colors.accent,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
-        } else {
-            // Audit UI (device screenshot): an unconstrained value Text ("HD (SD в мобильной
-            // сети)") ate the label's whole weight and crushed it into a one-char-per-line
-            // column. Cap the value's width and let it wrap to two lines, right-aligned.
+        } else if (!value.isNullOrBlank()) {
             Text(
-                text = value.orEmpty(),
+                text = value,
                 color = AuroraTheme.colors.accent,
-                fontSize = 12.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.End,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 100.dp),
+                modifier = Modifier.widthIn(max = 120.dp),
             )
         }
     }
@@ -1479,11 +1455,11 @@ private fun formatTopBarTitle(raw: String): String {
 private fun MoreMenuSection(title: String) {
     Text(
         text = title.uppercase(),
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-        fontSize = 10.sp,
+        color = AuroraTheme.colors.textSecondary.copy(alpha = 0.78f),
+        fontSize = 10.5.sp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 0.9.sp,
-        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 2.dp),
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 3.dp),
     )
 }
 
@@ -1515,30 +1491,20 @@ private fun ReelsAccountMenu(
     onOpenFollows: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val density = LocalDensity.current
-    Popup(
-        alignment = Alignment.TopEnd,
-        offset = with(density) { IntOffset(x = 0, y = 52.dp.roundToPx()) },
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true),
+    AuroraFrostDialog(
+        onDismiss = onDismiss,
+        title = stringResource(MR.strings.reels_account),
+        contentSpacing = 2.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .width(220.dp)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                .padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (isLoggedIn && loggedInAccount != null) {
-                Text(
-                    text = stringResource(MR.strings.reels_logged_in_as, loggedInAccount),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                )
-            }
+        if (isLoggedIn && loggedInAccount != null) {
+            Text(
+                text = stringResource(MR.strings.reels_logged_in_as, loggedInAccount),
+                color = AuroraTheme.colors.textSecondary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
             if (showCustomFeedsRow) {
                 HubMenuRow(
                     icon = { HubMenuIcon(Icons.AutoMirrored.Filled.List) },
@@ -1626,7 +1592,6 @@ private fun ReelsAccountMenu(
                     }
                 }
             }
-        }
     }
 }
 
@@ -1695,7 +1660,7 @@ private fun HubMenuIcon(imageVector: ImageVector) {
     Icon(
         imageVector = imageVector,
         contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        tint = AuroraTheme.colors.textSecondary,
         modifier = Modifier.size(18.dp),
     )
 }
@@ -1711,17 +1676,17 @@ private fun HubMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         icon()
         Text(
             text = label,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 13.sp,
+            color = AuroraTheme.colors.textPrimary,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
         )

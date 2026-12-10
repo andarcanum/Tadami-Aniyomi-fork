@@ -2109,7 +2109,6 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
             // B3.6: share carries the current playback second for a timeline URL.
             onShare = { onShare(progressState.value * durationSec.coerceAtLeast(0f)) },
             likesCount = item.likesCount,
-            onOpenHide = if (showHideAction) onOpenHideDialog else null,
             onToggleOffline = if (showOfflineAction) onToggleOffline else null,
             isOfflineStored = isOfflineStored,
             landscape = landscape,

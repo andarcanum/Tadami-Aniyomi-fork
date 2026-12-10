@@ -55,18 +55,7 @@ fun ReelsActionsColumn(
     onToggleLike: () -> Unit,
     onToggleMute: () -> Unit,
     onShare: () -> Unit,
-    // Deprecated duplicate creator follow params kept only for source compatibility;
-    // follow now lives solely next to the author/channel chip in ReelsBottomMeta.
-    @Suppress("UNUSED_PARAMETER")
-    showFollow: Boolean = false,
-    @Suppress("UNUSED_PARAMETER")
-    isFollowing: Boolean = false,
-    @Suppress("UNUSED_PARAMETER")
-    onToggleFollow: () -> Unit = {},
     likesCount: Long? = null,
-    // B3.2 "more / hide" slot kept for call-site source compatibility until Wave 2 cleanup.
-    @Suppress("UNUSED_PARAMETER")
-    onOpenHide: (() -> Unit)? = null,
     // B3.3 offline-copy slot (offline playlist only): null hides the slot.
     onToggleOffline: (() -> Unit)? = null,
     isOfflineStored: Boolean = false,
