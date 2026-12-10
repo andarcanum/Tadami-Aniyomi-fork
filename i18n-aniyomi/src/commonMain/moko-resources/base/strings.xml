@@ -3804,4 +3804,11 @@
     <string name="library_selection_category_progress">%1$s: %2$d of %3$d</string>
     <string name="library_selection_all_short">All</string>
     <string name="library_selection_clear_short">Clear</string>
+
+    <!-- Download retry settings -->
+    <string name="pref_download_retry_category">Automatic retry</string>
+    <string name="pref_download_retry_count">Retry attempts on failure</string>
+    <string name="pref_download_retry_delay">Initial retry delay</string>
+    <string name="pref_download_retry_delay_seconds">%1$d s</string>
+    <string name="pref_download_retry_info">Failed downloads are retried with exponential backoff (up to 60 s). Built-in anime downloads restart from 0% on each retry — use an external downloader for mid-file resume.</string>
 </resources>

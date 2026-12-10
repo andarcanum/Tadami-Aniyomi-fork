@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.download.novel
 
 import android.app.Application
 import eu.kanade.tachiyomi.data.download.DownloadNetworkStatus
+import eu.kanade.tachiyomi.data.download.DownloadRetryPolicy
 import eu.kanade.tachiyomi.data.download.engine.DownloadCompletionTracker
 import eu.kanade.tachiyomi.data.download.engine.DownloadSection
 import eu.kanade.tachiyomi.data.download.engine.DownloadTelemetryEmitter
@@ -531,68 +532,73 @@ object NovelDownloadQueueManager {
         nextTask: NovelQueuedDownload,
         throttleConfig: NovelDownloadThrottleConfig,
     ) {
+        val retryPolicy = DownloadRetryPolicy.from(downloadPreferences)
+        var attempt = 0L
         try {
-            val result = supervisorScope {
-                val downloadJob = async {
-                    when (nextTask.type) {
-                        NovelQueuedDownloadType.ORIGINAL -> {
-                            downloadManager.downloadChapter(
-                                novel = nextTask.novel,
-                                chapter = nextTask.chapter,
-                                fetchTimeoutMillis = throttleConfig.timeoutMs,
-                            )
-                        }
-                        NovelQueuedDownloadType.TRANSLATED -> {
-                            withTimeout(throttleConfig.timeoutMs) {
-                                val format = when (nextTask.format) {
-                                    NovelQueuedDownloadFormat.TXT -> NovelTranslatedDownloadFormat.TXT
-                                    NovelQueuedDownloadFormat.DOCX -> NovelTranslatedDownloadFormat.DOCX
-                                    NovelQueuedDownloadFormat.HTML -> NovelTranslatedDownloadFormat.TXT
+            while (true) {
+                val result = supervisorScope {
+                    val downloadJob = async {
+                        when (nextTask.type) {
+                            NovelQueuedDownloadType.ORIGINAL -> {
+                                downloadManager.downloadChapter(
+                                    novel = nextTask.novel,
+                                    chapter = nextTask.chapter,
+                                    fetchTimeoutMillis = throttleConfig.timeoutMs,
+                                )
+                            }
+                            NovelQueuedDownloadType.TRANSLATED -> {
+                                withTimeout(throttleConfig.timeoutMs) {
+                                    val format = when (nextTask.format) {
+                                        NovelQueuedDownloadFormat.TXT -> NovelTranslatedDownloadFormat.TXT
+                                        NovelQueuedDownloadFormat.DOCX -> NovelTranslatedDownloadFormat.DOCX
+                                        NovelQueuedDownloadFormat.HTML -> NovelTranslatedDownloadFormat.TXT
+                                    }
+                                    translatedDownloadManager
+                                        .exportTranslatedChapter(nextTask.novel, nextTask.chapter, format)
+                                        .isSuccess
                                 }
-                                translatedDownloadManager
-                                    .exportTranslatedChapter(nextTask.novel, nextTask.chapter, format)
-                                    .isSuccess
                             }
                         }
                     }
-                }
-                runtimeState.registerActiveDownload(nextTask.taskId, downloadJob)
-                try {
-                    runCatching { downloadJob.await() }
-                } finally {
-                    runtimeState.clearActiveDownload(nextTask.taskId, downloadJob)
-                }
-            }
-
-            val canceled = runtimeState.consumeCanceled(nextTask.taskId)
-            if (canceled) {
-                if (nextTask.type == NovelQueuedDownloadType.ORIGINAL) {
-                    downloadManager.deleteChapter(nextTask.novel, nextTask.chapter.id)
-                } else {
-                    val format = when (nextTask.format) {
-                        NovelQueuedDownloadFormat.TXT -> NovelTranslatedDownloadFormat.TXT
-                        NovelQueuedDownloadFormat.DOCX -> NovelTranslatedDownloadFormat.DOCX
-                        NovelQueuedDownloadFormat.HTML -> NovelTranslatedDownloadFormat.TXT
+                    runtimeState.registerActiveDownload(nextTask.taskId, downloadJob)
+                    try {
+                        runCatching { downloadJob.await() }
+                    } finally {
+                        runtimeState.clearActiveDownload(nextTask.taskId, downloadJob)
                     }
-                    translatedDownloadManager.deleteTranslatedChapter(
-                        novel = nextTask.novel,
-                        chapter = nextTask.chapter,
-                        format = format,
-                    )
                 }
-                removeTask(nextTask.taskId)
-                return
-            }
 
-            val success = result.getOrElse { false }
-            if (success) {
-                removeTask(nextTask.taskId)
-                completionTracker.recordCompletion(DownloadSection.NOVEL)
-                achievementHandler.trackFeatureUsed(AchievementEvent.Feature.DOWNLOAD)
-                logcat(LogPriority.DEBUG) {
-                    "Novel queue task completed: taskId=${nextTask.taskId}, novel=${nextTask.novel.id}, chapter=${nextTask.chapter.id}"
+                val canceled = runtimeState.consumeCanceled(nextTask.taskId)
+                if (canceled) {
+                    if (nextTask.type == NovelQueuedDownloadType.ORIGINAL) {
+                        downloadManager.deleteChapter(nextTask.novel, nextTask.chapter.id)
+                    } else {
+                        val format = when (nextTask.format) {
+                            NovelQueuedDownloadFormat.TXT -> NovelTranslatedDownloadFormat.TXT
+                            NovelQueuedDownloadFormat.DOCX -> NovelTranslatedDownloadFormat.DOCX
+                            NovelQueuedDownloadFormat.HTML -> NovelTranslatedDownloadFormat.TXT
+                        }
+                        translatedDownloadManager.deleteTranslatedChapter(
+                            novel = nextTask.novel,
+                            chapter = nextTask.chapter,
+                            format = format,
+                        )
+                    }
+                    removeTask(nextTask.taskId)
+                    return
                 }
-            } else {
+
+                val success = result.getOrElse { false }
+                if (success) {
+                    removeTask(nextTask.taskId)
+                    completionTracker.recordCompletion(DownloadSection.NOVEL)
+                    achievementHandler.trackFeatureUsed(AchievementEvent.Feature.DOWNLOAD)
+                    logcat(LogPriority.DEBUG) {
+                        "Novel queue task completed: taskId=${nextTask.taskId}, novel=${nextTask.novel.id}, chapter=${nextTask.chapter.id}"
+                    }
+                    return
+                }
+
                 val exception = result.exceptionOrNull()
                 val queueSnapshot = state.value
                 val networkAvailable = currentNetworkStatus() == DownloadNetworkStatus.Available
@@ -610,6 +616,25 @@ object NovelDownloadQueueManager {
                     }
                     return
                 }
+
+                if (retryPolicy.shouldRetry(attempt, exception)) {
+                    val backoffMs = retryPolicy.backoffDelayMs(attempt)
+                    logcat(LogPriority.WARN, exception) {
+                        "Novel queue task attempt ${attempt + 1} failed (taskId=${nextTask.taskId}), retrying in ${backoffMs}ms"
+                    }
+                    val allowedToContinue = delayWhileQueueAllows(nextTask.taskId, backoffMs)
+                    if (!allowedToContinue) {
+                        removeTask(nextTask.taskId)
+                        return
+                    }
+                    if (!state.value.isRunning) {
+                        markTaskStatus(nextTask.taskId, NovelQueuedDownloadStatus.QUEUED)
+                        return
+                    }
+                    attempt++
+                    continue
+                }
+
                 val message = exception?.message
                 markTaskFailed(nextTask.taskId, message ?: "Download failed")
                 logcat(LogPriority.WARN) {
@@ -619,6 +644,7 @@ object NovelDownloadQueueManager {
                 logcat(LogPriority.DEBUG) {
                     "Novel queue failure cooldown for ${throttleConfig.failureCooldownMs}ms (taskId=${nextTask.taskId})"
                 }
+                return
             }
         } catch (e: Exception) {
             if (e is CancellationException) {

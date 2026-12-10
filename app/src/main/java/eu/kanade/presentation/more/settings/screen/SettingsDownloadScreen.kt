@@ -32,6 +32,7 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.SettingsUiStyle
 import eu.kanade.presentation.more.settings.widget.DiscreteSliderPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TriStateListDialog
+import eu.kanade.tachiyomi.data.download.DownloadRetryPolicy
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentMapOf
@@ -160,6 +161,7 @@ object SettingsDownloadScreen : SearchableSettings {
                 allNovelCategories = allNovelCategories.toCategoryList().toImmutableList(),
             ),
             getDownloadAheadGroup(downloadPreferences = downloadPreferences),
+            getDownloadRetryGroup(downloadPreferences = downloadPreferences),
             getExternalDownloaderGroup(
                 downloadPreferences = downloadPreferences,
                 basePreferences = basePreferences,
@@ -480,6 +482,41 @@ object SettingsDownloadScreen : SearchableSettings {
                 ),
                 Preference.PreferenceItem.InfoPreference(
                     stringResource(AYMR.strings.download_ahead_info),
+                ),
+            ),
+        )
+    }
+
+    @Composable
+    private fun getDownloadRetryGroup(
+        downloadPreferences: DownloadPreferences,
+    ): Preference.PreferenceGroup {
+        val retryCount by downloadPreferences.downloadRetryCount().collectAsStateWithLifecycle()
+        val offLabel = stringResource(MR.strings.off)
+        return Preference.PreferenceGroup(
+            title = stringResource(AYMR.strings.pref_download_retry_category),
+            preferenceItems = persistentListOf(
+                Preference.PreferenceItem.ListPreference(
+                    preference = downloadPreferences.downloadRetryCount(),
+                    entries = DownloadRetryPolicy.RETRY_COUNT_OPTIONS
+                        .associateWith { count ->
+                            if (count == 0) offLabel else count.toString()
+                        }
+                        .toImmutableMap(),
+                    title = stringResource(AYMR.strings.pref_download_retry_count),
+                ),
+                Preference.PreferenceItem.ListPreference(
+                    preference = downloadPreferences.downloadRetryDelaySeconds(),
+                    entries = DownloadRetryPolicy.RETRY_DELAY_SECONDS_OPTIONS
+                        .associateWith { seconds ->
+                            stringResource(AYMR.strings.pref_download_retry_delay_seconds, seconds)
+                        }
+                        .toImmutableMap(),
+                    title = stringResource(AYMR.strings.pref_download_retry_delay),
+                    enabled = retryCount > 0,
+                ),
+                Preference.PreferenceItem.InfoPreference(
+                    stringResource(AYMR.strings.pref_download_retry_info),
                 ),
             ),
         )

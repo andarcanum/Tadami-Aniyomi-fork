@@ -88,6 +88,8 @@ class DownloadPreferences(
     fun pageDownloadConcurrency() = preferenceStore.getInt("download_page_concurrency", 2)
     fun novelDownloadConcurrency() = preferenceStore.getInt("novel_download_concurrency", 3)
     fun downloadSpeedLimit() = preferenceStore.getInt("download_speed_limit", 0)
+    fun downloadRetryCount() = preferenceStore.getInt("download_retry_count", 3)
+    fun downloadRetryDelaySeconds() = preferenceStore.getInt("download_retry_delay_seconds", 2)
 
     fun novelDownloadDelayMs() = preferenceStore.getInt("novel_download_delay_ms", 1_200)
 
