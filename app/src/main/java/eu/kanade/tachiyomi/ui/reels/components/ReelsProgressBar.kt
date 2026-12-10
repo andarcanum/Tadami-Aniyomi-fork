@@ -93,7 +93,7 @@ fun ReelsProgressBar(
         } else if (chromeVisible) {
             4.dp
         } else {
-            3.dp
+            2.dp
         },
         label = "progress_bar_height",
     )
@@ -211,9 +211,11 @@ fun ReelsProgressBar(
                 .height(barHeight),
         ) {
             val corner = CornerRadius(size.height / 2f, size.height / 2f)
+            val trackAlpha = if (chromeVisible || effectiveDragging) 0.22f else 0.14f
+            val fillAlpha = if (chromeVisible || effectiveDragging) 1f else 0.78f
             // Base Track
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.22f),
+                color = Color.White.copy(alpha = trackAlpha),
                 cornerRadius = corner,
             )
 
@@ -221,7 +223,7 @@ fun ReelsProgressBar(
             val effectiveBufferFraction = (bufferFractionState?.value ?: bufferFraction).coerceIn(0f, 1f)
             if (effectiveBufferFraction > 0f) {
                 drawRoundRect(
-                    color = Color.White.copy(alpha = 0.35f),
+                    color = Color.White.copy(alpha = if (chromeVisible || effectiveDragging) 0.35f else 0.22f),
                     size = Size(size.width * effectiveBufferFraction, size.height),
                     cornerRadius = corner,
                 )
@@ -235,7 +237,7 @@ fun ReelsProgressBar(
             }
             if (currentFraction > 0f) {
                 drawRoundRect(
-                    color = accentColor,
+                    color = accentColor.copy(alpha = fillAlpha),
                     size = Size(size.width * currentFraction, size.height),
                     cornerRadius = corner,
                 )

@@ -13,9 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -386,6 +384,7 @@ fun ReelsVideoPage(
     // a slot for a different item after a feed reset); values read inside the gesture must
     // not be captured from the composition that launched it.
     val currentOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+    val currentOnToggleChrome by rememberUpdatedState(onToggleChrome)
     val currentOnLike by rememberUpdatedState(onLike)
     val currentOnFirstFramePresented by rememberUpdatedState(onFirstFramePresented)
     val currentOnPlayingStateChanged by rememberUpdatedState(onPlayingStateChanged)
@@ -1041,7 +1040,7 @@ fun ReelsVideoPage(
                         // never use a sticky boolean that stays true when consume() cancels tap.
                         val sinceHold = SystemClock.elapsedRealtime() - lastHoldEndedAtMs
                         if (heldRate == null && !isPinchZooming && sinceHold >= HOLD_TAP_SUPPRESS_MS) {
-                            currentOnTogglePlayPause()
+                            currentOnToggleChrome()
                         }
                     },
                     onDoubleTap = { offset ->
@@ -1221,17 +1220,14 @@ fun ReelsVideoPage(
 
         // 3. Center transport / Play-Pause overlay
         AnimatedVisibility(
-            visible = if (isLandscape) {
-                (chromeVisible || !isPlaying) &&
-                    heldRate == null &&
-                    !drawerOpen &&
-                    qualityDialogMode == null &&
-                    !isInPictureInPicture
-            } else {
-                !isPlaying && !isInPictureInPicture
-            },
-            enter = fadeIn() + scaleIn(initialScale = 0.8f),
-            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+            visible = (effectiveChromeVisible || !isPlaying) &&
+                heldRate == null &&
+                !drawerOpen &&
+                qualityDialogMode == null &&
+                !isInPictureInPicture &&
+                !scrubUiState.isActive,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(200)),
             modifier = Modifier.align(Alignment.Center),
         ) {
             if (isLandscape) {
@@ -1250,9 +1246,10 @@ fun ReelsVideoPage(
             } else {
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(64.dp)
+                        .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = currentOnTogglePlayPause)
-                        .background(Color.Black.copy(alpha = 0.55f), shape = CircleShape),
+                        .background(Color.Black.copy(alpha = 0.48f), shape = CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -1260,8 +1257,8 @@ fun ReelsVideoPage(
                         contentDescription = stringResource(
                             if (!isPlaying) MR.strings.action_play else MR.strings.action_pause,
                         ),
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(40.dp),
+                        tint = Color.White.copy(alpha = 0.94f),
+                        modifier = Modifier.size(36.dp),
                     )
                 }
             }
@@ -1439,6 +1436,7 @@ fun ReelsVideoPage(
                     ReelsPortraitControlsOverlay(
                         item = item,
                         effectiveChromeVisible = effectiveChromeVisible,
+                        isPinchZooming = isPinchZooming,
                         scrubUiState = scrubUiState,
                         progressState = progressState,
                         bufferFractionState = bufferFractionState,
@@ -1861,8 +1859,8 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
     // Landscape TopBar
     AnimatedVisibility(
         visible = effectiveChromeVisible || isSearchBarOpen,
-        enter = fadeIn() + slideInVertically { -it },
-        exit = fadeOut() + slideOutVertically { -it },
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(200)),
         modifier = Modifier.align(Alignment.TopCenter),
     ) {
         ReelsLandscapeTopBar(
@@ -1896,8 +1894,8 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
     // Landscape Compact Bottom Meta (bottom-start, above the 2-row Unified Cinema Console)
     AnimatedVisibility(
         visible = effectiveChromeVisible && !scrubUiState.isActive,
-        enter = fadeIn() + slideInVertically { it },
-        exit = fadeOut() + slideOutVertically { it },
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(200)),
         modifier = Modifier.align(Alignment.BottomStart),
     ) {
         ReelsBottomMeta(
@@ -1926,8 +1924,8 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
     // Landscape Bottom Unified Cinema Console (Seekbar + 36dp Unified Control Deck)
     AnimatedVisibility(
         visible = effectiveChromeVisible,
-        enter = fadeIn() + slideInVertically { it },
-        exit = fadeOut() + slideOutVertically { it },
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(200)),
         modifier = Modifier.align(Alignment.BottomCenter),
     ) {
         ReelsLandscapeScrubberDock(
@@ -2052,6 +2050,7 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
 private fun BoxScope.ReelsPortraitControlsOverlay(
     item: ShortVideoItem,
     effectiveChromeVisible: Boolean,
+    isPinchZooming: Boolean,
     scrubUiState: ReelsScrubUiState,
     progressState: State<Float>,
     bufferFractionState: State<Float>,
@@ -2095,8 +2094,8 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
     val controlsBottomPadding = safeBottomInset + 48.dp
     AnimatedVisibility(
         visible = effectiveChromeVisible,
-        enter = fadeIn() + slideInHorizontally { it },
-        exit = fadeOut() + slideOutHorizontally { it },
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(200)),
         modifier = Modifier.align(Alignment.BottomEnd),
     ) {
         ReelsActionsColumn(
@@ -2133,8 +2132,8 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
     // Portrait Bottom Meta info
     AnimatedVisibility(
         visible = effectiveChromeVisible && !scrubUiState.isActive,
-        enter = fadeIn() + slideInVertically { it },
-        exit = fadeOut() + slideOutVertically { it },
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(200)),
         modifier = Modifier.align(Alignment.BottomStart),
     ) {
         ReelsBottomMeta(
@@ -2158,11 +2157,12 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
         )
     }
 
-    // Portrait Interactive Scrubber / Seek Bar (Aurora style)
+    // Portrait Interactive Scrubber / Seek Bar: stays as a 2dp hairline when HUD is hidden
+    // so playback progress remains visible and immediately scrubbable without pausing.
     AnimatedVisibility(
-        visible = effectiveChromeVisible,
-        enter = fadeIn() + slideInVertically { it },
-        exit = fadeOut() + slideOutVertically { it },
+        visible = !isPinchZooming,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(200)),
         modifier = Modifier.align(Alignment.BottomCenter),
     ) {
         ReelsProgressBar(

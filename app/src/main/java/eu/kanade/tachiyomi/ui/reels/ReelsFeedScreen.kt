@@ -18,6 +18,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -41,6 +42,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -671,6 +673,9 @@ data class ReelsFeedScreen(
         // Immersive chrome and the open settings block survive a configuration recreation:
         // the settings hold pins playback, and losing it would silently resume the reel.
         var chromeVisible by rememberSaveable { mutableStateOf(true) }
+        var chromeInteractionNonce by remember { mutableIntStateOf(0) }
+        var touchLockHintVisible by remember { mutableStateOf(false) }
+        var touchLockHintNonce by remember { mutableIntStateOf(0) }
         // Device UX: the ⋮ settings block holds playback and pins the chrome while open.
         var moreMenuOpen by rememberSaveable { mutableStateOf(false) }
         // Track open page overlays by pageKey so a neighbor card leaving composition can never
@@ -845,13 +850,14 @@ data class ReelsFeedScreen(
             }
         }
 
-        // Immersive: auto-hide the top bar after 3s of ACTUAL playback; any tap reveals it.
+        // Immersive: auto-hide chrome after 2.5s of ACTUAL playback; any tap toggles it.
         // Device report: gating on the play INTENT (state.isPlaying, true by default) hid the
         // chrome while the feed was errored or stalled — with nothing playing the user could
         // not reach retry or the source switcher and had to re-enter the screen, racing the
         // next hide. Only hide while a reel really plays and the feed is healthy.
         LaunchedEffect(
             chromeVisible,
+            chromeInteractionNonce,
             state.isActuallyPlaying,
             state.isLoading,
             state.error,
@@ -874,9 +880,21 @@ data class ReelsFeedScreen(
                     blockingSurfaceOpen = moreMenuOpen || qualityDialogVisible || state.isSearchBarOpen,
                 )
             ) {
-                delay(3000)
+                delay(2500)
                 chromeVisible = false
             }
+        }
+
+        // Touch-lock hint auto-hides after 2.5s so the video stays completely unobstructed;
+        // any tap on the locked shield briefly reveals the unlock pill again.
+        LaunchedEffect(touchLocked, touchLockHintNonce) {
+            if (!touchLocked) {
+                touchLockHintVisible = false
+                return@LaunchedEffect
+            }
+            touchLockHintVisible = true
+            delay(2500)
+            touchLockHintVisible = false
         }
 
         // Device UX: opening the ⋮ settings block pauses playback and pins the chrome;
@@ -1485,6 +1503,7 @@ data class ReelsFeedScreen(
                                 },
                                 onTogglePlayPause = {
                                     chromeVisible = true
+                                    chromeInteractionNonce++
                                     screenModel.togglePlayPause()
                                 },
                                 onToggleLike = { screenModel.toggleLike(item, page) },
@@ -1643,7 +1662,10 @@ data class ReelsFeedScreen(
                                         }
                                     }
                                 },
-                                onScrubStart = { chromeVisible = true },
+                                onScrubStart = {
+                                    chromeVisible = true
+                                    chromeInteractionNonce++
+                                },
                                 onVisitStarted = pageCallbacks::onVisitStarted,
                                 onFirstFramePresented = { videoId ->
                                     firstFrameReadyVideoId = videoId
@@ -1791,7 +1813,10 @@ data class ReelsFeedScreen(
                                         else -> navigator.pop()
                                     }
                                 },
-                                onToggleChrome = { chromeVisible = !chromeVisible },
+                                onToggleChrome = {
+                                    chromeVisible = !chromeVisible
+                                    if (chromeVisible) chromeInteractionNonce++
+                                },
                                 headers = screenModel.playbackHeaders(slotSourceId),
                                 playbackHeadersProvider = { screenModel.playbackHeaders(slotSourceId) },
                             )
@@ -1906,6 +1931,8 @@ data class ReelsFeedScreen(
                             state.isSourcePickerOpen || state.isLoginDialogOpen || state.isCustomFeedsOpen ||
                             state.isWebLoginDialogOpen
                         ),
+                enter = fadeIn(tween(150)),
+                exit = fadeOut(tween(200)),
                 modifier = Modifier.align(Alignment.TopCenter),
             ) {
                 val activeSlotSourceId = state.slotSourceId(state.activeIndex)
@@ -2449,44 +2476,69 @@ data class ReelsFeedScreen(
                 modifier = Modifier.align(Alignment.BottomCenter),
             )
 
-            // B3 touch lock: a full-screen input shield ABOVE every control. Taps/gestures die
-            // here (the pager swipe is additionally disabled); a long-press or pill tap unlocks.
+            // B3 touch lock: a transparent input shield ABOVE every control so video stays bright
+            // and unobstructed; tapping briefly reveals the unlock pill, and pill tap or long-press unlocks.
             if (touchLocked) {
+                val auroraColors = AuroraTheme.colors
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Color.Black.copy(alpha = 0.35f))
                         .pointerInput(Unit) {
                             detectTapGestures(
-                                onTap = { },
-                                onDoubleTap = { },
+                                onTap = { touchLockHintNonce++ },
+                                onDoubleTap = { touchLockHintNonce++ },
                                 onLongPress = { touchLocked = false },
                             )
                         },
-                    contentAlignment = Alignment.Center,
+                    contentAlignment = Alignment.BottomCenter,
                 ) {
-                    Row(
+                    AnimatedVisibility(
+                        visible = touchLockHintVisible,
+                        enter = fadeIn(tween(150)),
+                        exit = fadeOut(tween(200)),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFF141822).copy(alpha = 0.88f))
-                            .border(1.dp, AuroraTheme.colors.accent.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                            .clickable { touchLocked = false }
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            .navigationBarsPadding()
+                            .padding(bottom = 32.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = stringResource(MR.strings.reels_touch_lock),
-                            tint = AuroraTheme.colors.accent,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = stringResource(MR.strings.reels_touch_lock_hint),
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
+                        val pillShape = RoundedCornerShape(999.dp)
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(
+                                    if (auroraColors.isEInk) {
+                                        auroraColors.surface
+                                    } else {
+                                        auroraColors.cardBackground.copy(alpha = 0.88f)
+                                    },
+                                    pillShape,
+                                )
+                                .border(
+                                    1.dp,
+                                    if (auroraColors.isEInk) {
+                                        auroraColors.textPrimary.copy(alpha = 0.4f)
+                                    } else {
+                                        auroraColors.accent.copy(alpha = 0.5f)
+                                    },
+                                    pillShape,
+                                )
+                                .clickable { touchLocked = false }
+                                .padding(horizontal = 20.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Lock,
+                                contentDescription = stringResource(MR.strings.reels_touch_lock),
+                                tint = auroraColors.accent,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Text(
+                                text = stringResource(MR.strings.reels_touch_lock_hint),
+                                color = if (auroraColors.isEInk) auroraColors.textPrimary else Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
             }
