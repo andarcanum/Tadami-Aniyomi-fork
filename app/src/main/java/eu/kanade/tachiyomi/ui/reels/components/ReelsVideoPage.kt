@@ -1246,14 +1246,14 @@ fun ReelsVideoPage(
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             animateZoomTo(1f, true)
                         } else {
-                            // In landscape or long videos (> 60s), left/right thirds seek ±10s and
-                            // center likes. In short portrait reels (<= 60s), double-tap anywhere likes
-                            // so one-handed right-thumb likes never jump +10s to the end of the clip.
+                            // Consistent double-tap zones in both portrait and landscape:
+                            // left/right thirds seek (±10s, or ±5s on clips shorter than 20s),
+                            // and the center third always likes.
                             val activeDurationSec = currentDurationSec
-                            val allowEdgeSeek = currentIsLandscape || activeDurationSec > 60f
+                            val seekStepSec = if (activeDurationSec in 0.1f..19.9f) 5f else 10f
                             val seekDeltaSec = when {
-                                allowEdgeSeek && activeDurationSec > 0f && tapOffset.x < size.width / 3f -> -10f
-                                allowEdgeSeek && activeDurationSec > 0f && tapOffset.x > size.width * 2f / 3f -> 10f
+                                activeDurationSec > 0f && tapOffset.x < size.width / 3f -> -seekStepSec
+                                activeDurationSec > 0f && tapOffset.x > size.width * 2f / 3f -> seekStepSec
                                 else -> 0f
                             }
                             if (seekDeltaSec != 0f) {
