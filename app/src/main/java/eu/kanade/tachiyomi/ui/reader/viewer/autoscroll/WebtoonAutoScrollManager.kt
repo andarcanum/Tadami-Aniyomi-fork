@@ -78,10 +78,8 @@ class WebtoonAutoScrollManager(
      * @return The scroll speed in pixels per second.
      */
     private fun calculateScrollSpeedPxPerSecond(speed: Int): Float {
-        // Speed 1 = 90 px/s, Speed 100 = 600 px/s
-        // (Matches the previous frame-based values calibrated at 60fps.)
-        val clampedSpeed = speed.coerceIn(1, 100)
-        return 90f + (clampedSpeed - 1) * (510f / 99f)
+        val density = recyclerView.resources.displayMetrics.density
+        return AutoScrollControlLogic.webtoonSpeedPxPerSecond(speed, density)
     }
 
     override fun setCooldown(delayMs: Long) {
@@ -92,7 +90,7 @@ class WebtoonAutoScrollManager(
 
     override fun start(speed: Int?) {
         if (speed != null) {
-            _state.update { it.copy(speed = speed.coerceIn(1, 100)) }
+            _state.update { it.copy(speed = AutoScrollControlLogic.clampSpeed(speed)) }
         }
 
         if (_state.value.isActive) {
@@ -141,7 +139,7 @@ class WebtoonAutoScrollManager(
     }
 
     override fun setSpeed(speed: Int) {
-        val clampedSpeed = speed.coerceIn(1, 100)
+        val clampedSpeed = AutoScrollControlLogic.clampSpeed(speed)
         if (_state.value.speed == clampedSpeed) return
         _state.update { it.copy(speed = clampedSpeed) }
         logcat { "WebtoonAutoScrollManager speed set to $clampedSpeed" }

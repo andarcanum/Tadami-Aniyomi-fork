@@ -64,6 +64,7 @@ import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.reader.components.ChapterNavigator
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
+import eu.kanade.tachiyomi.ui.reader.viewer.autoscroll.AutoScrollControlLogic
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
 import kotlinx.collections.immutable.persistentListOf
@@ -499,16 +500,22 @@ private fun AutoScrollControlsPanel(
         Slider(
             value = autoScrollSpeed.toFloat(),
             onValueChange = { onSpeedChange(it.toInt()) },
-            valueRange = 1f..100f,
+            valueRange = AutoScrollControlLogic.MIN_SPEED.toFloat()..AutoScrollControlLogic.MAX_SPEED.toFloat(),
             modifier = Modifier.fillMaxWidth(),
         )
 
         if (isPagerViewer) {
-            Text(
-                text = stringResource(
+            val delayMs = AutoScrollControlLogic.pagerDelayMs(autoScrollSpeed)
+            val pageTimeLabel = if (delayMs >= 1_000L) {
+                stringResource(
                     AYMR.strings.reader_auto_scroll_page_time,
-                    autoScrollPageDelayMs(autoScrollSpeed) / 1000,
-                ),
+                    (delayMs + 500L) / 1_000L,
+                )
+            } else {
+                "~${AutoScrollControlLogic.formatCompactBadge(autoScrollSpeed, isPagerMode = true)}"
+            }
+            Text(
+                text = pageTimeLabel,
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 modifier = Modifier.align(Alignment.CenterHorizontally),
@@ -574,9 +581,4 @@ private fun AutoScrollControlsPanel(
             )
         }
     }
-}
-
-private fun autoScrollPageDelayMs(speed: Int): Long {
-    val clamped = speed.coerceIn(1, 100)
-    return (10_000 - (clamped - 1) * 80).toLong().coerceIn(2_000L, 10_000L)
 }
