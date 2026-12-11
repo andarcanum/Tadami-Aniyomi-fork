@@ -18,6 +18,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -43,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -52,6 +55,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -65,7 +69,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.outlined.AddCircle
 import androidx.compose.material.icons.outlined.Collections
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -99,6 +102,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -111,6 +115,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.view.WindowCompat
@@ -129,6 +134,9 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.transformations
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.presentation.components.AuroraFrostCancel
+import eu.kanade.presentation.components.AuroraFrostConfirm
+import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.animesource.model.CustomFeedRef
 import eu.kanade.tachiyomi.animesource.model.FeedCategory
@@ -137,6 +145,10 @@ import eu.kanade.tachiyomi.animesource.model.ShortVideoItem
 import eu.kanade.tachiyomi.ui.browse.anime.source.browse.SourceFilterAnimeDialog
 import eu.kanade.tachiyomi.ui.reels.ReelsFeedScreenModel.OfflineCopyResult
 import eu.kanade.tachiyomi.ui.reels.components.CfBootstrapWebView
+import eu.kanade.tachiyomi.ui.reels.components.ReelsApertureDeck
+import eu.kanade.tachiyomi.ui.reels.components.ReelsApertureDeckActions
+import eu.kanade.tachiyomi.ui.reels.components.ReelsApertureDeckState
+import eu.kanade.tachiyomi.ui.reels.components.ReelsApertureDeckTab
 import eu.kanade.tachiyomi.ui.reels.components.ReelsBlockedTagsSheet
 import eu.kanade.tachiyomi.ui.reels.components.ReelsContentPreferencesSheet
 import eu.kanade.tachiyomi.ui.reels.components.ReelsCustomFeedsSheet
@@ -173,12 +185,11 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
-import tachiyomi.presentation.core.screens.LoadingScreen
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import java.io.Serializable
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.grid.items as gridItems
 
 internal fun reelsDownloadKey(sourceId: Long, videoId: String): String = "$sourceId:$videoId"
@@ -359,23 +370,17 @@ data class ReelsFeedScreen(
             }
         }
         val isIncognito by incognitoFlow.collectAsStateWithLifecycle(false)
-        // B2: the More-menu row shows the live countdown (mm:ss), the armed end-of-video
-        // mode, or Off.
-        val sleepTimerValue = when {
-            state.sleepAtVideoEnd -> stringResource(MR.strings.reels_sleep_timer_end_video)
-            state.sleepTimerRemainingSec > 0 -> String.format(
-                java.util.Locale.getDefault(),
-                "%d:%02d",
-                state.sleepTimerRemainingSec / 60,
-                state.sleepTimerRemainingSec % 60,
-            )
-            else -> stringResource(MR.strings.reels_off_short)
-        }
         // Contract v23: album-capable sources answer search with an album directory — the
         // screen renders album cards instead of the video pager for such queries.
         val albumMode = state.albumSearchCapable && state.searchQuery.isNotBlank()
         // Audit H8: the offline-copy quota usage, refreshed on entry and after every change.
         var offlineUsedBytes by remember { mutableLongStateOf(0L) }
+        val offlineUsedText = remember(context, offlineUsedBytes) {
+            Formatter.formatFileSize(context, offlineUsedBytes)
+        }
+        val offlineUsedFraction = remember(offlineUsedBytes) {
+            (offlineUsedBytes.toFloat() / ReelsOfflineStore.MAX_OFFLINE_BYTES.toFloat()).coerceIn(0f, 1f)
+        }
         // Double-tap guard: one download/removal at a time (the store survives races, but a
         // second concurrent download of the same reel would burn traffic for nothing).
         var offlineBusy by remember { mutableStateOf(false) }
@@ -612,6 +617,65 @@ data class ReelsFeedScreen(
                 if (result == SnackbarResult.ActionPerformed) screenModel.undoHide(token)
             }
         }
+        fun toggleOfflineCopyFor(item: ShortVideoItem, page: Int) {
+            if (offlineBusy) return
+            offlineBusy = true
+            coroutineScope.launch {
+                try {
+                    val result = screenModel.toggleOfflineCopy(item, page)
+                    offlineUsedBytes = screenModel.offlineUsedBytes()
+                    val message = when (result) {
+                        OfflineCopyResult.SAVED -> offlineSavedMessage
+                        OfflineCopyResult.REMOVED -> offlineRemovedMessage
+                        OfflineCopyResult.FAILED_QUOTA -> offlineQuotaMessage
+                        OfflineCopyResult.FAILED_NETWORK -> offlineNetworkMessage
+                        OfflineCopyResult.FAILED_UNSUPPORTED -> offlineUnsupportedMessage
+                    }
+                    snackbarHostState.showSnackbar(message)
+                } finally {
+                    offlineBusy = false
+                }
+            }
+        }
+        fun cycleSleepTimer() {
+            val remainingSec = screenModel.sleepTimerRemainingSec.value
+            val sleepAtVideoEnd = screenModel.state.value.sleepAtVideoEnd
+            screenModel.setSleepTimer(
+                when {
+                    remainingSec == 0 && !sleepAtVideoEnd ->
+                        ReelsFeedScreenModel.SleepTimerOption.END_OF_VIDEO
+                    sleepAtVideoEnd ->
+                        ReelsFeedScreenModel.SleepTimerOption.M15
+                    remainingSec in 1..(15 * 60) ->
+                        ReelsFeedScreenModel.SleepTimerOption.M30
+                    remainingSec in (15 * 60 + 1)..(30 * 60) ->
+                        ReelsFeedScreenModel.SleepTimerOption.M60
+                    else ->
+                        ReelsFeedScreenModel.SleepTimerOption.OFF
+                },
+            )
+        }
+        fun clearVideoCache() {
+            coroutineScope.launch {
+                val freed = withContext(Dispatchers.IO) { clearReelsVideoCache(context) }
+                snackbarHostState.showSnackbar(
+                    context.stringResource(
+                        MR.strings.reels_video_cache_cleared,
+                        Formatter.formatFileSize(context, freed),
+                    ),
+                )
+            }
+        }
+        fun openFilterSheet() {
+            if (
+                state.mode == ReelsFeedScreenModel.FeedMode.NICHE ||
+                state.mode == ReelsFeedScreenModel.FeedMode.CREATOR
+            ) {
+                screenModel.toggleNicheFilterSheet(true)
+            } else {
+                screenModel.toggleFilterDialog(true)
+            }
+        }
         // Preload gating must be reactive: a plain context call here would be recomputed
         // (stale) on every recomposition instead of tracking network changes. Transport
         // (Wi-Fi) and cost (metered) are tracked separately — a metered hotspot is not
@@ -679,6 +743,17 @@ data class ReelsFeedScreen(
         var touchLockHintNonce by remember { mutableIntStateOf(0) }
         // Device UX: the ⋮ settings block holds playback and pins the chrome while open.
         var moreMenuOpen by rememberSaveable { mutableStateOf(false) }
+        var apertureDeckOpen by rememberSaveable { mutableStateOf(false) }
+        var apertureDeckTab by rememberSaveable { mutableStateOf(ReelsApertureDeckTab.NOW) }
+        var isActivePageScrubbing by remember { mutableStateOf(false) }
+        var deckHideDialogItem by remember { mutableStateOf<ShortVideoItem?>(null) }
+        var deckHideDialogPage by remember { mutableIntStateOf(0) }
+        var deckConfirmLogout by remember { mutableStateOf(false) }
+        var pagerStateRef by remember { mutableStateOf<PagerState?>(null) }
+        val isAnyFilterActive = (
+            state.mode == ReelsFeedScreenModel.FeedMode.NICHE ||
+                state.mode == ReelsFeedScreenModel.FeedMode.CREATOR
+            ) && state.nicheLocalFilter.isActive
         // Track open page overlays by pageKey so a neighbor card leaving composition can never
         // overwrite the active card's open quality dialog or drawer.
         val openOverlayPages = remember { mutableStateSetOf<String>() }
@@ -745,6 +820,11 @@ data class ReelsFeedScreen(
             if (windowIsLandscape || inPictureInPicture) {
                 moreMenuOpen = false
                 portraitHideTarget = null
+            }
+            if (inPictureInPicture) {
+                apertureDeckOpen = false
+                deckHideDialogItem = null
+                isActivePageScrubbing = false
             }
         }
 
@@ -865,12 +945,13 @@ data class ReelsFeedScreen(
             state.errorRes,
             state.items.size,
             moreMenuOpen,
+            apertureDeckOpen,
             qualityDialogVisible,
             state.isSearchBarOpen,
         ) {
             // Device UX: an open settings block or search field never auto-hides the chrome;
             // closing restarts the countdown.
-            if (moreMenuOpen || qualityDialogVisible || state.isSearchBarOpen) return@LaunchedEffect
+            if (moreMenuOpen || apertureDeckOpen || qualityDialogVisible || state.isSearchBarOpen) return@LaunchedEffect
             if (
                 reelsChromeShouldAutoHide(
                     visible = chromeVisible,
@@ -878,7 +959,8 @@ data class ReelsFeedScreen(
                     hasItems = state.items.isNotEmpty(),
                     hasError = state.error != null || state.errorRes != null,
                     isLoading = state.isLoading,
-                    blockingSurfaceOpen = moreMenuOpen || qualityDialogVisible || state.isSearchBarOpen,
+                    blockingSurfaceOpen =
+                    moreMenuOpen || apertureDeckOpen || qualityDialogVisible || state.isSearchBarOpen,
                 )
             ) {
                 delay(2500)
@@ -948,6 +1030,9 @@ data class ReelsFeedScreen(
                 (state.error != null || state.errorRes != null) && state.items.isEmpty() && !state.isLoading -> {
                     val canAuthFromError = state.errorRequiresAuth &&
                         (state.isWebLoginCapable || state.isLoginCapable)
+                    val canSwitchSourceFromError = !state.isOffline &&
+                        state.mode == ReelsFeedScreenModel.FeedMode.GLOBAL &&
+                        state.availableSources.size > 1
                     ReelsErrorState(
                         // The FOLLOWING all-failed summary is a localized count, not the raw
                         // "'creator': msg; …" concatenation (audit H11); detail stays in logs.
@@ -968,6 +1053,14 @@ data class ReelsFeedScreen(
                             screenModel::openLoginFlow
                         } else {
                             null
+                        },
+                        onSwitchSource = if (canSwitchSourceFromError) {
+                            { screenModel.toggleSourcePicker(true) }
+                        } else {
+                            null
+                        },
+                        onOpenVault = {
+                            navigator.push(ReelsVaultScreen(ReelsVaultTab.ALBUMS, state.currentSourceId))
                         },
                         onRetry = {
                             // Audit H5: with a rejected source (source=null) a plain loadFeed
@@ -1096,6 +1189,20 @@ data class ReelsFeedScreen(
                         ),
                         pageCount = { state.items.size },
                     )
+                    DisposableEffect(pagerState) {
+                        pagerStateRef = pagerState
+                        onDispose {
+                            if (pagerStateRef === pagerState) pagerStateRef = null
+                        }
+                    }
+                    LaunchedEffect(isTopScreen, pagerState.settledPage) {
+                        if (!isTopScreen) {
+                            isActivePageScrubbing = false
+                        }
+                    }
+                    LaunchedEffect(pagerState.settledPage) {
+                        isActivePageScrubbing = false
+                    }
 
                     // PiP shape follows the settled reel, including one whose player already
                     // reported its frame while the page was only preloaded. Also prunes stale
@@ -1298,7 +1405,7 @@ data class ReelsFeedScreen(
                         // landscape fullscreen would land sideways; auto-advance still moves
                         // the feed programmatically (portrait reels exit fullscreen, see
                         // ReelsVideoPage).
-                        userScrollEnabled = !touchLocked && !qualityDialogVisible,
+                        userScrollEnabled = !touchLocked && !qualityDialogVisible && !apertureDeckOpen,
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(
@@ -1421,12 +1528,24 @@ data class ReelsFeedScreen(
                             val candidateUrl = screenModel.qualityPlayback(item.id, slotSourceId)?.videoUrl
                                 ?: if (effectiveHd) item.videoUrlHd ?: item.videoUrl else item.videoUrl
                             val isLoopbackSlot = candidateUrl.isNotBlank() && isLoopbackReelUrl(candidateUrl)
+                            val slotPlaybackHeaders = remember(
+                                slotSourceId,
+                                state.feedGeneration,
+                                state.sourceHeaders,
+                                state.sourceHeadersBySource,
+                            ) {
+                                screenModel.playbackHeaders(slotSourceId)
+                            }
+                            val slotPlaybackHeadersProvider = remember(screenModel, slotSourceId) {
+                                { screenModel.playbackHeaders(slotSourceId) }
+                            }
+                            val isActive = isTopScreen && (page == pagerState.settledPage)
                             ReelsVideoPage(
                                 item = item,
                                 // Activate only the settled page of the TOP Voyager screen: during
                                 // fast flings or when another screen is pushed above, players must
                                 // not keep running.
-                                isActive = isTopScreen && (page == pagerState.settledPage),
+                                isActive = isActive,
                                 // Preload only the forward neighbor on the top screen, AFTER the
                                 // active video has rendered its first frame so preload never
                                 // competes with the active stream on startup. Loopback streams wait
@@ -1461,6 +1580,7 @@ data class ReelsFeedScreen(
                                 onPlaybackSpeedChange = { playbackSpeed = it },
                                 isAutoAdvance = state.isAutoAdvance &&
                                     !moreMenuOpen &&
+                                    !apertureDeckOpen &&
                                     !qualityDialogVisible &&
                                     !state.isSearchBarOpen &&
                                     !state.isFilterDialogOpen &&
@@ -1516,6 +1636,7 @@ data class ReelsFeedScreen(
                                     chromeInteractionNonce++
                                     screenModel.togglePlayPause()
                                 },
+                                singleTapToPause = state.singleTapToPause,
                                 onToggleLike = { screenModel.toggleLike(item, page) },
                                 // Double-tap is idempotent: a second tap must not unlike.
                                 onLike = { screenModel.setLike(item, true, page) },
@@ -1561,27 +1682,7 @@ data class ReelsFeedScreen(
                                 // B3.3 offline copy: shown only in the offline playlist.
                                 showOfflineAction = state.isOffline,
                                 isOfflineStored = "$slotSourceId:${item.id}" in state.offlineStored,
-                                onToggleOffline = {
-                                    if (!offlineBusy) {
-                                        offlineBusy = true
-                                        coroutineScope.launch {
-                                            try {
-                                                val result = screenModel.toggleOfflineCopy(item, page)
-                                                offlineUsedBytes = screenModel.offlineUsedBytes()
-                                                val message = when (result) {
-                                                    OfflineCopyResult.SAVED -> offlineSavedMessage
-                                                    OfflineCopyResult.REMOVED -> offlineRemovedMessage
-                                                    OfflineCopyResult.FAILED_QUOTA -> offlineQuotaMessage
-                                                    OfflineCopyResult.FAILED_NETWORK -> offlineNetworkMessage
-                                                    OfflineCopyResult.FAILED_UNSUPPORTED -> offlineUnsupportedMessage
-                                                }
-                                                snackbarHostState.showSnackbar(message)
-                                            } finally {
-                                                offlineBusy = false
-                                            }
-                                        }
-                                    }
-                                },
+                                onToggleOffline = { toggleOfflineCopyFor(item, page) },
                                 isDownloaded = export?.uri != null,
                                 isDownloading = export?.inProgress == true,
                                 isPartial = export?.partial == true,
@@ -1777,40 +1878,17 @@ data class ReelsFeedScreen(
                                 onTogglePreloadWifiOnly = screenModel::togglePreloadWifiOnly,
                                 dataSaverEnabled = state.dataSaverMetered,
                                 onToggleDataSaver = screenModel::toggleDataSaver,
-                                sleepTimerValue = sleepTimerValue,
-                                onCycleSleepTimer = {
-                                    screenModel.setSleepTimer(
-                                        when {
-                                            state.sleepTimerRemainingSec == 0 && !state.sleepAtVideoEnd ->
-                                                ReelsFeedScreenModel.SleepTimerOption.END_OF_VIDEO
-                                            state.sleepAtVideoEnd ->
-                                                ReelsFeedScreenModel.SleepTimerOption.M15
-                                            state.sleepTimerRemainingSec in 1..(15 * 60) ->
-                                                ReelsFeedScreenModel.SleepTimerOption.M30
-                                            state.sleepTimerRemainingSec in (15 * 60 + 1)..(30 * 60) ->
-                                                ReelsFeedScreenModel.SleepTimerOption.M60
-                                            else ->
-                                                ReelsFeedScreenModel.SleepTimerOption.OFF
-                                        },
-                                    )
-                                },
-                                offlineUsedText = Formatter.formatFileSize(context, offlineUsedBytes),
-                                offlineUsedFraction = (
-                                    offlineUsedBytes.toFloat() /
-                                        ReelsOfflineStore.MAX_OFFLINE_BYTES.toFloat()
-                                    ).coerceIn(0f, 1f),
+                                sleepTimerValue = rememberSleepTimerValue(
+                                    screenModel = screenModel,
+                                    sleepAtVideoEnd = state.sleepAtVideoEnd,
+                                    sleepTimerActive = state.sleepTimerActive,
+                                    observeCountdown = windowIsLandscape && (pageKey in openOverlayPages),
+                                ),
+                                onCycleSleepTimer = ::cycleSleepTimer,
+                                offlineUsedText = offlineUsedText,
+                                offlineUsedFraction = offlineUsedFraction,
                                 canClearOffline = offlineUsedBytes > 0L,
-                                onClearVideoCache = {
-                                    coroutineScope.launch {
-                                        val freed = withContext(Dispatchers.IO) { clearReelsVideoCache(context) }
-                                        snackbarHostState.showSnackbar(
-                                            context.stringResource(
-                                                MR.strings.reels_video_cache_cleared,
-                                                Formatter.formatFileSize(context, freed),
-                                            ),
-                                        )
-                                    }
-                                },
+                                onClearVideoCache = ::clearVideoCache,
                                 isIncognito = isIncognito,
                                 onToggleIncognito = screenModel::toggleReelsIncognito,
                                 onClearOffline = { confirmClearOffline = true },
@@ -1827,48 +1905,33 @@ data class ReelsFeedScreen(
                                     chromeVisible = !chromeVisible
                                     if (chromeVisible) chromeInteractionNonce++
                                 },
-                                headers = screenModel.playbackHeaders(slotSourceId),
-                                playbackHeadersProvider = { screenModel.playbackHeaders(slotSourceId) },
+                                headers = slotPlaybackHeaders,
+                                playbackHeadersProvider = slotPlaybackHeadersProvider,
+                                isDeckOpen = apertureDeckOpen,
+                                onOpenDeck = { tab ->
+                                    apertureDeckTab = tab
+                                    apertureDeckOpen = true
+                                },
+                                deckBadgeActive = (isIncognito && !state.isOffline) ||
+                                    state.sleepTimerActive ||
+                                    state.sleepAtVideoEnd ||
+                                    isAnyFilterActive,
+                                onScrubActiveChanged = { scrubbing ->
+                                    if (isActive) isActivePageScrubbing = scrubbing
+                                },
                             )
                         }
                     }
 
                     // Pull-to-refresh Aurora indicator pill on page 0
-                    val pullProgress = (pullRefreshOffsetPx / pullRefreshThresholdPx).coerceIn(0f, 1.2f)
-                    if (pullProgress > 0.05f && !inPictureInPicture) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = (56.dp + (pullProgress * 36f).dp))
-                                .graphicsLayer {
-                                    scaleX = pullProgress.coerceIn(0.6f, 1.08f)
-                                    scaleY = pullProgress.coerceIn(0.6f, 1.08f)
-                                    alpha = pullProgress.coerceIn(0f, 1f)
-                                    rotationZ = pullProgress * 220f
-                                }
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF141822).copy(alpha = 0.88f))
-                                .border(
-                                    1.dp,
-                                    if (pullProgress >=
-                                        1f
-                                    ) {
-                                        AuroraTheme.colors.accent
-                                    } else {
-                                        Color.White.copy(alpha = 0.25f)
-                                    },
-                                    CircleShape,
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = null,
-                                tint = if (pullProgress >= 1f) AuroraTheme.colors.accent else Color.White,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
+                    if (!inPictureInPicture) {
+                        ReelsPullRefreshIndicator(
+                            offsetPxProvider = { pullRefreshOffsetPx },
+                            thresholdPx = pullRefreshThresholdPx,
+                            isRefreshing = state.isLoading,
+                            isEInk = AuroraTheme.colors.isEInk,
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
                     }
 
                     // Next-page loading indicator (the PiP frame shows only the reel). Only the
@@ -1931,18 +1994,22 @@ data class ReelsFeedScreen(
             }
 
             // Portrait Top Bar Overlay; suppressed in landscape (where ReelsLandscapeTopBar owns
-            // navigation, source/feed pills, inline search, and settings) and in PiP.
+            // navigation, source/feed pills, inline search, and settings), during shutter scrub,
+            // when the Aperture Deck is open, and in PiP.
+            val topBarEInk = AuroraTheme.colors.isEInk
             AnimatedVisibility(
                 visible = !inPictureInPicture &&
                     !windowIsLandscape &&
+                    !isActivePageScrubbing &&
+                    !apertureDeckOpen &&
                     (
                         chromeVisible || moreMenuOpen ||
                             state.isSearchBarOpen || state.isFilterDialogOpen || state.isNicheFilterSheetOpen ||
                             state.isSourcePickerOpen || state.isLoginDialogOpen || state.isCustomFeedsOpen ||
                             state.isWebLoginDialogOpen
                         ),
-                enter = fadeIn(tween(150)),
-                exit = fadeOut(tween(200)),
+                enter = if (topBarEInk) EnterTransition.None else fadeIn(tween(110)),
+                exit = if (topBarEInk) ExitTransition.None else fadeOut(tween(110)),
                 modifier = Modifier.align(Alignment.TopCenter),
             ) {
                 val activeSlotSourceId = state.slotSourceId(state.activeIndex)
@@ -2004,10 +2071,7 @@ data class ReelsFeedScreen(
                     showFilter = (state.supportsFilter && state.mode == ReelsFeedScreenModel.FeedMode.GLOBAL) ||
                         state.mode == ReelsFeedScreenModel.FeedMode.NICHE ||
                         state.mode == ReelsFeedScreenModel.FeedMode.CREATOR,
-                    isFilterActive = (
-                        state.mode == ReelsFeedScreenModel.FeedMode.NICHE ||
-                            state.mode == ReelsFeedScreenModel.FeedMode.CREATOR
-                        ) && state.nicheLocalFilter.isActive,
+                    isFilterActive = isAnyFilterActive,
                     // Source-supplied chips for the search bar (contract v19 addendum);
                     // no chips when the source supplies none.
                     searchHints = state.searchHints,
@@ -2105,7 +2169,12 @@ data class ReelsFeedScreen(
                     offlineUsedBytes = offlineUsedBytes,
                     onClearOfflineStorage = { confirmClearOffline = true },
                     isIncognito = isIncognito && !state.isOffline,
-                    sleepTimerValue = sleepTimerValue,
+                    sleepTimerValue = rememberSleepTimerValue(
+                        screenModel = screenModel,
+                        sleepAtVideoEnd = state.sleepAtVideoEnd,
+                        sleepTimerActive = state.sleepTimerActive,
+                        observeCountdown = moreMenuOpen,
+                    ),
                     onSetSleepTimerMinutes = { minutes ->
                         screenModel.setSleepTimer(
                             when {
@@ -2128,32 +2197,15 @@ data class ReelsFeedScreen(
                     },
                     onResetForYouHistory = { pendingResetHistory = true },
                     onMoreMenuOpenChanged = { moreMenuOpen = it },
-                    onClearVideoCache = {
-                        coroutineScope.launch {
-                            val freed = withContext(Dispatchers.IO) { clearReelsVideoCache(context) }
-                            snackbarHostState.showSnackbar(
-                                context.stringResource(
-                                    MR.strings.reels_video_cache_cleared,
-                                    Formatter.formatFileSize(context, freed),
-                                ),
-                            )
-                        }
-                    },
+                    onClearVideoCache = ::clearVideoCache,
                     onToggleSearchBar = { screenModel.toggleSearchBar(!state.isSearchBarOpen) },
-                    onOpenFilterDialog = {
-                        if (
-                            state.mode == ReelsFeedScreenModel.FeedMode.NICHE ||
-                            state.mode == ReelsFeedScreenModel.FeedMode.CREATOR
-                        ) {
-                            screenModel.toggleNicheFilterSheet(true)
-                        } else {
-                            screenModel.toggleFilterDialog(true)
-                        }
+                    onOpenFilterDialog = ::openFilterSheet,
+                    onOpenFavorites = {
+                        navigator.push(ReelsVaultScreen(ReelsVaultTab.FAVORITES, state.currentSourceId))
                     },
-                    onOpenFavorites = { navigator.push(ReelsFavoritesScreen()) },
-                    onOpenHistory = { navigator.push(ReelsWatchHistoryScreen()) },
-                    onOpenHidden = { navigator.push(ReelsHiddenScreen()) },
-                    onOpenAlbums = { navigator.push(ReelsAlbumsScreen(null)) },
+                    onOpenHistory = { navigator.push(ReelsVaultScreen(ReelsVaultTab.HISTORY, state.currentSourceId)) },
+                    onOpenHidden = { navigator.push(ReelsVaultScreen(ReelsVaultTab.HIDDEN, state.currentSourceId)) },
+                    onOpenAlbums = { navigator.push(ReelsVaultScreen(ReelsVaultTab.ALBUMS, state.currentSourceId)) },
                     nicheAlbumSaved = screenModel.isCurrentAlbumSaved(),
                     onToggleNicheAlbum = { screenModel.toggleCurrentNicheAlbum() },
                     showNicheFollowRow = !state.isOffline &&
@@ -2172,17 +2224,289 @@ data class ReelsFeedScreen(
                     } else {
                         null
                     },
-                    onOpenFollows = { navigator.push(ReelsFollowsScreen(sourceId = state.currentSourceId)) },
+                    onOpenFollows = { navigator.push(ReelsVaultScreen(ReelsVaultTab.FOLLOWS, state.currentSourceId)) },
                     onSearch = screenModel::search,
                     onClearSearch = screenModel::clearSearch,
+                    useApertureMinimalBar = true,
+                    onOpenDeck = {
+                        apertureDeckTab = ReelsApertureDeckTab.NOW
+                        apertureDeckOpen = true
+                    },
                     modifier = Modifier,
                 )
             }
 
-            portraitHideTarget?.let { (hidePage, hideItem) ->
+            run {
+                val activeIndex = if (state.items.isNotEmpty()) {
+                    state.activeIndex.coerceIn(0, state.items.lastIndex)
+                } else {
+                    0
+                }
+                val activeItem = state.items.getOrNull(activeIndex)
+                val activeSlotSourceId = state.slotSourceId(activeIndex)
+                val activeQualityModeEnabled = activeItem?.let {
+                    screenModel.isQualityModeItem(it.id, activeSlotSourceId)
+                } == true
+                val activeQualityLabel = activeItem
+                    ?.let { screenModel.qualityPlayback(it.id, activeSlotSourceId) }
+                    ?.decision?.variant?.let { variant ->
+                        val shortEdge = listOfNotNull(variant.width, variant.height)
+                            .minOrNull()?.takeIf { it > 0 }
+                        if (variant.isSource) "Source" else shortEdge?.let { "${it}p" }
+                    }
+                val activeExport = activeItem?.let {
+                    exportStates[reelsDownloadKey(activeSlotSourceId, it.id)]
+                }
+                val showGlobalAccountSurfaces = !state.isMixMode &&
+                    !state.isOffline &&
+                    state.mode == ReelsFeedScreenModel.FeedMode.GLOBAL
+                val deckSourceName = when {
+                    state.isOffline -> stringResource(MR.strings.reels_favorites_title)
+                    state.isMixMode -> stringResource(MR.strings.reels_mix_title)
+                    state.mode == ReelsFeedScreenModel.FeedMode.FOLLOWING ->
+                        stringResource(MR.strings.reels_following_feed)
+                    state.mode == ReelsFeedScreenModel.FeedMode.CREATOR -> {
+                        screenModel.creatorDisplayLabel(state.creator).orEmpty()
+                    }
+                    state.mode == ReelsFeedScreenModel.FeedMode.CUSTOM ->
+                        state.customFeedName.orEmpty()
+                    state.mode == ReelsFeedScreenModel.FeedMode.NICHE ->
+                        state.nicheName.orEmpty()
+                    else -> state.sourceName
+                }
+                val deckSleepTimerValue = rememberSleepTimerValue(
+                    screenModel = screenModel,
+                    sleepAtVideoEnd = state.sleepAtVideoEnd,
+                    sleepTimerActive = state.sleepTimerActive,
+                    observeCountdown = apertureDeckOpen,
+                )
+
+                ReelsApertureDeck(
+                    isOpen = apertureDeckOpen,
+                    state = ReelsApertureDeckState(
+                        isLandscape = windowIsLandscape,
+                        initialTab = apertureDeckTab,
+                        isHdQuality = state.isHdQuality,
+                        qualityModeEnabled = activeQualityModeEnabled,
+                        qualityLabel = activeQualityLabel,
+                        playbackSpeed = playbackSpeed,
+                        isCropMode = state.isCropMode,
+                        isAutoAdvance = state.isAutoAdvance,
+                        singleTapToPause = state.singleTapToPause,
+                        isIncognito = isIncognito && !state.isOffline,
+                        sleepTimerValue = deckSleepTimerValue,
+                        isPipEnabled = state.isPipEnabled,
+                        isTouchLocked = touchLocked,
+                        isOfflineStored = activeItem != null &&
+                            "$activeSlotSourceId:${activeItem.id}" in state.offlineStored,
+                        offlineSizeText = null,
+                        isDownloaded = activeExport?.uri != null,
+                        isDownloading = activeExport?.inProgress == true,
+                        isPartialDownload = activeExport?.partial == true,
+                        downloadProgress = activeExport?.let { export ->
+                            export.total?.takeIf { it > 0L }?.let { total ->
+                                (export.bytes.toFloat() / total).coerceIn(0f, 1f)
+                            }
+                        },
+                        downloadSizeText = activeExport?.bytes
+                            ?.takeIf { it > 0L }?.let { Formatter.formatFileSize(context, it) },
+                        nicheAlbumSaved = screenModel.isCurrentAlbumSaved(),
+                        showHideAction = !state.isOffline && activeItem != null,
+                        sourceName = deckSourceName,
+                        showSourcePicker = !state.isOffline &&
+                            state.mode == ReelsFeedScreenModel.FeedMode.GLOBAL &&
+                            state.availableSources.size > 1,
+                        showFilter = (
+                            state.supportsFilter &&
+                                state.mode == ReelsFeedScreenModel.FeedMode.GLOBAL
+                            ) ||
+                            state.mode == ReelsFeedScreenModel.FeedMode.NICHE ||
+                            state.mode == ReelsFeedScreenModel.FeedMode.CREATOR,
+                        isFilterActive = isAnyFilterActive,
+                        showCustomFeedsRow = showGlobalAccountSurfaces && state.isCustomFeedCapable,
+                        showNichesRow = showGlobalAccountSurfaces && state.isBrowseCapable,
+                        showFollowsRow = showGlobalAccountSurfaces && state.isCreatorCapable,
+                        showNicheFollowRow = !state.isOffline &&
+                            state.mode == ReelsFeedScreenModel.FeedMode.NICHE &&
+                            state.isCategorySubscribable,
+                        isNicheFollowed = state.isCategoryFollowed,
+                        playlistItems = state.items,
+                        currentIndex = activeIndex,
+                        preloadEnabled = state.preloadEnabled,
+                        preloadWifiOnly = state.preloadWifiOnly,
+                        dataSaverEnabled = state.dataSaverMetered,
+                        offlineUsedText = offlineUsedText,
+                        offlineUsedFraction = offlineUsedFraction,
+                        showAccount = showGlobalAccountSurfaces && (
+                            state.isLoginCapable ||
+                                state.loggedInAccount != null ||
+                                state.isContentPreferencesCapable ||
+                                state.isBlockedTagsCapable
+                            ),
+                        isLoggedIn = state.loggedInAccount != null,
+                        loggedInAccount = state.loggedInAccount,
+                        showLoginRow = state.isLoginCapable,
+                        showContentPrefsRow = state.isContentPreferencesCapable,
+                        showBlockedTagsRow = state.isBlockedTagsCapable,
+                    ),
+                    actions = ReelsApertureDeckActions(
+                        onDismiss = { apertureDeckOpen = false },
+                        onQualityClick = {
+                            if (activeQualityModeEnabled) {
+                                apertureDeckOpen = false
+                                portraitQualityItemId = activeItem.id
+                                portraitQualitySourceId = activeSlotSourceId
+                                portraitQualityDialogMode = ReelsQualityDialogMode.VIDEO
+                            } else {
+                                screenModel.toggleQuality()
+                            }
+                        },
+                        onSelectSpeed = { speed -> playbackSpeed = speed },
+                        onToggleCrop = screenModel::toggleCropMode,
+                        onToggleAutoAdvance = screenModel::toggleAutoAdvance,
+                        onToggleSingleTapToPause = screenModel::toggleSingleTapToPause,
+                        onDownload = if (!state.isOffline && activeItem != null) {
+                            { handleDownload(activeItem, activeIndex, effectiveHd) }
+                        } else {
+                            null
+                        },
+                        onToggleOffline = if (state.isOffline && activeItem != null) {
+                            { toggleOfflineCopyFor(activeItem, activeIndex) }
+                        } else {
+                            null
+                        },
+                        onShare = {
+                            if (activeItem != null) {
+                                val shareUrl = (activeItem.webUrl ?: activeItem.videoUrl)
+                                    .takeIf { it.isNotBlank() }
+                                if (shareUrl != null) {
+                                    val sendIntent = Intent().apply {
+                                        action = Intent.ACTION_SEND
+                                        putExtra(Intent.EXTRA_TEXT, shareUrl)
+                                        type = "text/plain"
+                                    }
+                                    context.startActivity(Intent.createChooser(sendIntent, null))
+                                }
+                            }
+                        },
+                        onToggleNicheAlbum = { screenModel.toggleCurrentNicheAlbum() },
+                        onToggleLandscape = {
+                            if (activity != null) {
+                                ReelsOrientationLock.setLandscape(activity, !landscape)
+                            }
+                        },
+                        onOpenHide = if (!state.isOffline && activeItem != null) {
+                            {
+                                apertureDeckOpen = false
+                                deckHideDialogPage = activeIndex
+                                deckHideDialogItem = activeItem
+                            }
+                        } else {
+                            null
+                        },
+                        onToggleIncognito = screenModel::toggleReelsIncognito,
+                        onCycleSleepTimer = ::cycleSleepTimer,
+                        onTogglePip = screenModel::togglePip,
+                        onToggleTouchLock = { touchLocked = !touchLocked },
+                        onOpenSourcePicker = {
+                            apertureDeckOpen = false
+                            screenModel.toggleSourcePicker(true)
+                        },
+                        onOpenFilter = {
+                            apertureDeckOpen = false
+                            openFilterSheet()
+                        },
+                        onOpenCustomFeeds = {
+                            apertureDeckOpen = false
+                            if (state.loggedInAccount != null) {
+                                screenModel.toggleCustomFeeds(true)
+                            } else {
+                                screenModel.openLoginFlow()
+                            }
+                        },
+                        onOpenNiches = {
+                            apertureDeckOpen = false
+                            navigator.push(ReelsNichesScreen(sourceId = state.currentSourceId))
+                        },
+                        onOpenFollows = {
+                            apertureDeckOpen = false
+                            navigator.push(ReelsVaultScreen(ReelsVaultTab.FOLLOWS, state.currentSourceId))
+                        },
+                        onToggleNicheFollow = screenModel::toggleCategoryFollow,
+                        onSelectPlaylistItem = { idx ->
+                            apertureDeckOpen = false
+                            val targetPager = pagerStateRef
+                            if (targetPager != null && idx in state.items.indices) {
+                                coroutineScope.launch { targetPager.animateScrollToPage(idx) }
+                            }
+                        },
+                        onOpenAlbums = {
+                            apertureDeckOpen = false
+                            navigator.push(ReelsVaultScreen(ReelsVaultTab.ALBUMS, state.currentSourceId))
+                        },
+                        onOpenFavorites = {
+                            apertureDeckOpen = false
+                            navigator.push(ReelsVaultScreen(ReelsVaultTab.FAVORITES, state.currentSourceId))
+                        },
+                        onOpenHistory = {
+                            apertureDeckOpen = false
+                            navigator.push(ReelsVaultScreen(ReelsVaultTab.HISTORY, state.currentSourceId))
+                        },
+                        onOpenHidden = {
+                            apertureDeckOpen = false
+                            navigator.push(ReelsVaultScreen(ReelsVaultTab.HIDDEN, state.currentSourceId))
+                        },
+                        onTogglePreload = screenModel::togglePreload,
+                        onTogglePreloadWifiOnly = screenModel::togglePreloadWifiOnly,
+                        onToggleDataSaver = screenModel::toggleDataSaver,
+                        onClearOffline = {
+                            apertureDeckOpen = false
+                            confirmClearOffline = true
+                        },
+                        onClearVideoCache = ::clearVideoCache,
+                        onLoginRequest = {
+                            apertureDeckOpen = false
+                            screenModel.openLoginFlow()
+                        },
+                        onLogout = {
+                            apertureDeckOpen = false
+                            deckConfirmLogout = true
+                        },
+                        onOpenContentPrefs = {
+                            apertureDeckOpen = false
+                            if (state.loggedInAccount != null) {
+                                screenModel.toggleContentPreferences(true)
+                            } else {
+                                screenModel.openLoginFlow()
+                            }
+                        },
+                        onOpenBlockedTags = {
+                            apertureDeckOpen = false
+                            if (state.loggedInAccount != null) {
+                                screenModel.toggleBlockedTags(true)
+                            } else {
+                                screenModel.openLoginFlow()
+                            }
+                        },
+                    ),
+                )
+            }
+
+            val activeHideDialog = portraitHideTarget ?: deckHideDialogItem?.let { hideItem ->
+                val hidePage = if (state.items.isNotEmpty()) {
+                    deckHideDialogPage.coerceIn(0, state.items.lastIndex)
+                } else {
+                    0
+                }
+                hidePage to hideItem
+            }
+            activeHideDialog?.let { (hidePage, hideItem) ->
                 val hideSlotSourceId = state.slotSourceId(hidePage)
                 ReelsHideVideoDialog(
-                    onDismiss = { portraitHideTarget = null },
+                    onDismiss = {
+                        portraitHideTarget = null
+                        deckHideDialogItem = null
+                    },
                     onHideVideo = {
                         screenModel.hideVideo(hideItem, hidePage)
                         notifyHidden()
@@ -2205,6 +2529,34 @@ data class ReelsFeedScreen(
                         null
                     },
                 )
+            }
+
+            if (deckConfirmLogout) {
+                val auroraColors = AuroraTheme.colors
+                AuroraFrostDialog(
+                    onDismiss = { deckConfirmLogout = false },
+                    title = stringResource(MR.strings.reels_logout),
+                    innerScroll = false,
+                    footer = {
+                        AuroraFrostCancel(
+                            label = stringResource(MR.strings.action_cancel),
+                            onClick = { deckConfirmLogout = false },
+                        )
+                        AuroraFrostConfirm(
+                            label = stringResource(MR.strings.reels_logout),
+                            onClick = {
+                                deckConfirmLogout = false
+                                screenModel.logout()
+                            },
+                        )
+                    },
+                ) {
+                    Text(
+                        text = stringResource(MR.strings.reels_logout_confirm),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = auroraColors.textSecondary,
+                    )
+                }
             }
 
             portraitQualityDialogMode?.let { mode ->
@@ -2401,60 +2753,70 @@ data class ReelsFeedScreen(
 
             // Reset For You history confirmation
             if (pendingResetHistory) {
-                AlertDialog(
-                    onDismissRequest = { pendingResetHistory = false },
-                    title = { Text(stringResource(MR.strings.reels_menu_reset_history)) },
-                    text = { Text(stringResource(MR.strings.reels_reset_history_confirm)) },
-                    confirmButton = {
-                        TextButton(
+                AuroraFrostDialog(
+                    onDismiss = { pendingResetHistory = false },
+                    title = stringResource(MR.strings.reels_menu_reset_history),
+                    footer = {
+                        AuroraFrostCancel(
+                            label = stringResource(MR.strings.action_cancel),
+                            onClick = { pendingResetHistory = false },
+                        )
+                        AuroraFrostConfirm(
+                            label = stringResource(MR.strings.reels_menu_reset_history),
                             onClick = {
                                 screenModel.resetForYouHistory()
                                 pendingResetHistory = false
                             },
-                        ) {
-                            Text(stringResource(MR.strings.reels_menu_reset_history))
-                        }
+                        )
                     },
-                    dismissButton = {
-                        TextButton(onClick = { pendingResetHistory = false }) {
-                            Text(stringResource(MR.strings.action_cancel))
-                        }
-                    },
-                )
+                ) {
+                    Text(
+                        text = stringResource(MR.strings.reels_reset_history_confirm),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AuroraTheme.colors.textPrimary,
+                    )
+                }
             }
 
             // Delete custom-feed confirmation
             pendingDeleteFeed?.let { feed ->
-                AlertDialog(
-                    onDismissRequest = { pendingDeleteFeed = null },
-                    title = { Text(stringResource(MR.strings.reels_custom_feed_delete)) },
-                    text = { Text(stringResource(MR.strings.reels_custom_feed_delete_confirm)) },
-                    confirmButton = {
-                        TextButton(
+                AuroraFrostDialog(
+                    onDismiss = { pendingDeleteFeed = null },
+                    title = stringResource(MR.strings.reels_custom_feed_delete),
+                    footer = {
+                        AuroraFrostCancel(
+                            label = stringResource(MR.strings.action_cancel),
+                            onClick = { pendingDeleteFeed = null },
+                        )
+                        AuroraFrostConfirm(
+                            label = stringResource(MR.strings.reels_custom_feed_delete),
                             onClick = {
                                 screenModel.deleteCustomFeed(feed.id)
                                 pendingDeleteFeed = null
                             },
-                        ) {
-                            Text(stringResource(MR.strings.reels_custom_feed_delete))
-                        }
+                        )
                     },
-                    dismissButton = {
-                        TextButton(onClick = { pendingDeleteFeed = null }) {
-                            Text(stringResource(MR.strings.action_cancel))
-                        }
-                    },
-                )
+                ) {
+                    Text(
+                        text = stringResource(MR.strings.reels_custom_feed_delete_confirm),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AuroraTheme.colors.textPrimary,
+                    )
+                }
             }
 
             // Offline-copies cleanup confirmation (audit H8): destructive, so confirmed.
             if (confirmClearOffline) {
-                AlertDialog(
-                    onDismissRequest = { confirmClearOffline = false },
-                    title = { Text(stringResource(MR.strings.reels_offline_storage)) },
-                    text = { Text(stringResource(MR.strings.reels_offline_storage_confirm)) },
-                    confirmButton = {
-                        TextButton(
+                AuroraFrostDialog(
+                    onDismiss = { confirmClearOffline = false },
+                    title = stringResource(MR.strings.reels_offline_storage),
+                    footer = {
+                        AuroraFrostCancel(
+                            label = stringResource(MR.strings.action_cancel),
+                            onClick = { confirmClearOffline = false },
+                        )
+                        AuroraFrostConfirm(
+                            label = stringResource(MR.strings.reels_offline_storage),
                             onClick = {
                                 confirmClearOffline = false
                                 coroutineScope.launch {
@@ -2468,16 +2830,15 @@ data class ReelsFeedScreen(
                                     )
                                 }
                             },
-                        ) {
-                            Text(stringResource(MR.strings.reels_offline_storage))
-                        }
+                        )
                     },
-                    dismissButton = {
-                        TextButton(onClick = { confirmClearOffline = false }) {
-                            Text(stringResource(MR.strings.action_cancel))
-                        }
-                    },
-                )
+                ) {
+                    Text(
+                        text = stringResource(MR.strings.reels_offline_storage_confirm),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = AuroraTheme.colors.textPrimary,
+                    )
+                }
             }
 
             // Playback errors surface here (e.g. expired CDN link) instead of a silent poster.
@@ -2510,26 +2871,16 @@ data class ReelsFeedScreen(
                             .navigationBarsPadding()
                             .padding(bottom = 32.dp),
                     ) {
+                        val cinema = eu.kanade.tachiyomi.ui.reels.components.rememberReelsCinemaPalette(auroraColors)
                         val pillShape = RoundedCornerShape(999.dp)
                         Row(
                             modifier = Modifier
                                 .clip(pillShape)
-                                .background(
-                                    if (auroraColors.isEInk) {
-                                        auroraColors.surface
-                                    } else {
-                                        auroraColors.cardBackground.copy(alpha = 0.88f)
-                                    },
-                                    pillShape,
-                                )
+                                .background(cinema.sheetBg, pillShape)
                                 .border(
-                                    1.dp,
-                                    if (auroraColors.isEInk) {
-                                        auroraColors.textPrimary.copy(alpha = 0.4f)
-                                    } else {
-                                        auroraColors.accent.copy(alpha = 0.5f)
-                                    },
-                                    pillShape,
+                                    width = if (cinema.isEInk) 1.5.dp else 1.dp,
+                                    color = if (cinema.isEInk) cinema.rim else cinema.accentBorder,
+                                    shape = pillShape,
                                 )
                                 .clickable { touchLocked = false }
                                 .padding(horizontal = 20.dp, vertical = 12.dp),
@@ -2539,12 +2890,12 @@ data class ReelsFeedScreen(
                             Icon(
                                 imageVector = Icons.Filled.Lock,
                                 contentDescription = stringResource(MR.strings.reels_touch_lock),
-                                tint = auroraColors.accent,
+                                tint = cinema.accent,
                                 modifier = Modifier.size(20.dp),
                             )
                             Text(
                                 text = stringResource(MR.strings.reels_touch_lock_hint),
-                                color = if (auroraColors.isEInk) auroraColors.textPrimary else Color.White,
+                                color = cinema.textPrimary,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -2923,3 +3274,105 @@ internal fun reelsSystemChromeVisible(
     isWebLoginDialogOpen: Boolean,
 ): Boolean = chromeVisible || moreMenuOpen || qualityDialogOpen || isSearchBarOpen || isFilterDialogOpen ||
     isSourcePickerOpen || isLoginDialogOpen || isCustomFeedsOpen || isWebLoginDialogOpen
+
+@Composable
+private fun ReelsPullRefreshIndicator(
+    offsetPxProvider: () -> Float,
+    thresholdPx: Float,
+    isRefreshing: Boolean,
+    isEInk: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val safeThreshold = thresholdPx.coerceAtLeast(1f)
+    val isVisible by remember(safeThreshold) {
+        derivedStateOf { (offsetPxProvider() / safeThreshold) > 0.05f }
+    }
+    if (!isVisible) return
+
+    val isArmed by remember(safeThreshold) {
+        derivedStateOf { (offsetPxProvider() / safeThreshold) >= 1f }
+    }
+    val showArmed = isRefreshing || isArmed
+    val colors = AuroraTheme.colors
+    val density = LocalDensity.current
+    val baseTopPx = with(density) { 56.dp.toPx() }
+    val travelPx = with(density) { 36.dp.toPx() }
+    val bgColor = if (isEInk) {
+        colors.surface
+    } else {
+        colors.cardBackground.compositeOver(colors.surface).copy(alpha = 0.88f)
+    }
+    val borderColor = when {
+        isEInk -> if (showArmed) colors.textPrimary else colors.divider
+        showArmed -> colors.accent
+        else -> colors.textPrimary.copy(alpha = 0.25f)
+    }
+    val iconTint = when {
+        isEInk -> colors.textPrimary
+        showArmed -> colors.accent
+        else -> colors.textPrimary
+    }
+
+    Box(
+        modifier = modifier
+            .offset {
+                val progress = (offsetPxProvider() / safeThreshold).coerceIn(0f, 1.2f)
+                IntOffset(0, (baseTopPx + progress * travelPx).roundToInt())
+            }
+            .graphicsLayer {
+                if (isEInk) {
+                    scaleX = 1f
+                    scaleY = 1f
+                    alpha = 1f
+                    rotationZ = 0f
+                } else {
+                    val progress = (offsetPxProvider() / safeThreshold).coerceIn(0f, 1.2f)
+                    val scale = progress.coerceIn(0.6f, 1.08f)
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = progress.coerceIn(0f, 1f)
+                    rotationZ = progress * 220f
+                }
+            }
+            .size(40.dp)
+            .clip(CircleShape)
+            .background(bgColor)
+            .border(1.dp, borderColor, CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Refresh,
+            contentDescription = null,
+            tint = iconTint,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun rememberSleepTimerValue(
+    screenModel: ReelsFeedScreenModel,
+    sleepAtVideoEnd: Boolean,
+    sleepTimerActive: Boolean,
+    observeCountdown: Boolean,
+): String {
+    val offLabel = stringResource(MR.strings.reels_off_short)
+    val endVideoLabel = stringResource(MR.strings.reels_sleep_timer_end_video)
+    return when {
+        sleepAtVideoEnd -> endVideoLabel
+        sleepTimerActive && observeCountdown -> {
+            val remainingSec by screenModel.sleepTimerRemainingSec.collectAsStateWithLifecycle()
+            if (remainingSec > 0) {
+                String.format(
+                    java.util.Locale.getDefault(),
+                    "%d:%02d",
+                    remainingSec / 60,
+                    remainingSec % 60,
+                )
+            } else {
+                offLabel
+            }
+        }
+        else -> offLabel
+    }
+}

@@ -1,18 +1,27 @@
 package eu.kanade.tachiyomi.ui.reels.components
 
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -24,13 +33,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.components.AuroraFrostCancel
-import eu.kanade.presentation.components.AuroraFrostConfirm
 import eu.kanade.presentation.components.AuroraFrostDialog
+import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.ui.reels.ReelsDurationFilter
 import eu.kanade.tachiyomi.ui.reels.ReelsLocalFilterState
@@ -42,6 +53,7 @@ import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableSet
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.LocalAppHaptics
 
 /**
  * Aurora Frost dialog for client-side Reels filtering & sorting (media type, threshold-based
@@ -59,9 +71,16 @@ fun ReelsLocalFilterSheet(
     onApply: (ReelsLocalFilterState) -> Unit,
     onReset: () -> Unit,
     onDismiss: () -> Unit,
+    matchCountProvider: ((ReelsLocalFilterState) -> Int)? = null,
 ) {
     var draft by remember(currentFilter) { mutableStateOf(currentFilter) }
     val colors = AuroraTheme.colors
+    val isEInk = colors.isEInk
+    val isAmoled = colors.isDark && colors.isAmoled
+    val appHaptics = LocalAppHaptics.current
+    val matchCount = remember(draft, matchCountProvider) {
+        matchCountProvider?.invoke(draft)
+    }
 
     AuroraFrostDialog(
         onDismiss = onDismiss,
@@ -72,6 +91,7 @@ fun ReelsLocalFilterSheet(
                 AuroraFrostCancel(
                     label = stringResource(MR.strings.action_reset),
                     onClick = {
+                        appHaptics.tap()
                         draft = ReelsLocalFilterState()
                         onReset()
                     },
@@ -79,37 +99,181 @@ fun ReelsLocalFilterSheet(
             } else {
                 AuroraFrostCancel(
                     label = stringResource(MR.strings.action_cancel),
-                    onClick = onDismiss,
+                    onClick = {
+                        appHaptics.tap()
+                        onDismiss()
+                    },
                 )
             }
-            AuroraFrostConfirm(
-                label = stringResource(MR.strings.reels_filter_apply),
-                onClick = { onApply(draft) },
-            )
+            val applyInteraction = remember { MutableInteractionSource() }
+            val applyShape = CircleShape
+            val applyBg = if (isEInk) colors.textPrimary else colors.accent
+            val applyFg = colors.textOnAccent
+            Row(
+                modifier = Modifier
+                    .height(44.dp)
+                    .reelsTactileSpringPress(
+                        interactionSource = applyInteraction,
+                        isEInk = isEInk,
+                    )
+                    .clip(applyShape)
+                    .background(applyBg, applyShape)
+                    .then(
+                        if (isEInk) {
+                            Modifier.border(1.5.dp, colors.textPrimary, applyShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clickable(
+                        interactionSource = applyInteraction,
+                        indication = if (isEInk) null else LocalIndication.current,
+                    ) {
+                        appHaptics.tap()
+                        onApply(draft)
+                    }
+                    .padding(horizontal = 22.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                Text(
+                    text = stringResource(MR.strings.reels_filter_apply),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp,
+                    color = applyFg,
+                )
+                if (matchCount != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                applyFg.copy(alpha = if (isEInk) 0.22f else 0.18f),
+                                CircleShape,
+                            )
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = matchCount.toString(),
+                            style = TextStyle(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = applyFg,
+                        )
+                    }
+                }
+            }
         },
     ) {
+        // Quick 1-tap instrument preset row
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            QuickPresetChip(
+                label = stringResource(MR.strings.reels_filter_media_video_only),
+                icon = Icons.Filled.PlayArrow,
+                selected = draft.mediaType == ReelsMediaTypeFilter.VideoOnly,
+                colors = colors,
+                onClick = {
+                    draft = draft.copy(
+                        mediaType = if (draft.mediaType == ReelsMediaTypeFilter.VideoOnly) {
+                            ReelsMediaTypeFilter.All
+                        } else {
+                            ReelsMediaTypeFilter.VideoOnly
+                        },
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+            QuickPresetChip(
+                label = stringResource(MR.strings.reels_filter_duration_gte_5m),
+                icon = Icons.Outlined.Timer,
+                selected = draft.duration == ReelsDurationFilter.AtLeast5m,
+                colors = colors,
+                onClick = {
+                    draft = draft.copy(
+                        duration = if (draft.duration == ReelsDurationFilter.AtLeast5m) {
+                            ReelsDurationFilter.All
+                        } else {
+                            ReelsDurationFilter.AtLeast5m
+                        },
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+            if (showWatchFilter) {
+                QuickPresetChip(
+                    label = stringResource(MR.strings.reels_filter_watch_unwatched),
+                    icon = Icons.Filled.VisibilityOff,
+                    selected = draft.watchFilter == ReelsWatchFilter.Unwatched,
+                    colors = colors,
+                    onClick = {
+                        draft = draft.copy(
+                            watchFilter = if (draft.watchFilter == ReelsWatchFilter.Unwatched) {
+                                ReelsWatchFilter.All
+                            } else {
+                                ReelsWatchFilter.Unwatched
+                            },
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            } else {
+                QuickPresetChip(
+                    label = stringResource(MR.strings.reels_filter_sort_popular),
+                    icon = Icons.Filled.FilterList,
+                    selected = draft.sort == ReelsVideoSort.Popular,
+                    colors = colors,
+                    onClick = {
+                        draft = draft.copy(
+                            sort = if (draft.sort == ReelsVideoSort.Popular) {
+                                ReelsVideoSort.Default
+                            } else {
+                                ReelsVideoSort.Popular
+                            },
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
         if (showSourceFiltersAction) {
+            val sourceFilterInteraction = remember { MutableInteractionSource() }
             val shape = RoundedCornerShape(14.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .reelsTactileSpringPress(
+                        interactionSource = sourceFilterInteraction,
+                        isEInk = isEInk,
+                    )
                     .clip(shape)
                     .background(
-                        if (colors.isEInk) {
-                            colors.surface
-                        } else if (colors.isDark) {
-                            Color.White.copy(alpha = 0.08f)
-                        } else {
-                            Color.White.copy(alpha = 0.72f)
+                        color = when {
+                            isEInk -> colors.surface
+                            isAmoled -> colors.background
+                            else -> colors.accent.copy(alpha = if (colors.isDark) 0.14f else 0.10f)
                         },
-                        shape,
+                        shape = shape,
                     )
-                    .border(
-                        1.dp,
-                        if (colors.isEInk) colors.textPrimary else colors.accent.copy(alpha = 0.45f),
-                        shape,
+                    .then(
+                        when {
+                            isEInk -> Modifier.border(1.5.dp, colors.textPrimary, shape)
+                            isAmoled -> Modifier.border(1.dp, colors.accent.copy(alpha = 0.45f), shape)
+                            else -> Modifier
+                        },
                     )
-                    .clickable(onClick = onOpenSourceFilters)
+                    .clickable(
+                        interactionSource = sourceFilterInteraction,
+                        indication = if (isEInk) null else LocalIndication.current,
+                    ) {
+                        appHaptics.tap()
+                        onOpenSourceFilters()
+                    }
                     .padding(horizontal = 14.dp, vertical = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
@@ -117,7 +281,7 @@ fun ReelsLocalFilterSheet(
                 Icon(
                     imageVector = Icons.Outlined.Tune,
                     contentDescription = null,
-                    tint = if (colors.isEInk) colors.textPrimary else colors.accent,
+                    tint = if (isEInk) colors.textPrimary else colors.accent,
                     modifier = Modifier
                         .padding(end = 8.dp)
                         .size(18.dp),
@@ -126,7 +290,7 @@ fun ReelsLocalFilterSheet(
                     text = stringResource(MR.strings.reels_filter_source_filters),
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (colors.isEInk) colors.textPrimary else colors.accent,
+                    color = if (isEInk) colors.textPrimary else colors.accent,
                 )
             }
         }
@@ -223,6 +387,84 @@ fun ReelsLocalFilterSheet(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuickPresetChip(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    colors: AuroraColors,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isEInk = colors.isEInk
+    val isAmoled = colors.isDark && colors.isAmoled
+    val appHaptics = LocalAppHaptics.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(14.dp)
+
+    val bgColor = when {
+        isEInk && selected -> colors.textPrimary
+        isEInk -> colors.surface
+        isAmoled && selected -> colors.accent.copy(alpha = 0.16f)
+        isAmoled -> colors.background
+        selected -> colors.accent.copy(alpha = if (colors.isDark) 0.20f else 0.14f)
+        else -> colors.textPrimary.copy(alpha = if (colors.isDark) 0.065f else 0.05f)
+    }
+    val contentColor = when {
+        isEInk && selected -> colors.textOnAccent
+        isEInk -> colors.textPrimary
+        selected -> colors.accent
+        else -> colors.textSecondary
+    }
+
+    Row(
+        modifier = modifier
+            .height(38.dp)
+            .reelsTactileSpringPress(
+                interactionSource = interactionSource,
+                isEInk = isEInk,
+            )
+            .clip(shape)
+            .background(bgColor, shape)
+            .then(
+                when {
+                    isEInk -> Modifier.border(1.5.dp, colors.textPrimary, shape)
+                    isAmoled -> Modifier.border(
+                        1.dp,
+                        if (selected) colors.accent.copy(alpha = 0.50f) else colors.textPrimary.copy(alpha = 0.12f),
+                        shape,
+                    )
+                    else -> Modifier
+                },
+            )
+            .clickable(
+                interactionSource = interactionSource,
+                indication = if (isEInk) null else LocalIndication.current,
+            ) {
+                appHaptics.tap()
+                onClick()
+            }
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = contentColor,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

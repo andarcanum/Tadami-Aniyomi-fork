@@ -189,44 +189,52 @@ internal fun ReelsAuroraSearchField(
     forceDarkGlass: Boolean = false,
 ) {
     val colors = AuroraTheme.colors
+    val cinema = rememberReelsCinemaPalette(colors)
     val appHaptics = LocalAppHaptics.current
     val useDarkGlass = forceDarkGlass || colors.isDark
+    val fieldShape = if (forceDarkGlass) RoundedCornerShape(14.dp) else CircleShape
     val textColor = when {
         colors.isEInk -> colors.textPrimary
-        forceDarkGlass -> Color.White
+        forceDarkGlass -> cinema.textPrimary
         else -> colors.textPrimary
     }
     val secondaryColor = when {
         colors.isEInk -> colors.textSecondary
-        forceDarkGlass -> Color.White.copy(alpha = 0.62f)
+        forceDarkGlass -> cinema.textSecondary
         else -> colors.textSecondary
+    }
+    val cursorColor = when {
+        colors.isEInk -> colors.textPrimary
+        forceDarkGlass -> cinema.accent
+        else -> colors.accent
     }
 
     Box(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(44.dp)
-                .clip(CircleShape)
+                .height(46.dp)
+                .clip(fieldShape)
                 .background(
                     color = when {
                         colors.isEInk -> colors.surface
+                        forceDarkGlass -> cinema.capsuleBg
                         useDarkGlass -> Color.White.copy(alpha = 0.06f)
                         else -> Color.White.copy(alpha = 0.55f)
                     },
-                    shape = CircleShape,
+                    shape = fieldShape,
                 )
                 .then(
                     if (colors.isEInk) {
-                        Modifier.border(1.dp, colors.textPrimary, CircleShape)
+                        Modifier.border(1.5.dp, colors.textPrimary, fieldShape)
                     } else {
                         Modifier.border(
                             width = 1.dp,
                             brush = Brush.verticalGradient(
                                 if (useDarkGlass) {
                                     listOf(
-                                        Color.White.copy(alpha = 0.22f),
-                                        Color.White.copy(alpha = 0.05f),
+                                        Color.White.copy(alpha = 0.18f),
+                                        Color.White.copy(alpha = 0.06f),
                                     )
                                 } else {
                                     listOf(
@@ -235,13 +243,13 @@ internal fun ReelsAuroraSearchField(
                                     )
                                 },
                             ),
-                            shape = CircleShape,
+                            shape = fieldShape,
                         )
                     },
                 )
-                .padding(horizontal = 14.dp),
+                .padding(start = 12.dp, end = if (query.isNotEmpty()) 2.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Icon(
                 imageVector = Icons.Filled.Search,
@@ -254,7 +262,7 @@ internal fun ReelsAuroraSearchField(
                 onValueChange = onQueryChange,
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = textColor),
-                cursorBrush = SolidColor(if (colors.isEInk) colors.textPrimary else colors.accent),
+                cursorBrush = SolidColor(cursorColor),
                 keyboardOptions = KeyboardOptions(
                     imeAction = if (onSubmit != null) ImeAction.Search else ImeAction.Done,
                 ),
@@ -279,12 +287,10 @@ internal fun ReelsAuroraSearchField(
                 },
             )
             if (query.isNotEmpty()) {
-                Icon(
-                    imageVector = Icons.Filled.Close,
-                    contentDescription = clearContentDescription,
-                    tint = secondaryColor,
+                Box(
                     modifier = Modifier
-                        .size(18.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
                         .clickable {
                             appHaptics.tap()
                             if (onClear != null) {
@@ -293,7 +299,30 @@ internal fun ReelsAuroraSearchField(
                                 onQueryChange("")
                             }
                         },
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(
+                                color = if (colors.isEInk) {
+                                    colors.textPrimary
+                                } else {
+                                    Color.White.copy(alpha = 0.14f)
+                                },
+                                shape = CircleShape,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Close,
+                            contentDescription = clearContentDescription,
+                            tint = if (colors.isEInk) colors.background else textColor,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
             }
         }
     }

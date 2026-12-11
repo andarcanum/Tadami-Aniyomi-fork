@@ -81,6 +81,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -213,6 +214,7 @@ class ReelsFeedScreenModel(
         resumeVideoId = resumeVideoId,
         isAutoAdvance = sourcePreferences.autoAdvanceReels().get(),
         isCropMode = sourcePreferences.reelsCropMode().get(),
+        singleTapToPause = sourcePreferences.reelsSingleTapToPause().get(),
         // Undecided session: always start muted (with the unmute hint); afterwards the
         // persisted preference wins.
         isMuted = if (sessionSound.decided) sourcePreferences.reelsMuted().get() else true,
@@ -4981,6 +4983,10 @@ class ReelsFeedScreenModel(
 
     fun toggleCropMode() = playbackSettingsController.toggleCropMode()
 
+    fun setSingleTapToPause(enabled: Boolean) = playbackSettingsController.setSingleTapToPause(enabled)
+
+    fun toggleSingleTapToPause() = playbackSettingsController.toggleSingleTapToPause()
+
     fun togglePreload() = playbackSettingsController.togglePreload()
 
     fun togglePreloadWifiOnly() = playbackSettingsController.togglePreloadWifiOnly()
@@ -5017,6 +5023,9 @@ class ReelsFeedScreenModel(
     // --- B2 sleep timer ---
 
     enum class SleepTimerOption { OFF, END_OF_VIDEO, M15, M30, M60 }
+
+    val sleepTimerRemainingSec: StateFlow<Int>
+        get() = playbackSettingsController.sleepTimerRemainingSec
 
     fun setSleepTimer(option: SleepTimerOption) = playbackSettingsController.setSleepTimer(option)
 
@@ -6329,8 +6338,9 @@ class ReelsFeedScreenModel(
         val errorCounts: Pair<Int, Int>? = null,
         // B1: seconds until the automatic rate-limit retry (0 = none); drives the snackbar.
         val retryAfterSec: Int = 0,
-        // B2 sleep timer: countdown seconds remaining (0 = off) / "pause after this video" flag.
-        val sleepTimerRemainingSec: Int = 0,
+        // B2 sleep timer: active flag (live countdown is exposed via [sleepTimerRemainingSec]) /
+        // "pause after this video" flag.
+        val sleepTimerActive: Boolean = false,
         val sleepAtVideoEnd: Boolean = false,
         // Transient append failure while the feed is non-empty; surfaced as a snackbar.
         val pageError: String? = null,
@@ -6354,6 +6364,7 @@ class ReelsFeedScreenModel(
         val landscapeBrightnessGesture: Boolean = true,
         val landscapeVolumeGesture: Boolean = true,
         val landscapePullUpSeek: Boolean = true,
+        val singleTapToPause: Boolean = false,
     ) {
         /** Resolves the owning plugin id for pager slot [itemIndex] (Mix / Offline / single-source). */
         fun slotSourceId(itemIndex: Int): Long =

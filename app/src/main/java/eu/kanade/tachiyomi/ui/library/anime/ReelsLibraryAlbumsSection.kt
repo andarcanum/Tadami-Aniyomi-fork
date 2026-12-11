@@ -68,6 +68,7 @@ import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.tachiyomi.ui.home.LocalHomeHazeState
 import eu.kanade.tachiyomi.ui.reels.ReelsAlbumsSort
 import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraChip
@@ -385,7 +386,7 @@ internal fun ReelsLibraryAlbumsSection(
                                 }
                             }
                             ReelsSourceFilterPill(
-                                label = "${gridColumns}×",
+                                label = "$gridColumns×",
                                 icon = null,
                                 leadingVector = Icons.Outlined.GridView,
                                 selected = false,
@@ -457,9 +458,9 @@ private fun ReelsLibraryAlbumCard(
             .background(containerColor)
             .then(
                 when {
-                    colors.isEInk -> Modifier.border(1.dp, colors.divider, cardShape)
+                    colors.isEInk -> Modifier.border(1.5.dp, colors.textPrimary, cardShape)
                     isMissingSource -> Modifier.border(1.dp, colors.error.copy(alpha = 0.55f), cardShape)
-                    else -> Modifier
+                    else -> Modifier.border(1.dp, colors.divider, cardShape)
                 },
             )
             .combinedClickable(
@@ -478,7 +479,7 @@ private fun ReelsLibraryAlbumCard(
             Icon(
                 imageVector = Icons.Outlined.PhotoLibrary,
                 contentDescription = null,
-                tint = colors.textSecondary.copy(alpha = 0.6f),
+                tint = if (colors.isEInk) colors.textSecondary else colors.textSecondary.copy(alpha = 0.6f),
                 modifier = Modifier
                     .size(34.dp)
                     .align(Alignment.Center),
@@ -496,25 +497,25 @@ private fun ReelsLibraryAlbumCard(
         ) {
             val badgeBg = when {
                 colors.isEInk -> colors.surface
-                isMissingSource -> colors.error.copy(alpha = 0.85f)
-                else -> Color.Black.copy(alpha = 0.62f)
+                else -> colors.surface.copy(alpha = 0.86f)
             }
             val badgeText = when {
                 colors.isEInk -> colors.textPrimary
-                else -> Color.White
+                isMissingSource -> colors.error
+                else -> colors.textPrimary
+            }
+            val badgeBorderColor = when {
+                colors.isEInk && isMissingSource -> colors.textPrimary
+                colors.isEInk -> colors.divider
+                isMissingSource -> colors.error.copy(alpha = 0.65f)
+                else -> colors.divider.copy(alpha = 0.65f)
             }
             Row(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .clip(CircleShape)
                     .background(badgeBg)
-                    .then(
-                        if (colors.isEInk) {
-                            Modifier.border(1.dp, colors.divider, CircleShape)
-                        } else {
-                            Modifier
-                        },
-                    )
+                    .border(1.dp, badgeBorderColor, CircleShape)
                     .padding(horizontal = 7.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -541,7 +542,7 @@ private fun ReelsLibraryAlbumCard(
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            val playTint = if (colors.isEInk) colors.textPrimary else Color.White
+            val playTint = resolveAuroraHeaderIconTint(colors = colors, isActive = false)
             Box(
                 modifier = Modifier
                     .size(30.dp)
@@ -669,15 +670,23 @@ private fun ReelsLibraryFilterDialog(
                 ReelsAlbumsSort.Source -> stringResource(MR.strings.reels_sort_source)
             }
             val selected = sort == option
+            val rowShape = RoundedCornerShape(12.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(rowShape)
                     .background(
                         if (selected) {
-                            if (colors.isEInk) colors.accentVariant else colors.accent.copy(alpha = 0.16f)
+                            if (colors.isEInk) colors.cardBackground else colors.accent.copy(alpha = 0.16f)
                         } else {
                             Color.Transparent
+                        },
+                    )
+                    .then(
+                        if (selected && colors.isEInk) {
+                            Modifier.border(1.dp, colors.textPrimary, rowShape)
+                        } else {
+                            Modifier
                         },
                     )
                     .clickable {

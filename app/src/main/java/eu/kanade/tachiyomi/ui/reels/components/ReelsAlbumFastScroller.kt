@@ -1,7 +1,10 @@
 package eu.kanade.tachiyomi.ui.reels.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,21 +35,25 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -54,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.browse.components.chromeAccentDetails
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.animesource.model.ShortVideoItem
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
@@ -153,6 +161,26 @@ internal fun ReelsAlbumFastScroller(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
+    Box(modifier = modifier.fillMaxSize()) {
+        content()
+        ReelsAlbumFastScrollerOverlay(
+            gridState = gridState,
+            totalItems = totalItems,
+            columns = columns,
+            watchedIndices = watchedIndices,
+            lastVisitedIndex = lastVisitedIndex,
+        )
+    }
+}
+
+@Composable
+private fun ReelsAlbumFastScrollerOverlay(
+    gridState: LazyGridState,
+    totalItems: Int,
+    columns: Int,
+    watchedIndices: List<Int>,
+    lastVisitedIndex: Int?,
+) {
     val colors = AuroraTheme.colors
     val chrome = chromeAccentDetails()
     val appHaptics = LocalAppHaptics.current
@@ -172,20 +200,27 @@ internal fun ReelsAlbumFastScroller(
         if (totalItems <= 0) 0 else ceil(totalItems / safeCols.toFloat()).toInt()
     }
 
-    val canScroll by remember(gridState, totalItems) {
+    val canScroll by remember(gridState, totalItems, totalRows) {
         derivedStateOf {
             val info = gridState.layoutInfo
             val visibleCount = info.visibleItemsInfo.size
             totalItems > visibleCount && visibleCount > 0 && totalRows > 2
         }
     }
+    if (!canScroll) return
 
     var isDragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     var recentlyScrolled by remember { mutableStateOf(false) }
-    var wasNearLastMarker by remember { mutableStateOf(false) }
+    var inMagneticDetent by remember { mutableStateOf(false) }
+    var wasInMagneticDetent by remember { mutableStateOf(false) }
+    var scrollJob by remember { mutableStateOf<Job?>(null) }
+    var lastRequestedIndex by remember { mutableIntStateOf(-1) }
 
-    val scrollFraction by remember(gridState, totalItems, safeCols) {
+    val currentLastVisitedFraction by rememberUpdatedState(markers.lastVisitedFraction)
+    val currentLastVisitedIndex by rememberUpdatedState(lastVisitedIndex)
+
+    val scrollFraction by remember(gridState, totalItems) {
         derivedStateOf {
             if (totalItems <= 1) return@derivedStateOf 0f
             val info = gridState.layoutInfo
@@ -206,236 +241,269 @@ internal fun ReelsAlbumFastScroller(
     }
 
     val hasMarkers = markers.watchedFractions.isNotEmpty() || markers.lastVisitedFraction != null
-    val activeFraction = if (isDragging) dragFraction else scrollFraction
-    val currentDisplayIndex = remember(activeFraction, totalItems) {
-        if (totalItems <= 0) 0 else (activeFraction * (totalItems - 1)).roundToInt().coerceIn(0, totalItems - 1)
+    val activeFractionProvider: () -> Float = { if (isDragging) dragFraction else scrollFraction }
+    val currentDisplayIndex by remember(totalItems) {
+        derivedStateOf {
+            val frac = activeFractionProvider()
+            if (totalItems <= 0) 0 else (frac * (totalItems - 1)).roundToInt().coerceIn(0, totalItems - 1)
+        }
     }
-    val nearLastMarker = remember(activeFraction, markers.lastVisitedFraction, currentDisplayIndex, lastVisitedIndex, safeCols) {
-        val lastFrac = markers.lastVisitedFraction
-        val lastIdx = lastVisitedIndex
-        if (lastFrac == null || lastIdx == null) {
-            false
-        } else {
-            abs(activeFraction - lastFrac) <= 0.025f || abs(currentDisplayIndex - lastIdx) <= safeCols
+    val nearLastMarker by remember(markers.lastVisitedFraction, lastVisitedIndex, safeCols) {
+        derivedStateOf {
+            val lastFrac = markers.lastVisitedFraction
+            val lastIdx = lastVisitedIndex
+            if (lastFrac == null || lastIdx == null) {
+                false
+            } else {
+                abs(activeFractionProvider() - lastFrac) <= 0.025f || abs(currentDisplayIndex - lastIdx) <= safeCols
+            }
         }
     }
 
-    LaunchedEffect(isDragging, nearLastMarker) {
-        if (isDragging && nearLastMarker && !wasNearLastMarker) {
+    LaunchedEffect(isDragging, inMagneticDetent) {
+        if (isDragging && inMagneticDetent && !wasInMagneticDetent) {
             appHaptics.tap()
         }
-        wasNearLastMarker = isDragging && nearLastMarker
+        wasInMagneticDetent = isDragging && inMagneticDetent
     }
 
     val targetAlpha = when {
-        !canScroll -> 0f
         isDragging -> 1f
         recentlyScrolled -> 0.92f
         hasMarkers -> 0.52f
         else -> 0.28f
     }
-    val trackAlpha by animateFloatAsState(
+    val trackAlphaState = animateFloatAsState(
         targetValue = targetAlpha,
-        animationSpec = tween(durationMillis = if (isDragging) 90 else 280),
+        animationSpec = if (colors.isEInk) snap() else tween(durationMillis = if (isDragging) 90 else 280),
         label = "ReelsFastScrollerAlpha",
     )
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        content()
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val topInsetDp = 12.dp
+        val bottomInsetDp = 16.dp
+        val thumbHeightDp = 46.dp
+        val trackHeightPx = with(density) {
+            (maxHeight - topInsetDp - bottomInsetDp - thumbHeightDp).toPx().coerceAtLeast(1f)
+        }
+        val topInsetPx = with(density) { topInsetDp.toPx() }
+        val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
 
-        if (canScroll && trackAlpha > 0.01f) {
-            val topInsetDp = 12.dp
-            val bottomInsetDp = 16.dp
-            val thumbHeightDp = 46.dp
-            val trackHeightPx = with(density) {
-                (maxHeight - topInsetDp - bottomInsetDp - thumbHeightDp).toPx().coerceAtLeast(1f)
+        fun scrollToFraction(rawY: Float) {
+            if (totalItems <= 0) return
+            val rawFraction = ((rawY - topInsetPx - thumbHeightPx / 2f) / trackHeightPx).coerceIn(0f, 1f)
+            val lastFrac = currentLastVisitedFraction
+            val inDetent = isDragging &&
+                lastFrac != null &&
+                abs(rawFraction - lastFrac) <= MAGNETIC_DETENT_THRESHOLD
+            inMagneticDetent = inDetent
+            val frac = if (inDetent) lastFrac else rawFraction
+            dragFraction = frac
+            val pinnedLastIdx = currentLastVisitedIndex
+            val targetIndex = if (inDetent && pinnedLastIdx != null) {
+                pinnedLastIdx.coerceIn(0, totalItems - 1)
+            } else {
+                (frac * (totalItems - 1).coerceAtLeast(0)).roundToInt().coerceIn(0, totalItems - 1)
             }
-            val topInsetPx = with(density) { topInsetDp.toPx() }
-            val thumbHeightPx = with(density) { thumbHeightDp.toPx() }
-            val thumbCenterOffsetPx = topInsetPx + activeFraction * trackHeightPx
-
-            fun scrollToFraction(rawY: Float) {
-                val frac = ((rawY - topInsetPx - thumbHeightPx / 2f) / trackHeightPx).coerceIn(0f, 1f)
-                dragFraction = frac
-                val targetIndex = (frac * (totalItems - 1).coerceAtLeast(0)).roundToInt().coerceIn(0, totalItems - 1)
-                scope.launch {
-                    gridState.scrollToItem(targetIndex)
-                }
+            if (targetIndex == lastRequestedIndex) return
+            lastRequestedIndex = targetIndex
+            scrollJob?.cancel()
+            scrollJob = scope.launch {
+                gridState.scrollToItem(targetIndex)
             }
+        }
 
-            // Floating Aurora scrub position pill next to the user's finger while dragging
-            AnimatedVisibility(
-                visible = isDragging,
-                enter = fadeIn(tween(100)),
-                exit = fadeOut(tween(180)),
+        // Floating Aurora scrub position pill next to the user's finger while dragging
+        AnimatedVisibility(
+            visible = isDragging,
+            enter = if (colors.isEInk) EnterTransition.None else fadeIn(tween(100)),
+            exit = if (colors.isEInk) ExitTransition.None else fadeOut(tween(180)),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = 38.dp)
+                .offset {
+                    val thumbCenterOffsetPx = topInsetPx + activeFractionProvider() * trackHeightPx
+                    val y = (thumbCenterOffsetPx - 8f).roundToInt().coerceAtLeast(0)
+                    IntOffset(0, y)
+                },
+        ) {
+            val bubbleShape = RoundedCornerShape(999.dp)
+            val bubbleBg = when {
+                colors.isEInk -> colors.surface
+                colors.isDark -> colors.cardBackground.compositeOver(colors.surface).copy(alpha = 0.92f)
+                else -> colors.cardBackground.copy(alpha = 0.95f)
+            }
+            Column(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = 38.dp)
-                    .offset {
-                        val y = (thumbCenterOffsetPx - 8f).roundToInt().coerceAtLeast(0)
-                        IntOffset(0, y)
-                    },
+                    .clip(bubbleShape)
+                    .background(bubbleBg, bubbleShape)
+                    .border(
+                        width = 1.dp,
+                        color = when {
+                            colors.isEInk -> colors.textPrimary
+                            nearLastMarker -> colors.accent.copy(alpha = 0.85f)
+                            colors.isDark -> Color.White.copy(alpha = 0.16f)
+                            else -> Color.Black.copy(alpha = 0.10f)
+                        },
+                        shape = bubbleShape,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.End,
             ) {
-                val bubbleShape = RoundedCornerShape(999.dp)
-                val bubbleBg = when {
-                    colors.isEInk -> colors.surface
-                    colors.isDark -> Color(0xE8121622)
-                    else -> Color(0xF2FFFFFF)
-                }
-                Column(
-                    modifier = Modifier
-                        .clip(bubbleShape)
-                        .background(bubbleBg, bubbleShape)
-                        .border(
-                            width = 1.dp,
-                            color = when {
-                                colors.isEInk -> colors.textPrimary
-                                nearLastMarker -> colors.accent.copy(alpha = 0.85f)
-                                colors.isDark -> Color.White.copy(alpha = 0.16f)
-                                else -> Color.Black.copy(alpha = 0.10f)
-                            },
-                            shape = bubbleShape,
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.End,
-                ) {
-                    Text(
-                        text = "#${currentDisplayIndex + 1} / $totalItems",
+                Text(
+                    text = "#${currentDisplayIndex + 1} / $totalItems",
+                    color = colors.textPrimary,
+                    style = TextStyle(
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = colors.textPrimary,
-                        maxLines = 1,
-                    )
-                    if (nearLastMarker) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (colors.isEInk) colors.textPrimary else colors.accent),
-                            )
-                            Text(
-                                text = stringResource(MR.strings.reels_album_last_visited_marker),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (colors.isEInk) colors.textPrimary else colors.accent,
-                                maxLines = 1,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Right-edge touch strip + track + watch tick marks + thumb
-            val railColor = when {
-                colors.isEInk -> colors.divider
-                colors.isDark -> Color.White.copy(alpha = 0.12f)
-                else -> Color.Black.copy(alpha = 0.10f)
-            }
-            val watchedTickColor = when {
-                colors.isEInk -> colors.textSecondary
-                colors.isDark -> colors.progressCyan.copy(alpha = 0.78f)
-                else -> colors.accent.copy(alpha = 0.65f)
-            }
-            val lastMarkerColor = if (colors.isEInk) colors.textPrimary else colors.accent
-            val thumbBrush = when {
-                colors.isEInk -> Brush.verticalGradient(listOf(colors.textPrimary, colors.textPrimary))
-                isDragging -> Brush.verticalGradient(listOf(chrome, colors.accent))
-                else -> Brush.verticalGradient(
-                    listOf(
-                        colors.accent.copy(alpha = 0.90f),
-                        colors.accent.copy(alpha = 0.65f),
+                        fontFeatureSettings = "tnum",
                     ),
+                    maxLines = 1,
                 )
+                if (nearLastMarker) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(if (colors.isEInk) colors.textPrimary else colors.accent),
+                        )
+                        Text(
+                            text = stringResource(MR.strings.reels_album_last_visited_marker),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (colors.isEInk) colors.textPrimary else colors.accent,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
+        }
 
-            Box(
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .fillMaxHeight()
-                    .width(30.dp)
-                    .alpha(trackAlpha)
-                    .systemGestureExclusion()
-                    .pointerInput(totalItems, trackHeightPx, topInsetPx) {
-                        detectTapGestures { offset ->
-                            appHaptics.tap()
-                            scrollToFraction(offset.y)
-                            recentlyScrolled = true
-                        }
+        // Right-edge touch strip + track + watch tick marks + thumb
+        val railColor = when {
+            colors.isEInk -> colors.divider
+            colors.isDark -> Color.White.copy(alpha = 0.12f)
+            else -> Color.Black.copy(alpha = 0.10f)
+        }
+        val watchedTickColor = when {
+            colors.isEInk -> colors.textSecondary
+            colors.isDark -> colors.progressCyan.copy(alpha = 0.78f)
+            else -> colors.accent.copy(alpha = 0.65f)
+        }
+        val lastMarkerColor = if (colors.isEInk) colors.textPrimary else colors.accent
+        val thumbBrush = when {
+            colors.isEInk -> Brush.verticalGradient(listOf(colors.textPrimary, colors.textPrimary))
+            isDragging -> Brush.verticalGradient(listOf(chrome, colors.accent))
+            else -> Brush.verticalGradient(
+                listOf(
+                    colors.accent.copy(alpha = 0.90f),
+                    colors.accent.copy(alpha = 0.65f),
+                ),
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .fillMaxHeight()
+                .width(30.dp)
+                .graphicsLayer { alpha = if (colors.isEInk) 1f else trackAlphaState.value }
+                .systemGestureExclusion()
+                .pointerInput(totalItems, trackHeightPx, topInsetPx) {
+                    detectTapGestures { offset ->
+                        appHaptics.tap()
+                        lastRequestedIndex = -1
+                        scrollToFraction(offset.y)
+                        recentlyScrolled = true
                     }
-                    .pointerInput(totalItems, trackHeightPx, topInsetPx) {
-                        detectVerticalDragGestures(
-                            onDragStart = { startOffset ->
-                                isDragging = true
+                }
+                .pointerInput(totalItems, trackHeightPx, topInsetPx) {
+                    detectVerticalDragGestures(
+                        onDragStart = { startOffset ->
+                            isDragging = true
+                            lastRequestedIndex = -1
+                            scrollToFraction(startOffset.y)
+                            if (!inMagneticDetent) {
                                 appHaptics.tap()
-                                scrollToFraction(startOffset.y)
-                            },
-                            onDragEnd = { isDragging = false },
-                            onDragCancel = { isDragging = false },
-                            onVerticalDrag = { change, _ ->
-                                change.consume()
-                                scrollToFraction(change.position.y)
-                            },
-                        )
-                    },
-            ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val railWidth = 3.dp.toPx()
-                    val railX = size.width - 7.dp.toPx() - railWidth / 2f
-                    val trackStartY = topInsetPx + thumbHeightPx / 2f
-                    val trackSpan = trackHeightPx
-
-                    // Subtle vertical rail
-                    drawRoundRect(
-                        color = railColor,
-                        topLeft = Offset(railX, topInsetPx),
-                        size = Size(railWidth, trackSpan + thumbHeightPx),
-                        cornerRadius = CornerRadius(railWidth / 2f, railWidth / 2f),
+                            }
+                        },
+                        onDragEnd = {
+                            isDragging = false
+                            inMagneticDetent = false
+                            lastRequestedIndex = -1
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            inMagneticDetent = false
+                            lastRequestedIndex = -1
+                        },
+                        onVerticalDrag = { change, _ ->
+                            change.consume()
+                            scrollToFraction(change.position.y)
+                        },
                     )
+                },
+        ) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val railWidth = 3.dp.toPx()
+                val railX = size.width - 7.dp.toPx() - railWidth / 2f
+                val trackStartY = topInsetPx + thumbHeightPx / 2f
+                val trackSpan = trackHeightPx
 
-                    // Watched items tick marks
-                    val tickW = 9.dp.toPx()
-                    val tickH = 2.dp.toPx()
-                    val tickX = size.width - 4.dp.toPx() - tickW
-                    for (frac in markers.watchedFractions) {
-                        val y = trackStartY + frac * trackSpan - tickH / 2f
-                        drawRoundRect(
-                            color = watchedTickColor,
-                            topLeft = Offset(tickX, y),
-                            size = Size(tickW, tickH),
-                            cornerRadius = CornerRadius(tickH / 2f, tickH / 2f),
-                        )
-                    }
+                // Subtle vertical rail
+                drawRoundRect(
+                    color = railColor,
+                    topLeft = Offset(railX, topInsetPx),
+                    size = Size(railWidth, trackSpan + thumbHeightPx),
+                    cornerRadius = CornerRadius(railWidth / 2f, railWidth / 2f),
+                )
 
-                    // Highlighted marker for the last-visited item
-                    markers.lastVisitedFraction?.let { lastFrac ->
-                        val markW = 14.dp.toPx()
-                        val markH = 3.5.dp.toPx()
-                        val markX = size.width - 3.dp.toPx() - markW
-                        val markY = trackStartY + lastFrac * trackSpan - markH / 2f
-                        drawRoundRect(
-                            color = lastMarkerColor,
-                            topLeft = Offset(markX, markY),
-                            size = Size(markW, markH),
-                            cornerRadius = CornerRadius(markH / 2f, markH / 2f),
-                        )
-                    }
-
-                    // Draggable Aurora thumb capsule
-                    val thumbW = if (isDragging) 8.dp.toPx() else 5.5.dp.toPx()
-                    val thumbX = size.width - 5.dp.toPx() - thumbW
-                    val thumbY = topInsetPx + activeFraction * trackSpan
+                // Watched items tick marks
+                val tickW = 9.dp.toPx()
+                val tickH = 2.dp.toPx()
+                val tickX = size.width - 4.dp.toPx() - tickW
+                for (frac in markers.watchedFractions) {
+                    val y = trackStartY + frac * trackSpan - tickH / 2f
                     drawRoundRect(
-                        brush = thumbBrush,
-                        topLeft = Offset(thumbX, thumbY),
-                        size = Size(thumbW, thumbHeightPx),
-                        cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f),
+                        color = watchedTickColor,
+                        topLeft = Offset(tickX, y),
+                        size = Size(tickW, tickH),
+                        cornerRadius = CornerRadius(tickH / 2f, tickH / 2f),
                     )
                 }
+
+                // Highlighted marker for the last-visited item
+                markers.lastVisitedFraction?.let { lastFrac ->
+                    val detentActive = isDragging && inMagneticDetent
+                    val markW = if (detentActive) 16.dp.toPx() else 14.dp.toPx()
+                    val markH = if (detentActive) 4.dp.toPx() else 3.5.dp.toPx()
+                    val markX = size.width - 3.dp.toPx() - markW
+                    val markY = trackStartY + lastFrac * trackSpan - markH / 2f
+                    drawRoundRect(
+                        color = lastMarkerColor,
+                        topLeft = Offset(markX, markY),
+                        size = Size(markW, markH),
+                        cornerRadius = CornerRadius(markH / 2f, markH / 2f),
+                    )
+                }
+
+                // Draggable Aurora thumb capsule
+                val thumbW = if (isDragging) 8.dp.toPx() else 5.5.dp.toPx()
+                val thumbX = size.width - 5.dp.toPx() - thumbW
+                val thumbY = topInsetPx + activeFractionProvider() * trackSpan
+                drawRoundRect(
+                    brush = thumbBrush,
+                    topLeft = Offset(thumbX, thumbY),
+                    size = Size(thumbW, thumbHeightPx),
+                    cornerRadius = CornerRadius(thumbW / 2f, thumbW / 2f),
+                )
             }
         }
     }
 }
+
+private const val MAGNETIC_DETENT_THRESHOLD = 0.014f

@@ -1,10 +1,17 @@
 package eu.kanade.tachiyomi.ui.reels.player
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
+import android.view.PixelCopy
 import android.view.Surface
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -26,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
@@ -82,6 +90,7 @@ import uy.kohesive.injekt.api.get
 import java.io.File
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Vertical-feed video player backed by a pooled [ExoPlayer] and [ReelsDynamicLoadControl].
@@ -161,6 +170,9 @@ fun ReelsPlayerView(
     zoomScale: Float = 1f,
     zoomOffsetX: Float = 0f,
     zoomOffsetY: Float = 0f,
+    zoomScaleProvider: (() -> Float)? = null,
+    zoomOffsetXProvider: (() -> Float)? = null,
+    zoomOffsetYProvider: (() -> Float)? = null,
     headers: Map<String, String> = emptyMap(),
     playbackHeadersProvider: (() -> Map<String, String>)? = null,
     // Item page URL (e.g. https://fikfap.com/post/123): origin used as the Referer fallback
@@ -223,6 +235,9 @@ fun ReelsPlayerView(
     val currentZoomScale by rememberUpdatedState(zoomScale)
     val currentZoomOffsetX by rememberUpdatedState(zoomOffsetX)
     val currentZoomOffsetY by rememberUpdatedState(zoomOffsetY)
+    val currentZoomScaleProvider by rememberUpdatedState(zoomScaleProvider)
+    val currentZoomOffsetXProvider by rememberUpdatedState(zoomOffsetXProvider)
+    val currentZoomOffsetYProvider by rememberUpdatedState(zoomOffsetYProvider)
     val currentPlaybackSpeed by rememberUpdatedState(playbackSpeed)
     val currentPlaybackHeadersProvider by rememberUpdatedState(playbackHeadersProvider)
     val currentInPip by rememberUpdatedState(isInPictureInPicture)
@@ -245,6 +260,7 @@ fun ReelsPlayerView(
     val currentOnScrubFrameCaptured by rememberUpdatedState(onScrubFrameCaptured)
     var lastScrubCaptureAtMs by remember { mutableLongStateOf(0L) }
     var lastRequestedScrubFraction by remember { mutableFloatStateOf(0f) }
+    val pixelCopyInFlight = remember { AtomicBoolean(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var isLifecycleStarted by remember(lifecycleOwner) {
@@ -343,10 +359,11 @@ fun ReelsPlayerView(
             val stillZoomMod = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = zoomScale
-                    scaleY = zoomScale
-                    translationX = zoomOffsetX
-                    translationY = zoomOffsetY
+                    val resolvedScale = currentZoomScaleProvider?.invoke() ?: currentZoomScale
+                    scaleX = resolvedScale
+                    scaleY = resolvedScale
+                    translationX = currentZoomOffsetXProvider?.invoke() ?: currentZoomOffsetX
+                    translationY = currentZoomOffsetYProvider?.invoke() ?: currentZoomOffsetY
                     clip = true
                 }
             if (posterUrl.isNotBlank()) {
@@ -424,9 +441,9 @@ fun ReelsPlayerView(
         viewWOverride: Float? = null,
         viewHOverride: Float? = null,
         pixelRatio: Float = videoPixelRatio,
-        userZoom: Float = currentZoomScale,
-        panX: Float = currentZoomOffsetX,
-        panY: Float = currentZoomOffsetY,
+        userZoom: Float = currentZoomScaleProvider?.invoke() ?: currentZoomScale,
+        panX: Float = currentZoomOffsetXProvider?.invoke() ?: currentZoomOffsetX,
+        panY: Float = currentZoomOffsetYProvider?.invoke() ?: currentZoomOffsetY,
     ) {
         if (tv == null) return
         val fallbackSize = pooledPlayer?.player?.videoSize
@@ -653,6 +670,10 @@ fun ReelsPlayerView(
                         firstFrameReportedForActive = true
                         if (owner.isPlaying) dwellClock.start(SystemClock.elapsedRealtime())
                         currentOnRenderedFirstFrame()
+                    } else if (currentIsPreload) {
+                        // Hold decoded frame-0 without running an active playback clock during preload.
+                        owner.playWhenReady = false
+                        owner.pause()
                     }
                 }
 
@@ -853,27 +874,37 @@ fun ReelsPlayerView(
         }
     }
 
-    // React to crop mode, manual zoom/pan, and video size changes.
+    // React to crop mode, manual zoom/pan (via zero-recomposition providers or fallback values),
+    // and video size changes.
     LaunchedEffect(
-        isCropMode,
+        textureViewRef,
         videoWidth,
         videoHeight,
         videoPixelRatio,
-        textureViewRef,
-        zoomScale,
-        zoomOffsetX,
-        zoomOffsetY,
+        isCropMode,
+        zoomScaleProvider,
+        zoomOffsetXProvider,
+        zoomOffsetYProvider,
     ) {
-        updateMatrix(
-            tv = textureViewRef,
-            vw = videoWidth,
-            vh = videoHeight,
-            crop = isCropMode,
-            pixelRatio = videoPixelRatio,
-            userZoom = zoomScale,
-            panX = zoomOffsetX,
-            panY = zoomOffsetY,
-        )
+        val tv = textureViewRef ?: return@LaunchedEffect
+        snapshotFlow {
+            Triple(
+                zoomScaleProvider?.invoke() ?: currentZoomScale,
+                zoomOffsetXProvider?.invoke() ?: currentZoomOffsetX,
+                zoomOffsetYProvider?.invoke() ?: currentZoomOffsetY,
+            )
+        }.collect { (scale, offsetX, offsetY) ->
+            updateMatrix(
+                tv = tv,
+                vw = videoWidth,
+                vh = videoHeight,
+                crop = isCropMode,
+                pixelRatio = videoPixelRatio,
+                userZoom = scale,
+                panX = offsetX,
+                panY = offsetY,
+            )
+        }
     }
 
     fun captureScrubFrame(tv: TextureView?, force: Boolean = false) {
@@ -885,8 +916,6 @@ fun ReelsPlayerView(
             videoWidth = videoWidth.takeIf { it > 0 } ?: tv.width,
             videoHeight = videoHeight.takeIf { it > 0 } ?: tv.height,
         )
-        val bitmap = runCatching { tv.getBitmap(targetW, targetH) }.getOrNull() ?: return
-        lastScrubCaptureAtMs = now
         val p = pooledPlayer?.player
         val effectiveDurationMs = p?.let { resolveReelDurationMs(it.duration, currentKnownDurationSec) } ?: 0L
         val capturedFraction = if (p != null && effectiveDurationMs > 0L) {
@@ -894,7 +923,59 @@ fun ReelsPlayerView(
         } else {
             lastRequestedScrubFraction
         }
-        callback(capturedFraction, bitmap.asImageBitmap())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (!pixelCopyInFlight.compareAndSet(false, true)) return
+            val st = tv.surfaceTexture ?: run {
+                pixelCopyInFlight.set(false)
+                return
+            }
+            val destBitmap = try {
+                Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            } catch (_: Throwable) {
+                pixelCopyInFlight.set(false)
+                return
+            }
+            val surface = try {
+                Surface(st)
+            } catch (_: Throwable) {
+                destBitmap.recycle()
+                pixelCopyInFlight.set(false)
+                return
+            }
+            if (!surface.isValid) {
+                runCatching { surface.release() }
+                destBitmap.recycle()
+                pixelCopyInFlight.set(false)
+                return
+            }
+            try {
+                PixelCopy.request(
+                    surface,
+                    destBitmap,
+                    { copyResult ->
+                        runCatching { surface.release() }
+                        pixelCopyInFlight.set(false)
+                        if (copyResult == PixelCopy.SUCCESS) {
+                            pixelCopyMainHandler.post {
+                                currentOnScrubFrameCaptured?.invoke(capturedFraction, destBitmap.asImageBitmap())
+                            }
+                        } else {
+                            destBitmap.recycle()
+                        }
+                    },
+                    pixelCopyHandler,
+                )
+                lastScrubCaptureAtMs = now
+            } catch (_: Throwable) {
+                runCatching { surface.release() }
+                destBitmap.recycle()
+                pixelCopyInFlight.set(false)
+            }
+        } else {
+            val bitmap = runCatching { tv.getBitmap(targetW, targetH) }.getOrNull() ?: return
+            lastScrubCaptureAtMs = now
+            callback(capturedFraction, bitmap.asImageBitmap())
+        }
     }
 
     LaunchedEffect(isScrubbing, textureViewRef) {
@@ -1245,9 +1326,9 @@ fun ReelsPlayerView(
                         vh = videoHeight,
                         crop = isCropMode,
                         pixelRatio = videoPixelRatio,
-                        userZoom = zoomScale,
-                        panX = zoomOffsetX,
-                        panY = zoomOffsetY,
+                        userZoom = zoomScaleProvider?.invoke() ?: zoomScale,
+                        panX = zoomOffsetXProvider?.invoke() ?: zoomOffsetX,
+                        panY = zoomOffsetYProvider?.invoke() ?: zoomOffsetY,
                     )
                 },
                 modifier = Modifier
@@ -1810,7 +1891,19 @@ internal fun calculateReelTextureScale(
     }
 }
 
-private const val SCRUB_FRAME_CAPTURE_INTERVAL_MS = 65L
+private val pixelCopyHandlerThread: HandlerThread by lazy {
+    HandlerThread("ReelsPixelCopy", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
+}
+
+private val pixelCopyHandler: Handler by lazy {
+    Handler(pixelCopyHandlerThread.looper)
+}
+
+private val pixelCopyMainHandler: Handler by lazy {
+    Handler(Looper.getMainLooper())
+}
+
+private const val SCRUB_FRAME_CAPTURE_INTERVAL_MS = 180L
 private const val ACTIVE_PROGRESS_POLL_MS = 33L
 private const val PAUSED_PROGRESS_POLL_MS = 250L
 private const val STILL_PROGRESS_POLL_MS = 50L

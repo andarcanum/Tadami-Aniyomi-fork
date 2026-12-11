@@ -126,6 +126,138 @@ class ReelsLandscapeEdgeGesturesTest {
     }
 
     @Test
+    fun `resolveLandscapeEdgeZone excludes predictive back margins and maps widened safe edge bands`() {
+        val width = 1000f
+        val height = 500f
+        val backExclusion = 56f
+
+        // Outer left predictive-back margin (0..<56f) returns null.
+        resolveLandscapeEdgeZone(
+            xPx = 0f,
+            yPx = 250f,
+            widthPx = width,
+            heightPx = height,
+            topExclusionPx = 48f,
+            bottomExclusionPx = 72f,
+            brightnessEnabled = true,
+            volumeEnabled = true,
+            sideBackExclusionPx = backExclusion,
+        ) shouldBe null
+
+        resolveLandscapeEdgeZone(
+            xPx = 55f,
+            yPx = 250f,
+            widthPx = width,
+            heightPx = height,
+            topExclusionPx = 48f,
+            bottomExclusionPx = 72f,
+            brightnessEnabled = true,
+            volumeEnabled = true,
+            sideBackExclusionPx = backExclusion,
+        ) shouldBe null
+
+        // Outer right predictive-back margin (> width - 56f) returns null.
+        resolveLandscapeEdgeZone(
+            xPx = 945f,
+            yPx = 250f,
+            widthPx = width,
+            heightPx = height,
+            topExclusionPx = 48f,
+            bottomExclusionPx = 72f,
+            brightnessEnabled = true,
+            volumeEnabled = true,
+            sideBackExclusionPx = backExclusion,
+        ) shouldBe null
+
+        resolveLandscapeEdgeZone(
+            xPx = 1000f,
+            yPx = 250f,
+            widthPx = width,
+            heightPx = height,
+            topExclusionPx = 48f,
+            bottomExclusionPx = 72f,
+            brightnessEnabled = true,
+            volumeEnabled = true,
+            sideBackExclusionPx = backExclusion,
+        ) shouldBe null
+
+        // Just inside left safe zone (56f..180f) maps to Brightness.
+        resolveLandscapeEdgeZone(
+            xPx = 56f,
+            yPx = 250f,
+            widthPx = width,
+            heightPx = height,
+            topExclusionPx = 48f,
+            bottomExclusionPx = 72f,
+            brightnessEnabled = true,
+            volumeEnabled = true,
+            sideBackExclusionPx = backExclusion,
+        ) shouldBe ReelsLandscapeEdgeZone.Brightness
+
+        resolveLandscapeEdgeZone(
+            xPx = 175f,
+            yPx = 250f,
+            widthPx = width,
+            heightPx = height,
+            topExclusionPx = 48f,
+            bottomExclusionPx = 72f,
+            brightnessEnabled = true,
+            volumeEnabled = true,
+            sideBackExclusionPx = backExclusion,
+        ) shouldBe ReelsLandscapeEdgeZone.Brightness
+
+        // Just inside right safe zone (820f..944f) maps to Volume.
+        resolveLandscapeEdgeZone(
+            xPx = 825f,
+            yPx = 250f,
+            widthPx = width,
+            heightPx = height,
+            topExclusionPx = 48f,
+            bottomExclusionPx = 72f,
+            brightnessEnabled = true,
+            volumeEnabled = true,
+            sideBackExclusionPx = backExclusion,
+        ) shouldBe ReelsLandscapeEdgeZone.Volume
+
+        resolveLandscapeEdgeZone(
+            xPx = 944f,
+            yPx = 250f,
+            widthPx = width,
+            heightPx = height,
+            topExclusionPx = 48f,
+            bottomExclusionPx = 72f,
+            brightnessEnabled = true,
+            volumeEnabled = true,
+            sideBackExclusionPx = backExclusion,
+        ) shouldBe ReelsLandscapeEdgeZone.Volume
+
+        // Just past the 18% / 82% threshold belongs to center paging lane.
+        resolveLandscapeEdgeZone(
+            xPx = 185f,
+            yPx = 250f,
+            widthPx = width,
+            heightPx = height,
+            topExclusionPx = 48f,
+            bottomExclusionPx = 72f,
+            brightnessEnabled = true,
+            volumeEnabled = true,
+            sideBackExclusionPx = backExclusion,
+        ) shouldBe null
+
+        resolveLandscapeEdgeZone(
+            xPx = 815f,
+            yPx = 250f,
+            widthPx = width,
+            heightPx = height,
+            topExclusionPx = 48f,
+            bottomExclusionPx = 72f,
+            brightnessEnabled = true,
+            volumeEnabled = true,
+            sideBackExclusionPx = backExclusion,
+        ) shouldBe null
+    }
+
+    @Test
     fun `computeUpdatedEdgeGestureLevel moves up on negative dy, down on positive dy, and clamps`() {
         val up = computeUpdatedEdgeGestureLevel(
             startLevel = 0.5f,

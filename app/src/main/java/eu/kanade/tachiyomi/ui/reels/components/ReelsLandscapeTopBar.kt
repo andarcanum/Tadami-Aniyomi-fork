@@ -1,7 +1,14 @@
 package eu.kanade.tachiyomi.ui.reels.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -24,7 +31,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StayCurrentPortrait
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,8 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -51,6 +60,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -58,7 +68,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 /**
  * Top Navigation Bar for native landscape reels (Variant V1).
  *
- * Uses 48dp minimum touch targets around compact 38dp glass controls arranged in a
+ * Uses 48dp minimum touch targets around compact 36dp optical glass controls arranged in a
  * two-sided header:
  * - Left: Back, Source switcher pill (or unified Source/Feed pill), Feed section pill,
  *   active `#tag` clear chip, or inline search input when expanded.
@@ -90,7 +100,8 @@ fun ReelsLandscapeTopBar(
     modifier: Modifier = Modifier,
 ) {
     val auroraColors = AuroraTheme.colors
-    val contentTint = if (auroraColors.isEInk) MaterialTheme.colorScheme.onSurface else Color.White
+    val isEInk = auroraColors.isEInk
+    val contentTint = if (isEInk) auroraColors.textPrimary else Color.White
     val sectionTitle = feedSectionLabel ?: stringResource(MR.strings.reels_menu_section_for_you)
 
     Row(
@@ -146,7 +157,7 @@ fun ReelsLandscapeTopBar(
                         Icon(
                             imageVector = Icons.Filled.ArrowDropDown,
                             contentDescription = null,
-                            tint = contentTint.copy(alpha = 0.8f),
+                            tint = if (isEInk) contentTint else contentTint.copy(alpha = 0.8f),
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -156,7 +167,7 @@ fun ReelsLandscapeTopBar(
                     ) {
                         Text(
                             text = sectionTitle,
-                            color = contentTint.copy(alpha = 0.92f),
+                            color = if (isEInk) contentTint else contentTint.copy(alpha = 0.92f),
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -166,7 +177,7 @@ fun ReelsLandscapeTopBar(
                         Icon(
                             imageVector = Icons.Filled.ArrowDropDown,
                             contentDescription = null,
-                            tint = contentTint.copy(alpha = 0.75f),
+                            tint = if (isEInk) contentTint else contentTint.copy(alpha = 0.75f),
                             modifier = Modifier.size(15.dp),
                         )
                     }
@@ -189,22 +200,22 @@ fun ReelsLandscapeTopBar(
                         Icon(
                             imageVector = Icons.Filled.ArrowDropDown,
                             contentDescription = null,
-                            tint = contentTint.copy(alpha = 0.8f),
+                            tint = if (isEInk) contentTint else contentTint.copy(alpha = 0.8f),
                             modifier = Modifier.size(16.dp),
                         )
                     }
                 }
 
                 if (searchQuery.isNotBlank()) {
+                    val chipTint = if (isEInk) auroraColors.textPrimary else auroraColors.accent
                     LandscapeTopPill(
-                        active = true,
                         contentDescription = stringResource(MR.strings.action_clear),
                         onClick = onClearSearch,
                         modifier = Modifier.widthIn(max = 156.dp),
                     ) {
                         Text(
                             text = "#$searchQuery",
-                            color = AuroraTheme.colors.accent,
+                            color = chipTint,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -214,7 +225,7 @@ fun ReelsLandscapeTopBar(
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = null,
-                            tint = AuroraTheme.colors.accent,
+                            tint = chipTint,
                             modifier = Modifier.size(14.dp),
                         )
                     }
@@ -232,7 +243,13 @@ fun ReelsLandscapeTopBar(
                     icon = Icons.Filled.Search,
                     contentDescription = stringResource(MR.strings.action_search),
                     isActive = isSearchOpen,
-                    tint = if (isSearchOpen) auroraColors.accent else contentTint,
+                    tint = if (isEInk) {
+                        auroraColors.textPrimary
+                    } else if (isSearchOpen) {
+                        auroraColors.accent
+                    } else {
+                        contentTint
+                    },
                     onClick = onToggleSearch,
                 )
             }
@@ -252,19 +269,82 @@ fun ReelsLandscapeTopBar(
                     onClick = onExitLandscape,
                 )
             }
-
         }
     }
 }
 
 @Composable
 private fun ActiveSourceDot() {
+    val auroraColors = AuroraTheme.colors
     Box(
         modifier = Modifier
             .size(8.dp)
             .clip(CircleShape)
-            .background(AuroraTheme.colors.success),
+            .background(if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.success),
     )
+}
+
+/**
+ * Tactile spring press scale (`0.968f`) for primary Reels buttons, disabled in E-ink mode.
+ */
+@Composable
+internal fun Modifier.reelsTactileSpringPress(
+    interactionSource: MutableInteractionSource,
+    isEInk: Boolean,
+): Modifier {
+    if (isEInk) return this
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.968f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "reels_tactile_spring_press",
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
+    }
+}
+
+/**
+ * Quiet optical surface shared by landscape top bar and scrubber dock controls:
+ * - E-ink: solid `surface` with a crisp `1.5.dp` `textPrimary` border and zero blur.
+ * - AMOLED: pure black translucent fill with a clean `1.dp` low-alpha hairline.
+ * - Dark / Light: translucent `0.34f` optical glass disc with a crisp `0.5.dp` top specular rim highlight.
+ */
+internal fun Modifier.reelsLandscapeOpticalSurface(
+    isEInk: Boolean,
+    auroraColors: AuroraColors,
+    shape: Shape = CircleShape,
+): Modifier {
+    val clipped = this.clip(shape)
+    return when {
+        isEInk -> {
+            clipped
+                .background(auroraColors.surface, shape)
+                .border(1.5.dp, auroraColors.textPrimary, shape)
+        }
+        auroraColors.isDark && auroraColors.isAmoled -> {
+            clipped
+                .background(auroraColors.background.copy(alpha = 0.56f), shape)
+                .border(1.dp, auroraColors.textPrimary.copy(alpha = 0.10f), shape)
+        }
+        else -> {
+            clipped
+                .background(Color.Black.copy(alpha = 0.34f), shape)
+                .border(
+                    width = 0.5.dp,
+                    brush = Brush.verticalGradient(
+                        0f to auroraColors.glass.copy(alpha = 0.44f),
+                        0.45f to auroraColors.glass.copy(alpha = 0.12f),
+                        1f to auroraColors.glass.copy(alpha = 0.04f),
+                    ),
+                    shape = shape,
+                )
+        }
+    }
 }
 
 @Composable
@@ -278,6 +358,7 @@ private fun LandscapeTopCircleButton(
 ) {
     val auroraColors = AuroraTheme.colors
     val isEInk = auroraColors.isEInk
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
             .size(48.dp)
@@ -286,35 +367,53 @@ private fun LandscapeTopCircleButton(
                 this.contentDescription = contentDescription
             }
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = if (isEInk) null else LocalIndication.current,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        if (isEInk) {
-            Box(
-                modifier = Modifier
-                    .size(REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp)
-                    .reelsGlassSurface(
-                        active = isActive,
-                        eInk = true,
-                        eInkColor = auroraColors.cardBackground,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
+        Box(
+            modifier = Modifier
+                .size(REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp)
+                .reelsTactileSpringPress(
+                    interactionSource = interactionSource,
+                    isEInk = isEInk,
+                )
+                .reelsLandscapeOpticalSurface(
+                    isEInk = isEInk,
+                    auroraColors = auroraColors,
+                    shape = CircleShape,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (isEInk) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = tint,
+                    tint = auroraColors.textPrimary,
                     modifier = Modifier.size(18.dp),
                 )
+            } else {
+                ReelsChromeIcon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    size = iconSize,
+                    eInk = false,
+                )
             }
-        } else {
-            ReelsChromeIcon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                size = iconSize,
-                eInk = false,
-            )
+            if (isActive) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 4.dp)
+                        .size(4.dp)
+                        .clip(CircleShape)
+                        .background(if (isEInk) auroraColors.textPrimary else auroraColors.accent),
+                )
+            }
         }
     }
 }
@@ -323,11 +422,12 @@ private fun LandscapeTopCircleButton(
 private fun LandscapeTopPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    active: Boolean = false,
     contentDescription: String? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
     val auroraColors = AuroraTheme.colors
+    val isEInk = auroraColors.isEInk
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
@@ -341,18 +441,25 @@ private fun LandscapeTopPill(
                 },
             )
             .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = if (isEInk) null else LocalIndication.current,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = Modifier
-                .height(32.dp)
-                .reelsGlassSurface(
+                .height(34.dp)
+                .reelsTactileSpringPress(
+                    interactionSource = interactionSource,
+                    isEInk = isEInk,
+                )
+                .reelsLandscapeOpticalSurface(
+                    isEInk = isEInk,
+                    auroraColors = auroraColors,
                     shape = CircleShape,
-                    active = active,
-                    eInk = auroraColors.isEInk,
-                    eInkColor = auroraColors.cardBackground,
-                    subtle = true,
                 )
                 .padding(horizontal = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -372,6 +479,7 @@ private fun LandscapeInlineSearchCluster(
     modifier: Modifier = Modifier,
 ) {
     val auroraColors = AuroraTheme.colors
+    val isEInk = auroraColors.isEInk
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     var textInput by remember(searchQuery) { mutableStateOf(searchQuery) }
@@ -395,11 +503,10 @@ private fun LandscapeInlineSearchCluster(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp)
-                    .reelsGlassSurface(
+                    .reelsLandscapeOpticalSurface(
+                        isEInk = isEInk,
+                        auroraColors = auroraColors,
                         shape = CircleShape,
-                        active = true,
-                        eInk = auroraColors.isEInk,
-                        eInkColor = auroraColors.cardBackground,
                     )
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -408,7 +515,7 @@ private fun LandscapeInlineSearchCluster(
                 Icon(
                     imageVector = Icons.Filled.Search,
                     contentDescription = null,
-                    tint = auroraColors.accent,
+                    tint = if (isEInk) auroraColors.textPrimary else auroraColors.accent,
                     modifier = Modifier.size(16.dp),
                 )
                 Box(
@@ -418,7 +525,7 @@ private fun LandscapeInlineSearchCluster(
                     if (textInput.isEmpty()) {
                         Text(
                             text = stringResource(MR.strings.reels_search_hint),
-                            color = contentTint.copy(alpha = 0.55f),
+                            color = if (isEInk) auroraColors.textSecondary else contentTint.copy(alpha = 0.55f),
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -433,7 +540,7 @@ private fun LandscapeInlineSearchCluster(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         ),
-                        cursorBrush = SolidColor(auroraColors.accent),
+                        cursorBrush = SolidColor(if (isEInk) auroraColors.textPrimary else auroraColors.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
                             onSearch = {

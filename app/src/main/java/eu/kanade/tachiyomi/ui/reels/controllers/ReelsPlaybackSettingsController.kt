@@ -8,6 +8,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -27,6 +29,8 @@ internal class ReelsPlaybackSettingsController(
 ) {
     private var settingsHoldActive = false
     private var sleepTimerJob: Job? = null
+    private val _sleepTimerRemainingSec = MutableStateFlow(0)
+    val sleepTimerRemainingSec: StateFlow<Int> = _sleepTimerRemainingSec.asStateFlow()
 
     /**
      * Tracks the pager index whose player most recently confirmed `Player.isPlaying == true`.
@@ -47,6 +51,16 @@ internal class ReelsPlaybackSettingsController(
         val next = !mutableState.value.isCropMode
         sourcePreferences.reelsCropMode().set(next)
         mutableState.update { it.copy(isCropMode = next) }
+    }
+
+    fun setSingleTapToPause(enabled: Boolean) {
+        if (mutableState.value.singleTapToPause == enabled) return
+        sourcePreferences.reelsSingleTapToPause().set(enabled)
+        mutableState.update { it.copy(singleTapToPause = enabled) }
+    }
+
+    fun toggleSingleTapToPause() {
+        setSingleTapToPause(!mutableState.value.singleTapToPause)
     }
 
     fun togglePreload() {
@@ -194,11 +208,17 @@ internal class ReelsPlaybackSettingsController(
         sleepTimerJob?.cancel()
         sleepTimerJob = null
         when (option) {
-            ReelsFeedScreenModel.SleepTimerOption.OFF -> mutableState.update {
-                it.copy(sleepTimerRemainingSec = 0, sleepAtVideoEnd = false)
+            ReelsFeedScreenModel.SleepTimerOption.OFF -> {
+                _sleepTimerRemainingSec.value = 0
+                mutableState.update {
+                    it.copy(sleepTimerActive = false, sleepAtVideoEnd = false)
+                }
             }
-            ReelsFeedScreenModel.SleepTimerOption.END_OF_VIDEO -> mutableState.update {
-                it.copy(sleepTimerRemainingSec = 0, sleepAtVideoEnd = true)
+            ReelsFeedScreenModel.SleepTimerOption.END_OF_VIDEO -> {
+                _sleepTimerRemainingSec.value = 0
+                mutableState.update {
+                    it.copy(sleepTimerActive = false, sleepAtVideoEnd = true)
+                }
             }
             else -> {
                 val minutes = when (option) {
@@ -206,25 +226,19 @@ internal class ReelsPlaybackSettingsController(
                     ReelsFeedScreenModel.SleepTimerOption.M30 -> 30
                     else -> 60
                 }
+                _sleepTimerRemainingSec.value = minutes * 60
                 mutableState.update {
-                    it.copy(sleepTimerRemainingSec = minutes * 60, sleepAtVideoEnd = false)
+                    it.copy(sleepTimerActive = true, sleepAtVideoEnd = false)
                 }
                 sleepTimerJob = scope.launch {
                     while (true) {
                         delay(1000)
-                        var expired = false
-                        mutableState.update { current ->
-                            val remaining = current.sleepTimerRemainingSec - 1
-                            if (remaining <= 0) {
-                                expired = true
-                                current.copy(sleepTimerRemainingSec = 0)
-                            } else {
-                                current.copy(sleepTimerRemainingSec = remaining)
-                            }
-                        }
-                        if (expired) {
+                        val remaining = _sleepTimerRemainingSec.value - 1
+                        if (remaining <= 0) {
                             triggerSleep()
                             break
+                        } else {
+                            _sleepTimerRemainingSec.value = remaining
                         }
                     }
                 }
@@ -234,8 +248,9 @@ internal class ReelsPlaybackSettingsController(
 
     fun triggerSleep() {
         sleepTimerJob = null
+        _sleepTimerRemainingSec.value = 0
         mutableState.update {
-            it.copy(isPlaying = false, userPaused = true, sleepAtVideoEnd = false, sleepTimerRemainingSec = 0)
+            it.copy(isPlaying = false, userPaused = true, sleepAtVideoEnd = false, sleepTimerActive = false)
         }
     }
 
@@ -248,6 +263,10 @@ internal class ReelsPlaybackSettingsController(
     fun cancelSleepTimer() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null
+        _sleepTimerRemainingSec.value = 0
+        mutableState.update {
+            if (it.sleepTimerActive) it.copy(sleepTimerActive = false) else it
+        }
     }
 
     data class PagePlaybackTransition(

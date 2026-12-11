@@ -391,7 +391,8 @@ internal fun syncCategoryFiltersWithLocalFilter(
                     it.contains("от 3 мин") || it.contains("3+") || it.contains("≥ 3")
                 }.takeIf { it >= 0 } ?: unboundedIdx
                 ReelsDurationFilter.AtLeast5m -> labels.indexOfFirst {
-                    it.contains("от 5 мин") || it.contains("> 5") || it.contains("5+") || it.contains("≥ 5") || it.contains("long")
+                    it.contains("от 5 мин") || it.contains("> 5") || it.contains("5+") || it.contains("≥ 5") ||
+                        it.contains("long")
                 }.takeIf { it >= 0 } ?: unboundedIdx
                 ReelsDurationFilter.AtLeast10m -> labels.indexOfFirst {
                     it.contains("от 10 мин") || it.contains("> 10") || it.contains("10+") || it.contains("≥ 10")

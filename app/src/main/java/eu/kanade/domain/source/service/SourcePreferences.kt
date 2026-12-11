@@ -186,6 +186,7 @@ class SourcePreferences(
     fun autoAdvanceReels() = preferenceStore.getBoolean("pref_reels_auto_advance", true)
     fun reelsCropMode() = preferenceStore.getBoolean("pref_reels_crop_mode", false)
     fun reelsMuted() = preferenceStore.getBoolean("pref_reels_muted", false)
+    fun reelsSingleTapToPause() = preferenceStore.getBoolean("pref_reels_single_tap_pause", false)
     fun reelsHdQuality() = preferenceStore.getBoolean("pref_reels_hd_quality", true)
 
     // Telegram quality preference (contract v29). Stored per source; Source is the initial

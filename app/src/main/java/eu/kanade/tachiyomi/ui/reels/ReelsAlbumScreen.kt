@@ -1,33 +1,55 @@
 package eu.kanade.tachiyomi.ui.reels
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.PlayArrow
@@ -36,6 +58,8 @@ import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -57,10 +81,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -74,29 +110,38 @@ import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import coil3.request.transformations
 import eu.kanade.presentation.components.AuroraFrostCancel
 import eu.kanade.presentation.components.AuroraFrostConfirm
 import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.theme.AuroraTheme
+import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.tachiyomi.animesource.model.ShortVideoItem
 import eu.kanade.tachiyomi.ui.browse.anime.source.browse.SourceFilterAnimeDialog
+import eu.kanade.tachiyomi.ui.home.LocalHomeHazeState
 import eu.kanade.tachiyomi.ui.reels.components.ReelsAlbumFastScroller
 import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraChip
 import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraGlowDivider
-import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraIconButton
 import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraSearchField
-import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraTopBar
 import eu.kanade.tachiyomi.ui.reels.components.ReelsErrorState
 import eu.kanade.tachiyomi.ui.reels.components.ReelsLocalFilterSheet
 import eu.kanade.tachiyomi.ui.reels.components.reelsAuroraBackdrop
 import eu.kanade.tachiyomi.ui.reels.components.resolveAlbumLastVisitedIndex
+import eu.kanade.tachiyomi.ui.reels.player.ReelsBlurTransformation
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.domain.source.anime.service.AnimeSourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
+import tachiyomi.presentation.core.util.LocalAppHaptics
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -150,6 +195,7 @@ data class ReelsAlbumScreen(
 
         val gridState = rememberLazyGridState()
         val scope = rememberCoroutineScope()
+        val appHaptics = LocalAppHaptics.current
         val watchedIndices = remember(filtered, state.watched, state.progress) {
             buildList {
                 filtered.forEachIndexed { idx, item ->
@@ -177,7 +223,22 @@ data class ReelsAlbumScreen(
         val isLastVisitedVisible by remember(gridState, lastVisitedIndex) {
             derivedStateOf {
                 val target = lastVisitedIndex ?: return@derivedStateOf true
-                gridState.layoutInfo.visibleItemsInfo.any { it.index == target }
+                val targetGridIndex = target + ALBUM_GRID_HEADER_COUNT
+                gridState.layoutInfo.visibleItemsInfo.any { it.index == targetGridIndex }
+            }
+        }
+        val showContinuePill = lastVisitedIndex != null && lastVisitedIndex >= 6 && !isLastVisitedVisible
+        var pillTargetIndex by remember { mutableIntStateOf(0) }
+        LaunchedEffect(lastVisitedIndex) {
+            if (lastVisitedIndex != null) {
+                pillTargetIndex = lastVisitedIndex
+            }
+        }
+        val displayPillIndex = lastVisitedIndex ?: pillTargetIndex
+        val isPillTargetBelow by remember(gridState, displayPillIndex) {
+            derivedStateOf {
+                val targetGridIndex = displayPillIndex + ALBUM_GRID_HEADER_COUNT
+                targetGridIndex > gridState.firstVisibleItemIndex
             }
         }
         val lifecycleOwner = LocalLifecycleOwner.current
@@ -229,12 +290,14 @@ data class ReelsAlbumScreen(
         LaunchedEffect(gridState, filtered, isLifecycleStarted) {
             if (!isLifecycleStarted || filtered.isEmpty()) return@LaunchedEffect
             snapshotFlow {
-                val visible = gridState.layoutInfo.visibleItemsInfo
-                if (visible.isEmpty()) {
+                val visibleItemIndices = gridState.layoutInfo.visibleItemsInfo
+                    .map { it.index - ALBUM_GRID_HEADER_COUNT }
+                    .filter { it in filtered.indices }
+                if (visibleItemIndices.isEmpty()) {
                     emptyList()
                 } else {
-                    val first = (visible.minOf { it.index } - 3).coerceAtLeast(0)
-                    val last = (visible.maxOf { it.index } + 6).coerceAtMost(filtered.lastIndex)
+                    val first = (visibleItemIndices.min() - 3).coerceAtLeast(0)
+                    val last = (visibleItemIndices.max() + 6).coerceAtMost(filtered.lastIndex)
                     (first..last).mapNotNull { idx -> filtered.getOrNull(idx)?.id }
                 }
             }
@@ -287,7 +350,10 @@ data class ReelsAlbumScreen(
             isSorted,
             state.isBatchLoading,
         ) {
-            snapshotFlow { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
+            snapshotFlow {
+                val lastGridIdx = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                (lastGridIdx - ALBUM_GRID_HEADER_COUNT).coerceAtLeast(0)
+            }
                 .collect { lastVisible ->
                     if (lastVisible < filtered.size - 6) return@collect
                     if (isSorted || state.isBatchLoading) return@collect
@@ -360,9 +426,12 @@ data class ReelsAlbumScreen(
                     if (result.addedCount > 0) {
                         if (result.scrollToNew && filtered.isNotEmpty()) {
                             val firstNewIndex = filtered.indexOfFirst { it.id in state.newlyLoadedIds }
-                            val visibleIndices = gridState.layoutInfo.visibleItemsInfo.map { it.index }
-                            if (firstNewIndex >= 0 && firstNewIndex !in visibleIndices) {
-                                gridState.animateScrollToItem(firstNewIndex)
+                            if (firstNewIndex >= 0) {
+                                val targetGridIndex = firstNewIndex + ALBUM_GRID_HEADER_COUNT
+                                val visibleIndices = gridState.layoutInfo.visibleItemsInfo.map { it.index }
+                                if (targetGridIndex !in visibleIndices) {
+                                    gridState.animateScrollToItem(targetGridIndex)
+                                }
                             }
                         }
                         snackbarHostState.showSnackbar(
@@ -377,263 +446,164 @@ data class ReelsAlbumScreen(
         }
 
         val auroraColors = AuroraTheme.colors
+        val density = LocalDensity.current
+        val sourceName = remember(sourceId) {
+            runCatching { Injekt.get<AnimeSourceManager>().get(sourceId)?.name }.getOrNull()
+        }
+        val heroPosterUrl = remember(state.items) {
+            state.items.firstOrNull { it.posterUrl.isNotBlank() }?.posterUrl.orEmpty()
+        }
+        val heroCollapseThresholdPx = with(density) { 128.dp.toPx() }
+        val isScrolledPastHero by remember(gridState, heroCollapseThresholdPx) {
+            derivedStateOf {
+                gridState.firstVisibleItemIndex > 0 ||
+                    gridState.firstVisibleItemScrollOffset > heroCollapseThresholdPx
+            }
+        }
+        val hasHeroContent = state.items.isNotEmpty()
+        val openAlbumFeed: (ShortVideoItem?) -> Unit = { targetItem ->
+            val seedItems = if (filtered.isNotEmpty()) filtered else state.items
+            if (targetItem != null) {
+                screenModel.markNewItemSeen(targetItem.id)
+                screenModel.recordOpenedVideo(targetItem.id)
+            }
+            if (seedItems.isNotEmpty()) {
+                ReelsAlbumFeedSeedStore.pending = ReelsAlbumFeedSeed(
+                    albumId = albumId,
+                    items = seedItems,
+                    targetVideoId = targetItem?.id,
+                    nextPage = state.nextPage,
+                    nextCursor = state.nextCursor,
+                    cursorMode = state.cursorMode,
+                    canLoadMore = state.canLoadMore,
+                    sourceId = sourceId,
+                    rawItems = state.items,
+                    localFilter = state.localFilter,
+                )
+            }
+            navigator.push(
+                ReelsFeedScreen(
+                    sourceId = sourceId,
+                    nicheId = albumId,
+                    nicheName = albumName,
+                    initialVideoId = targetItem?.id,
+                    // Report fix: resume the saved watch position of the
+                    // tapped clip inside the album feed.
+                    resumeVideoId = targetItem?.id,
+                ),
+            )
+        }
+
         Scaffold(
             containerColor = Color.Transparent,
             modifier = Modifier
                 .fillMaxSize()
                 .reelsAuroraBackdrop(auroraColors),
             snackbarHost = { SnackbarHost(snackbarHostState) },
-            topBar = {
-                Column {
-                    ReelsAuroraTopBar(
-                        title = albumName,
-                        onNavigateUp = navigator::pop,
-                        actions = {
-                            ReelsAuroraIconButton(
-                                icon = if (state.isAlbumSaved) {
-                                    Icons.Filled.Bookmark
-                                } else {
-                                    Icons.Outlined.BookmarkBorder
-                                },
-                                contentDescription = stringResource(MR.strings.reels_albums),
-                                active = state.isAlbumSaved,
-                                onClick = { screenModel.toggleAlbumSaved() },
-                            )
-                            ReelsAuroraIconButton(
-                                icon = Icons.Filled.PlayArrow,
-                                contentDescription = stringResource(MR.strings.reels_album_play_as_feed),
-                                onClick = {
-                                    val seedItems = if (filtered.isNotEmpty()) filtered else state.items
-                                    if (seedItems.isNotEmpty()) {
-                                        ReelsAlbumFeedSeedStore.pending = ReelsAlbumFeedSeed(
-                                            albumId = albumId,
-                                            items = seedItems,
-                                            targetVideoId = null,
-                                            nextPage = state.nextPage,
-                                            nextCursor = state.nextCursor,
-                                            cursorMode = state.cursorMode,
-                                            canLoadMore = state.canLoadMore,
-                                            sourceId = sourceId,
-                                            rawItems = state.items,
-                                            localFilter = state.localFilter,
-                                        )
-                                    }
-                                    navigator.push(
-                                        ReelsFeedScreen(
-                                            sourceId = sourceId,
-                                            nicheId = albumId,
-                                            nicheName = albumName,
-                                        ),
-                                    )
-                                },
-                            )
-                            ReelsAuroraIconButton(
-                                icon = Icons.Outlined.GridView,
-                                contentDescription = stringResource(
-                                    MR.strings.reels_album_grid_columns,
-                                    state.gridColumns,
-                                ),
-                                badgeCount = state.gridColumns,
-                                onClick = screenModel::cycleGridColumns,
-                            )
-                            ReelsAuroraIconButton(
-                                icon = Icons.Outlined.FilterList,
-                                contentDescription = stringResource(MR.strings.reels_filter_title),
-                                active = state.localFilter.isActive,
-                                badgeCount = state.localFilter.activeCount,
-                                onClick = { showFilterSheet = true },
-                            )
-                            ReelsAuroraIconButton(
-                                icon = Icons.Outlined.Search,
-                                contentDescription = stringResource(MR.strings.reels_album_search),
-                                active = showSearch || query.isNotBlank(),
-                                onClick = { showSearch = !showSearch },
-                            )
-                        },
-                    )
-                    if (showSearch) {
-                        ReelsAuroraSearchField(
-                            query = query,
-                            onQueryChange = { query = it },
-                            placeholder = stringResource(MR.strings.reels_album_search),
-                            clearContentDescription = stringResource(MR.strings.action_clear),
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp),
-                        )
-                    }
-                    if (state.localFilter.isActive) {
-                        ActiveFilterSummaryRow(
-                            filter = state.localFilter,
-                            onClearMedia = {
-                                screenModel.setLocalFilter(state.localFilter.copy(mediaType = ReelsMediaTypeFilter.All))
-                            },
-                            onClearDuration = {
-                                screenModel.setLocalFilter(state.localFilter.copy(duration = ReelsDurationFilter.All))
-                            },
-                            onClearSort = {
-                                screenModel.setLocalFilter(state.localFilter.copy(sort = ReelsVideoSort.Default))
-                            },
-                            onClearWatch = {
-                                screenModel.setLocalFilter(state.localFilter.copy(watchFilter = ReelsWatchFilter.All))
-                            },
-                        )
-                    }
-                    if (state.items.isNotEmpty()) {
-                        AlbumBatchControlBar(
-                            loadedCount = state.items.size,
-                            filteredCount = filtered.size,
-                            canLoadMore = state.canLoadMore,
-                            isBatchLoading = state.isBatchLoading,
-                            jumpToLastIndex = lastVisitedIndex?.takeUnless { isLastVisitedVisible },
-                            onJumpToLast = { targetIdx ->
-                                scope.launch { gridState.animateScrollToItem(targetIdx) }
-                            },
-                            onLoadBatch = {
-                                screenModel.loadMoreBatch(
-                                    targetAdditionalItems = ALBUM_BATCH_LOAD_TARGET,
-                                    maxPages = ALBUM_BATCH_MAX_PAGES,
-                                    silentErrors = false,
-                                    highlightNew = true,
-                                    scrollToNew = isSorted,
-                                )
-                            },
-                            onCancelBatch = screenModel::cancelBatchLoad,
-                        )
-                    }
-                    ReelsAuroraGlowDivider()
-                }
-            },
         ) { paddingValues ->
-            when {
-                state.items.isEmpty() && state.isLoading -> Box(
-                    modifier = Modifier.fillMaxSize().padding(paddingValues),
-                    contentAlignment = Alignment.Center,
-                ) { CircularProgressIndicator() }
-                state.items.isEmpty() && state.unsupported -> EmptyScreen(
-                    stringRes = MR.strings.reels_album_unavailable,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                state.items.isEmpty() && state.error != null -> ReelsErrorState(
-                    message = state.error.orEmpty(),
-                    onRetry = screenModel::loadMore,
-                    modifier = Modifier.padding(paddingValues),
-                )
-                state.items.isEmpty() -> PullRefresh(
-                    refreshing = state.isRefreshing,
-                    enabled = !state.unsupported,
-                    onRefresh = screenModel::refresh,
-                    modifier = Modifier.fillMaxSize().padding(paddingValues),
-                ) {
-                    EmptyScreen(
-                        stringRes = MR.strings.reels_feed_empty,
-                        modifier = Modifier.fillMaxSize(),
+            val bottomPadding = paddingValues.calculateBottomPadding()
+            Box(modifier = Modifier.fillMaxSize()) {
+                when {
+                    state.items.isEmpty() && state.isLoading -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(top = 64.dp, bottom = bottomPadding),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(
+                            color = if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.accent,
+                        )
+                    }
+                    state.items.isEmpty() && state.unsupported -> EmptyScreen(
+                        stringRes = MR.strings.reels_album_unavailable,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .statusBarsPadding()
+                            .padding(top = 64.dp, bottom = bottomPadding),
                     )
-                }
-                else -> PullRefresh(
-                    refreshing = state.isRefreshing,
-                    enabled = !state.unsupported,
-                    onRefresh = screenModel::refresh,
-                    modifier = Modifier.fillMaxSize().padding(paddingValues),
-                ) {
-                    ReelsAlbumFastScroller(
-                        gridState = gridState,
-                        totalItems = filtered.size,
-                        columns = state.gridColumns,
-                        watchedIndices = watchedIndices,
-                        lastVisitedIndex = lastVisitedIndex,
+                    state.items.isEmpty() && state.error != null -> ReelsErrorState(
+                        message = state.error.orEmpty(),
+                        onRetry = screenModel::loadMore,
+                        modifier = Modifier
+                            .statusBarsPadding()
+                            .padding(top = 64.dp, bottom = bottomPadding),
+                    )
+                    state.items.isEmpty() -> PullRefresh(
+                        refreshing = state.isRefreshing,
+                        enabled = !state.unsupported,
+                        onRefresh = screenModel::refresh,
+                        indicatorPadding = WindowInsets.statusBars.asPaddingValues(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = bottomPadding),
+                    ) {
+                        EmptyScreen(
+                            stringRes = MR.strings.reels_feed_empty,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .statusBarsPadding()
+                                .padding(top = 64.dp),
+                        )
+                    }
+                    else -> PullRefresh(
+                        refreshing = state.isRefreshing,
+                        enabled = !state.unsupported,
+                        onRefresh = screenModel::refresh,
+                        indicatorPadding = WindowInsets.statusBars.asPaddingValues(),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(state.gridColumns),
-                            state = gridState,
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 14.dp, bottom = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            items(filtered, key = { it.id }) { item ->
-                                val progress = state.progress[item.id] ?: 0f
-                                val watched = item.id in state.watched || progress >= 0.9f
-                                val durationSec = item.durationSec?.takeIf { it.isFinite() && it > 0f }
-                                    ?: state.watchDurations[item.id]
-                                val isNew = item.id in state.newlyLoadedIds
-                                val isPhoto = remember(item.id, item.videoUrl) { screenModel.isStillItem(item) }
-                                AlbumItemCard(
-                                    item = item,
-                                    progress = progress,
-                                    watched = watched,
-                                    durationSec = durationSec,
-                                    isNew = isNew,
-                                    isPhoto = isPhoto,
-                                    onClick = {
-                                        screenModel.markNewItemSeen(item.id)
-                                        screenModel.recordOpenedVideo(item.id)
-                                        ReelsAlbumFeedSeedStore.pending = ReelsAlbumFeedSeed(
-                                            albumId = albumId,
-                                            items = filtered,
-                                            targetVideoId = item.id,
-                                            nextPage = state.nextPage,
-                                            nextCursor = state.nextCursor,
-                                            cursorMode = state.cursorMode,
-                                            canLoadMore = state.canLoadMore,
-                                            sourceId = sourceId,
-                                            rawItems = state.items,
-                                            localFilter = state.localFilter,
-                                        )
-                                        navigator.push(
-                                            ReelsFeedScreen(
-                                                sourceId = sourceId,
-                                                nicheId = albumId,
-                                                nicheName = albumName,
-                                                initialVideoId = item.id,
-                                                // Report fix: resume the saved watch position of the
-                                                // tapped clip inside the album feed.
-                                                resumeVideoId = item.id,
-                                            ),
-                                        )
-                                    },
-                                    onLongClick = { menuItem = item },
-                                )
-                            }
-                            if (state.isLoading && !state.isBatchLoading) {
-                                item {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) { CircularProgressIndicator() }
-                                }
-                            }
-                            if (hasLocalConstraint && filtered.isEmpty() && !state.isLoading) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = stringResource(MR.strings.reels_album_search_empty),
-                                            style = MaterialTheme.typography.bodyMedium,
-                                        )
-                                    }
-                                }
-                            }
-                            if (state.canLoadMore && !state.isLoading && !state.isBatchLoading &&
-                                (hasLocalConstraint || isSorted)
+                        val isContactSheet = state.gridColumns == 3
+                        val gridSpacing = if (isContactSheet) 2.dp else 8.dp
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            ReelsAlbumFastScroller(
+                                gridState = gridState,
+                                totalItems = filtered.size,
+                                columns = state.gridColumns,
+                                watchedIndices = watchedIndices,
+                                lastVisitedIndex = lastVisitedIndex,
+                                modifier = Modifier.fillMaxSize(),
                             ) {
-                                item(span = { GridItemSpan(maxLineSpan) }) {
-                                    Box(
-                                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                                        contentAlignment = Alignment.Center,
+                                LazyVerticalGrid(
+                                    columns = GridCells.Fixed(state.gridColumns),
+                                    state = gridState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentPadding = PaddingValues(bottom = 20.dp + bottomPadding),
+                                    horizontalArrangement = Arrangement.spacedBy(gridSpacing),
+                                    verticalArrangement = Arrangement.spacedBy(gridSpacing),
+                                ) {
+                                    item(
+                                        key = "album_hero",
+                                        span = { GridItemSpan(maxLineSpan) },
                                     ) {
-                                        ReelsAuroraChip(
-                                            label = stringResource(
-                                                MR.strings.reels_album_load_more_batch,
-                                                ALBUM_BATCH_LOAD_TARGET,
-                                            ),
-                                            selected = false,
-                                            onClick = {
-                                                if (hasLocalConstraint) {
-                                                    targetFilteredCount = filtered.size + ALBUM_FILTER_MIN_VISIBLE_ITEMS
-                                                    searchAutoPages = 0
+                                        val continueTarget = lastVisitedIndex?.let { filtered.getOrNull(it) }
+                                        val ctaLabel = if (lastVisitedIndex != null && continueTarget != null) {
+                                            stringResource(MR.strings.reels_album_continue_from, lastVisitedIndex + 1)
+                                        } else {
+                                            stringResource(MR.strings.reels_album_play_as_feed)
+                                        }
+                                        AlbumHeroHeader(
+                                            albumName = albumName,
+                                            sourceName = sourceName,
+                                            heroPosterUrl = heroPosterUrl,
+                                            loadedCount = state.items.size,
+                                            filteredCount = filtered.size,
+                                            watchedCount = watchedIndices.size,
+                                            ctaLabel = ctaLabel,
+                                            canLoadMore = state.canLoadMore,
+                                            isBatchLoading = state.isBatchLoading,
+                                            jumpToLastIndex = lastVisitedIndex?.takeUnless { isLastVisitedVisible },
+                                            gridState = gridState,
+                                            onPrimaryPlayClick = {
+                                                appHaptics.tap()
+                                                openAlbumFeed(continueTarget)
+                                            },
+                                            onJumpToLast = { targetIdx ->
+                                                scope.launch {
+                                                    gridState.animateScrollToItem(targetIdx + ALBUM_GRID_HEADER_COUNT)
                                                 }
+                                            },
+                                            onLoadBatch = {
                                                 screenModel.loadMoreBatch(
                                                     targetAdditionalItems = ALBUM_BATCH_LOAD_TARGET,
                                                     maxPages = ALBUM_BATCH_MAX_PAGES,
@@ -642,13 +612,158 @@ data class ReelsAlbumScreen(
                                                     scrollToNew = isSorted,
                                                 )
                                             },
+                                            onCancelBatch = screenModel::cancelBatchLoad,
                                         )
+                                    }
+
+                                    itemsIndexed(
+                                        items = filtered,
+                                        key = { _, item -> item.id },
+                                    ) { index, item ->
+                                        val progress = state.progress[item.id] ?: 0f
+                                        val watched = item.id in state.watched || progress >= 0.9f
+                                        val durationSec = item.durationSec?.takeIf { it.isFinite() && it > 0f }
+                                            ?: state.watchDurations[item.id]
+                                        val isNew = item.id in state.newlyLoadedIds
+                                        val isPhoto = remember(item.id, item.videoUrl) {
+                                            screenModel.isStillItem(item)
+                                        }
+                                        AlbumItemCard(
+                                            item = item,
+                                            index = index,
+                                            progress = progress,
+                                            watched = watched,
+                                            durationSec = durationSec,
+                                            isNew = isNew,
+                                            isPhoto = isPhoto,
+                                            isContactSheet = isContactSheet,
+                                            showTitleBelow = state.gridColumns == 2,
+                                            onClick = { openAlbumFeed(item) },
+                                            onLongClick = { menuItem = item },
+                                        )
+                                    }
+                                    if (state.isLoading && !state.isBatchLoading) {
+                                        item(span = { GridItemSpan(maxLineSpan) }) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(16.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                CircularProgressIndicator(
+                                                    color = if (auroraColors.isEInk) {
+                                                        auroraColors.textPrimary
+                                                    } else {
+                                                        auroraColors.accent
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (hasLocalConstraint && filtered.isEmpty() && !state.isLoading) {
+                                        item(span = { GridItemSpan(maxLineSpan) }) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(20.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = stringResource(MR.strings.reels_album_search_empty),
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    color = auroraColors.textSecondary,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (state.canLoadMore && !state.isLoading && !state.isBatchLoading &&
+                                        (hasLocalConstraint || isSorted)
+                                    ) {
+                                        item(span = { GridItemSpan(maxLineSpan) }) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = 10.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                ReelsAuroraChip(
+                                                    label = stringResource(
+                                                        MR.strings.reels_album_load_more_batch,
+                                                        ALBUM_BATCH_LOAD_TARGET,
+                                                    ),
+                                                    selected = false,
+                                                    onClick = {
+                                                        if (hasLocalConstraint) {
+                                                            targetFilteredCount =
+                                                                filtered.size + ALBUM_FILTER_MIN_VISIBLE_ITEMS
+                                                            searchAutoPages = 0
+                                                        }
+                                                        screenModel.loadMoreBatch(
+                                                            targetAdditionalItems = ALBUM_BATCH_LOAD_TARGET,
+                                                            maxPages = ALBUM_BATCH_MAX_PAGES,
+                                                            silentErrors = false,
+                                                            highlightNew = true,
+                                                            scrollToNew = isSorted,
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
+
+                            ContinueFromLastPill(
+                                visible = showContinuePill,
+                                targetIndex = displayPillIndex,
+                                isTargetBelow = isPillTargetBelow,
+                                onClick = {
+                                    val target = lastVisitedIndex ?: return@ContinueFromLastPill
+                                    appHaptics.tap()
+                                    scope.launch {
+                                        gridState.animateScrollToItem(target + ALBUM_GRID_HEADER_COUNT)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .navigationBarsPadding()
+                                    .padding(bottom = 16.dp),
+                            )
                         }
                     }
                 }
+
+                AlbumStickyTopBar(
+                    title = albumName,
+                    isHeroPresent = hasHeroContent,
+                    isScrolledPastHero = isScrolledPastHero,
+                    isAlbumSaved = state.isAlbumSaved,
+                    gridColumns = state.gridColumns,
+                    hasActiveFilter = state.localFilter.isActive,
+                    activeFilterCount = state.localFilter.activeCount,
+                    showSearch = showSearch,
+                    query = query,
+                    localFilter = state.localFilter,
+                    onNavigateUp = navigator::pop,
+                    onToggleSaved = { screenModel.toggleAlbumSaved() },
+                    onCycleGridColumns = screenModel::cycleGridColumns,
+                    onOpenFilterSheet = { showFilterSheet = true },
+                    onToggleSearch = { showSearch = !showSearch },
+                    onQueryChange = { query = it },
+                    onClearMedia = {
+                        screenModel.setLocalFilter(state.localFilter.copy(mediaType = ReelsMediaTypeFilter.All))
+                    },
+                    onClearDuration = {
+                        screenModel.setLocalFilter(state.localFilter.copy(duration = ReelsDurationFilter.All))
+                    },
+                    onClearSort = {
+                        screenModel.setLocalFilter(state.localFilter.copy(sort = ReelsVideoSort.Default))
+                    },
+                    onClearWatch = {
+                        screenModel.setLocalFilter(state.localFilter.copy(watchFilter = ReelsWatchFilter.All))
+                    },
+                    modifier = Modifier.align(Alignment.TopCenter),
+                )
             }
         }
 
@@ -735,6 +850,461 @@ data class ReelsAlbumScreen(
     }
 
     @Composable
+    private fun AlbumStickyTopBar(
+        title: String,
+        isHeroPresent: Boolean,
+        isScrolledPastHero: Boolean,
+        isAlbumSaved: Boolean,
+        gridColumns: Int,
+        hasActiveFilter: Boolean,
+        activeFilterCount: Int,
+        showSearch: Boolean,
+        query: String,
+        localFilter: ReelsLocalFilterState,
+        onNavigateUp: () -> Unit,
+        onToggleSaved: () -> Unit,
+        onCycleGridColumns: () -> Unit,
+        onOpenFilterSheet: () -> Unit,
+        onToggleSearch: () -> Unit,
+        onQueryChange: (String) -> Unit,
+        onClearMedia: () -> Unit,
+        onClearDuration: () -> Unit,
+        onClearSort: () -> Unit,
+        onClearWatch: () -> Unit,
+        modifier: Modifier = Modifier,
+    ) {
+        val auroraColors = AuroraTheme.colors
+        val isEInk = auroraColors.isEInk
+        val isAmoled = auroraColors.isDark && auroraColors.isAmoled
+        val showBarBackdrop = !isHeroPresent || isScrolledPastHero || showSearch || hasActiveFilter
+        val showBarTitle = !isHeroPresent || isScrolledPastHero
+
+        val barProgress by animateFloatAsState(
+            targetValue = if (showBarBackdrop) 1f else 0f,
+            animationSpec = if (isEInk) snap() else tween(durationMillis = 180),
+            label = "album_sticky_topbar_progress",
+        )
+
+        val backdropColor = when {
+            isEInk -> if (showBarBackdrop) auroraColors.surface else Color.Transparent
+            isAmoled -> auroraColors.background.copy(alpha = 0.94f * barProgress)
+            auroraColors.isDark -> auroraColors.surface.copy(alpha = 0.88f * barProgress)
+            else -> auroraColors.surface.copy(alpha = 0.92f * barProgress)
+        }
+        val usePosterModeLenses = isHeroPresent && !showBarBackdrop
+
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(backdropColor),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                AlbumHeaderIconButton(
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = null,
+                    scrollProgress = barProgress,
+                    isPosterMode = usePosterModeLenses,
+                    onClick = onNavigateUp,
+                )
+
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = showBarTitle,
+                        enter = if (isEInk) EnterTransition.None else fadeIn(tween(180)),
+                        exit = if (isEInk) ExitTransition.None else fadeOut(tween(140)),
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = auroraColors.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    AlbumHeaderIconButton(
+                        icon = if (isAlbumSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                        contentDescription = stringResource(MR.strings.reels_albums),
+                        active = isAlbumSaved,
+                        scrollProgress = barProgress,
+                        isPosterMode = usePosterModeLenses,
+                        onClick = onToggleSaved,
+                    )
+                    AlbumHeaderIconButton(
+                        icon = Icons.Outlined.GridView,
+                        contentDescription = stringResource(MR.strings.reels_album_grid_columns, gridColumns),
+                        badgeCount = gridColumns,
+                        scrollProgress = barProgress,
+                        isPosterMode = usePosterModeLenses,
+                        onClick = onCycleGridColumns,
+                    )
+                    AlbumHeaderIconButton(
+                        icon = Icons.Outlined.FilterList,
+                        contentDescription = stringResource(MR.strings.reels_filter_title),
+                        active = hasActiveFilter,
+                        badgeCount = activeFilterCount,
+                        scrollProgress = barProgress,
+                        isPosterMode = usePosterModeLenses,
+                        onClick = onOpenFilterSheet,
+                    )
+                    AlbumHeaderIconButton(
+                        icon = Icons.Outlined.Search,
+                        contentDescription = stringResource(MR.strings.reels_album_search),
+                        active = showSearch || query.isNotBlank(),
+                        scrollProgress = barProgress,
+                        isPosterMode = usePosterModeLenses,
+                        onClick = onToggleSearch,
+                    )
+                }
+            }
+
+            if (showSearch) {
+                ReelsAuroraSearchField(
+                    query = query,
+                    onQueryChange = onQueryChange,
+                    placeholder = stringResource(MR.strings.reels_album_search),
+                    clearContentDescription = stringResource(MR.strings.action_clear),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+
+            if (hasActiveFilter) {
+                ActiveFilterSummaryRow(
+                    filter = localFilter,
+                    onClearMedia = onClearMedia,
+                    onClearDuration = onClearDuration,
+                    onClearSort = onClearSort,
+                    onClearWatch = onClearWatch,
+                )
+            }
+
+            if (showBarBackdrop) {
+                when {
+                    isEInk -> Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.5.dp)
+                            .background(auroraColors.textPrimary),
+                    )
+                    isAmoled -> Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(auroraColors.textPrimary.copy(alpha = 0.12f)),
+                    )
+                    else -> ReelsAuroraGlowDivider(
+                        modifier = Modifier.graphicsLayer { alpha = barProgress },
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AlbumHeaderIconButton(
+        icon: ImageVector,
+        contentDescription: String?,
+        scrollProgress: Float,
+        isPosterMode: Boolean,
+        onClick: () -> Unit,
+        active: Boolean = false,
+        badgeCount: Int = 0,
+    ) {
+        val auroraColors = AuroraTheme.colors
+        val appHaptics = LocalAppHaptics.current
+        val interactionSource = remember { MutableInteractionSource() }
+        val tint = resolveAuroraHeaderIconTint(colors = auroraColors, isActive = active)
+
+        Box {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .albumTactileSpringPress(interactionSource, auroraColors.isEInk)
+                    .auroraHeaderIconSurface(
+                        colors = auroraColors,
+                        hazeState = LocalHomeHazeState.current,
+                        scrollProgress = scrollProgress,
+                        isPosterMode = isPosterMode,
+                        isActive = active,
+                    )
+                    .then(
+                        if (auroraColors.isEInk) {
+                            Modifier.border(1.5.dp, auroraColors.textPrimary, CircleShape)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = if (auroraColors.isEInk) null else LocalIndication.current,
+                        onClick = {
+                            appHaptics.tap()
+                            onClick()
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = tint,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .offset(x = 3.dp, y = (-3).dp)
+                        .size(17.dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.accent,
+                            CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (badgeCount > 9) "9+" else badgeCount.toString(),
+                        fontSize = 9.5.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (auroraColors.isEInk) auroraColors.background else auroraColors.textOnAccent,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AlbumHeroHeader(
+        albumName: String,
+        sourceName: String?,
+        heroPosterUrl: String,
+        loadedCount: Int,
+        filteredCount: Int,
+        watchedCount: Int,
+        ctaLabel: String,
+        canLoadMore: Boolean,
+        isBatchLoading: Boolean,
+        jumpToLastIndex: Int?,
+        gridState: LazyGridState,
+        onPrimaryPlayClick: () -> Unit,
+        onJumpToLast: (Int) -> Unit,
+        onLoadBatch: () -> Unit,
+        onCancelBatch: () -> Unit,
+    ) {
+        val auroraColors = AuroraTheme.colors
+        val context = LocalContext.current
+        val density = LocalDensity.current
+        val isEInk = auroraColors.isEInk
+        val isAmoled = auroraColors.isDark && auroraColors.isAmoled
+        val maxParallaxPx = with(density) { ALBUM_HERO_MAX_PARALLAX_DP.toPx() }
+        val blurTransformation = remember { ReelsBlurTransformation(radius = 14, maxDimension = 64) }
+        val ctaInteractionSource = remember { MutableInteractionSource() }
+        val ctaShape = RoundedCornerShape(14.dp)
+
+        val countLabel = if (filteredCount != loadedCount) {
+            "$filteredCount / ${stringResource(MR.strings.reels_albums_items_count, loadedCount)}"
+        } else {
+            stringResource(MR.strings.reels_albums_items_count, loadedCount)
+        }
+        val metaParts = remember(sourceName, countLabel, watchedCount) {
+            buildList {
+                if (!sourceName.isNullOrBlank()) add(sourceName)
+                add(countLabel)
+                if (watchedCount > 0) add("$watchedCount ✓")
+            }.joinToString("  •  ")
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clipToBounds()
+                .then(
+                    if (isEInk) {
+                        Modifier.background(auroraColors.surface)
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
+            if (!isEInk) {
+                if (heroPosterUrl.isNotBlank()) {
+                    val washAlpha = when {
+                        isAmoled -> 0.16f
+                        auroraColors.isDark -> 0.34f
+                        else -> 0.24f
+                    }
+                    AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(heroPosterUrl)
+                            .size(
+                                ReelsBlurTransformation.DEFAULT_MAX_DIMENSION,
+                                ReelsBlurTransformation.DEFAULT_MAX_DIMENSION,
+                            )
+                            .transformations(blurTransformation)
+                            .crossfade(true)
+                            .build(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .matchParentSize()
+                            .graphicsLayer {
+                                val rawScroll = if (gridState.firstVisibleItemIndex == 0) {
+                                    gridState.firstVisibleItemScrollOffset.toFloat()
+                                } else {
+                                    maxParallaxPx
+                                }
+                                val clampedScroll = rawScroll.coerceIn(0f, maxParallaxPx)
+                                translationY = clampedScroll * 0.35f
+                            }
+                            .alpha(washAlpha),
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to auroraColors.background.copy(alpha = if (isAmoled) 0.28f else 0.16f),
+                                0.55f to auroraColors.background.copy(alpha = if (isAmoled) 0.78f else 0.58f),
+                                1f to auroraColors.background,
+                            ),
+                        ),
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = 60.dp, start = 16.dp, end = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = metaParts,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontWeight = FontWeight.SemiBold,
+                        fontFeatureSettings = "tnum",
+                    ),
+                    color = auroraColors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Text(
+                    text = albumName,
+                    fontSize = 24.sp,
+                    lineHeight = 29.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = auroraColors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .albumTactileSpringPress(ctaInteractionSource, isEInk)
+                        .clip(ctaShape)
+                        .background(auroraColors.accent, ctaShape)
+                        .then(
+                            when {
+                                isEInk -> Modifier.border(1.5.dp, auroraColors.textPrimary, ctaShape)
+                                isAmoled -> Modifier.border(
+                                    1.dp,
+                                    auroraColors.textOnAccent.copy(alpha = 0.18f),
+                                    ctaShape,
+                                )
+                                else -> Modifier
+                            },
+                        )
+                        .clickable(
+                            interactionSource = ctaInteractionSource,
+                            indication = if (isEInk) null else LocalIndication.current,
+                            onClick = onPrimaryPlayClick,
+                        )
+                        .padding(horizontal = 16.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = auroraColors.textOnAccent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = ctaLabel,
+                            color = auroraColors.textOnAccent,
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                AlbumBatchControlBar(
+                    loadedCount = loadedCount,
+                    filteredCount = filteredCount,
+                    canLoadMore = canLoadMore,
+                    isBatchLoading = isBatchLoading,
+                    jumpToLastIndex = jumpToLastIndex,
+                    onJumpToLast = onJumpToLast,
+                    onLoadBatch = onLoadBatch,
+                    onCancelBatch = onCancelBatch,
+                    horizontalPadding = 0.dp,
+                )
+            }
+
+            if (isEInk) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(1.5.dp)
+                        .background(auroraColors.textPrimary),
+                )
+            } else if (isAmoled) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(auroraColors.textPrimary.copy(alpha = 0.10f)),
+                )
+            }
+        }
+    }
+
+    @Composable
     private fun AlbumBatchControlBar(
         loadedCount: Int,
         filteredCount: Int,
@@ -744,6 +1314,7 @@ data class ReelsAlbumScreen(
         onJumpToLast: (Int) -> Unit = {},
         onLoadBatch: () -> Unit,
         onCancelBatch: () -> Unit,
+        horizontalPadding: androidx.compose.ui.unit.Dp = 12.dp,
     ) {
         val auroraColors = AuroraTheme.colors
         val countText = if (filteredCount != loadedCount) {
@@ -754,13 +1325,15 @@ data class ReelsAlbumScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 4.dp),
+                .padding(horizontal = horizontalPadding, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
                 text = countText,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFeatureSettings = "tnum",
+                ),
                 color = auroraColors.textSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -867,34 +1440,59 @@ data class ReelsAlbumScreen(
     @Composable
     private fun AlbumItemCard(
         item: ShortVideoItem,
+        index: Int,
         progress: Float,
         watched: Boolean,
         durationSec: Float?,
         isNew: Boolean,
         isPhoto: Boolean,
+        isContactSheet: Boolean,
+        showTitleBelow: Boolean,
         onClick: () -> Unit,
         onLongClick: () -> Unit,
     ) {
         val auroraColors = AuroraTheme.colors
+        val isEInk = auroraColors.isEInk
+        val isAmoled = auroraColors.isDark && auroraColors.isAmoled
         val durationLabel = remember(durationSec) { formatReelsDuration(durationSec) }
-        val cardShape = RoundedCornerShape(12.dp)
-        val newAccent = if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.accent
+        val cardShape = if (isContactSheet) RoundedCornerShape(4.dp) else RoundedCornerShape(12.dp)
+        val badgeShape = if (isContactSheet) RoundedCornerShape(4.dp) else RoundedCornerShape(6.dp)
+        val newAccent = if (isEInk) auroraColors.textPrimary else auroraColors.accent
+        val interactionSource = remember { MutableInteractionSource() }
+
+        val badgeBg = if (isEInk) {
+            auroraColors.surface
+        } else {
+            Color.Black.copy(alpha = 0.68f)
+        }
+        val badgeText = if (isEInk) {
+            auroraColors.textPrimary
+        } else {
+            Color.White
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .combinedClickable(onClick = onClick, onLongClick = onLongClick),
+                .albumTactileSpringPress(interactionSource, isEInk)
+                .combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = if (isEInk) null else LocalIndication.current,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ),
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(3f / 4f)
                     .clip(cardShape)
-                    .background(auroraColors.cardBackground)
+                    .background(if (isAmoled) auroraColors.background else auroraColors.cardBackground)
                     .then(
-                        if (auroraColors.isEInk) {
-                            Modifier.border(1.dp, auroraColors.divider, cardShape)
-                        } else {
-                            Modifier
+                        when {
+                            isEInk -> Modifier.border(1.5.dp, auroraColors.textPrimary, cardShape)
+                            isAmoled -> Modifier.border(1.dp, auroraColors.textPrimary.copy(alpha = 0.10f), cardShape)
+                            else -> Modifier
                         },
                     ),
             ) {
@@ -905,12 +1503,11 @@ data class ReelsAlbumScreen(
                     modifier = Modifier.fillMaxSize(),
                 )
                 if (isNew) {
-                    val newBadgeShape = RoundedCornerShape(6.dp)
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(5.dp)
-                            .clip(newBadgeShape)
+                            .padding(4.dp)
+                            .clip(badgeShape)
                             .background(newAccent)
                             .padding(horizontal = 5.dp, vertical = 2.dp),
                     ) {
@@ -925,13 +1522,12 @@ data class ReelsAlbumScreen(
                         )
                     }
                 } else if (isPhoto) {
-                    val photoBadgeShape = RoundedCornerShape(6.dp)
-                    val photoBg = if (auroraColors.isEInk) {
+                    val photoBg = if (isEInk) {
                         auroraColors.surface
                     } else {
                         auroraColors.gradientPurple.copy(alpha = 0.88f)
                     }
-                    val photoText = if (auroraColors.isEInk) {
+                    val photoText = if (isEInk) {
                         auroraColors.textPrimary
                     } else {
                         auroraColors.textOnAccent
@@ -939,12 +1535,12 @@ data class ReelsAlbumScreen(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopStart)
-                            .padding(5.dp)
-                            .clip(photoBadgeShape)
+                            .padding(4.dp)
+                            .clip(badgeShape)
                             .background(photoBg)
                             .then(
-                                if (auroraColors.isEInk) {
-                                    Modifier.border(1.dp, auroraColors.textPrimary, photoBadgeShape)
+                                if (isEInk) {
+                                    Modifier.border(1.dp, auroraColors.textPrimary, badgeShape)
                                 } else {
                                     Modifier
                                 },
@@ -966,53 +1562,74 @@ data class ReelsAlbumScreen(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(5.dp)
-                            .size(20.dp)
+                            .padding(4.dp)
+                            .size(19.dp)
                             .clip(CircleShape)
-                            .background(if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.accent),
+                            .background(if (isEInk) auroraColors.textPrimary else auroraColors.accent),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Done,
                             contentDescription = stringResource(MR.strings.reels_album_mark_watched),
-                            tint = if (auroraColors.isEInk) auroraColors.background else auroraColors.textOnAccent,
-                            modifier = Modifier.size(13.dp),
+                            tint = if (isEInk) auroraColors.background else auroraColors.textOnAccent,
+                            modifier = Modifier.size(12.dp),
                         )
                     }
                 }
+                // Tabular index badge at bottom-start above the watch-progress hairline.
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(start = 4.dp, bottom = 5.dp)
+                        .clip(badgeShape)
+                        .background(badgeBg)
+                        .then(
+                            if (isEInk) {
+                                Modifier.border(1.dp, auroraColors.divider, badgeShape)
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(horizontal = 4.dp, vertical = 1.5.dp),
+                ) {
+                    Text(
+                        text = "#${index + 1}",
+                        color = badgeText,
+                        style = TextStyle(
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
                 if (durationLabel != null && !isPhoto) {
-                    val badgeShape = RoundedCornerShape(6.dp)
-                    val badgeBg = if (auroraColors.isEInk) {
-                        auroraColors.surface
-                    } else {
-                        Color.Black.copy(alpha = 0.72f)
-                    }
-                    val badgeText = if (auroraColors.isEInk) {
-                        auroraColors.textPrimary
-                    } else {
-                        Color.White
-                    }
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = 5.dp, bottom = 7.dp)
+                            .padding(end = 4.dp, bottom = 5.dp)
                             .clip(badgeShape)
                             .background(badgeBg)
                             .then(
-                                if (auroraColors.isEInk) {
+                                if (isEInk) {
                                     Modifier.border(1.dp, auroraColors.divider, badgeShape)
                                 } else {
                                     Modifier
                                 },
                             )
-                            .padding(horizontal = 5.dp, vertical = 2.dp),
+                            .padding(horizontal = 5.dp, vertical = 1.5.dp),
                     ) {
                         Text(
                             text = durationLabel,
                             color = badgeText,
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = TextStyle(
+                                fontSize = 9.5.sp,
+                                lineHeight = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
                             maxLines = 1,
                             softWrap = false,
                         )
@@ -1022,28 +1639,158 @@ data class ReelsAlbumScreen(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .fillMaxWidth()
-                        .height(3.dp)
-                        .background(Color.White.copy(alpha = 0.22f)),
+                        .height(2.5.dp)
+                        .background(
+                            if (isEInk) auroraColors.divider else Color.Black.copy(alpha = 0.35f),
+                        ),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(progress)
                             .fillMaxHeight()
                             .background(
-                                if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.progressCyan,
+                                if (isEInk) auroraColors.textPrimary else auroraColors.progressCyan,
                             ),
                     )
                 }
             }
-            Text(
-                text = item.title.orEmpty(),
-                style = MaterialTheme.typography.bodySmall,
-                color = auroraColors.textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 5.dp, start = 2.dp, end = 2.dp),
-            )
+            if (showTitleBelow && !item.title.isNullOrBlank()) {
+                Text(
+                    text = item.title.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = auroraColors.textPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 5.dp, start = 4.dp, end = 4.dp, bottom = 2.dp),
+                )
+            }
         }
+    }
+
+    @Composable
+    private fun ContinueFromLastPill(
+        visible: Boolean,
+        targetIndex: Int,
+        isTargetBelow: Boolean,
+        onClick: () -> Unit,
+        modifier: Modifier = Modifier,
+    ) {
+        val auroraColors = AuroraTheme.colors
+        val label = stringResource(MR.strings.reels_album_continue_from, targetIndex + 1)
+        val pillShape = RoundedCornerShape(999.dp)
+        val interactionSource = remember { MutableInteractionSource() }
+
+        AnimatedVisibility(
+            visible = visible,
+            enter = if (auroraColors.isEInk) {
+                EnterTransition.None
+            } else {
+                fadeIn(tween(180)) + slideInVertically(tween(200)) { it / 2 }
+            },
+            exit = if (auroraColors.isEInk) {
+                ExitTransition.None
+            } else {
+                fadeOut(tween(150)) + slideOutVertically(tween(160)) { it / 2 }
+            },
+            modifier = modifier,
+        ) {
+            val containerColor = if (auroraColors.isEInk) {
+                auroraColors.surface
+            } else {
+                auroraColors.accent
+            }
+            val contentColor = if (auroraColors.isEInk) {
+                auroraColors.textPrimary
+            } else {
+                auroraColors.textOnAccent
+            }
+            val borderColor = if (auroraColors.isEInk) {
+                auroraColors.textPrimary
+            } else {
+                auroraColors.textOnAccent.copy(alpha = 0.22f)
+            }
+            val borderWidth = if (auroraColors.isEInk) 1.5.dp else 1.dp
+
+            Box(
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    .albumTactileSpringPress(interactionSource, auroraColors.isEInk)
+                    .semantics {
+                        role = Role.Button
+                        contentDescription = label
+                    }
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        onClick = onClick,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .then(
+                            if (auroraColors.isEInk) {
+                                Modifier
+                            } else {
+                                Modifier.shadow(
+                                    elevation = 8.dp,
+                                    shape = pillShape,
+                                    ambientColor = auroraColors.accent.copy(alpha = 0.35f),
+                                    spotColor = auroraColors.accent.copy(alpha = 0.35f),
+                                )
+                            },
+                        )
+                        .clip(pillShape)
+                        .background(containerColor, pillShape)
+                        .border(borderWidth, borderColor, pillShape)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isTargetBelow) {
+                            Icons.Rounded.ArrowDownward
+                        } else {
+                            Icons.Rounded.History
+                        },
+                        contentDescription = null,
+                        tint = contentColor,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = label,
+                        color = contentColor,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Modifier.albumTactileSpringPress(
+    interactionSource: MutableInteractionSource,
+    isEInk: Boolean,
+): Modifier {
+    if (isEInk) return this
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) ALBUM_TACTILE_PRESS_SCALE else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "album_tactile_spring_press",
+    )
+    return this.graphicsLayer {
+        scaleX = scale
+        scaleY = scale
     }
 }
 
@@ -1059,6 +1806,10 @@ internal fun formatReelsDuration(durationSec: Float?): String? {
         "%d:%02d".format(Locale.US, minutes, seconds)
     }
 }
+
+private const val ALBUM_GRID_HEADER_COUNT = 1
+private val ALBUM_HERO_MAX_PARALLAX_DP = 140.dp
+private const val ALBUM_TACTILE_PRESS_SCALE = 0.968f
 
 // F03: pages auto-appended per local-search/filter constraint before the explicit "load more" action.
 private const val ALBUM_SEARCH_AUTO_PAGES = 15

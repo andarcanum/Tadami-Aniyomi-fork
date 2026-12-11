@@ -38,8 +38,7 @@ internal fun Modifier.reelsGlassSurface(
     eInkColor: Color = AuroraTheme.colors.surface,
     subtle: Boolean = false,
 ): Modifier {
-    val auroraColors = AuroraTheme.colors
-    val accent = auroraColors.accent
+    val cinema = rememberReelsCinemaPalette()
     val eInkBorder = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
     return this
         .clip(shape)
@@ -48,20 +47,20 @@ internal fun Modifier.reelsGlassSurface(
                 eInk ->
                     Modifier
                         .background(eInkColor, shape)
-                        .border(1.dp, eInkBorder, shape)
+                        .border(1.5.dp, eInkBorder, shape)
                 active ->
                     Modifier
-                        .background(accent.copy(alpha = 0.22f), shape)
-                        .border(1.dp, accent.copy(alpha = 0.65f), shape)
+                        .background(cinema.accentSoft, shape)
+                        .border(1.dp, cinema.accentBorder, shape)
                 subtle ->
                     Modifier
                         .background(Color.Black.copy(alpha = 0.36f), shape)
                         .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
                 else ->
                     Modifier
-                        .background(auroraColors.cardBackground.copy(alpha = 0.68f), shape)
+                        .background(cinema.sheetBg.copy(alpha = 0.78f), shape)
                         .background(ReelsGlassSheen, shape)
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
+                        .border(1.dp, cinema.rim, shape)
             },
         )
 }

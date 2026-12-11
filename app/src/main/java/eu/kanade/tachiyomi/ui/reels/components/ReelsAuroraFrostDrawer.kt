@@ -95,7 +95,7 @@ fun ReelsAuroraFrostDrawer(
     onToggleLandscapeVolumeGesture: () -> Unit = {},
     landscapePullUpSeekEnabled: Boolean = true,
     onToggleLandscapePullUpSeek: () -> Unit = {},
-    sleepTimerValue: String = "Выкл",
+    sleepTimerValue: String = "",
     onCycleSleepTimer: () -> Unit = {},
     isIncognito: Boolean = false,
     onToggleIncognito: () -> Unit = {},
@@ -123,7 +123,11 @@ fun ReelsAuroraFrostDrawer(
     if (!isOpen) return
 
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
-    val tabTitles = listOf("Плеер", "Офлайн & Сеть", "Плейлист")
+    val tabTitles = listOf(
+        stringResource(MR.strings.reels_drawer_tab_player),
+        stringResource(MR.strings.reels_drawer_tab_offline_network),
+        stringResource(MR.strings.reels_drawer_tab_playlist),
+    )
     val speeds = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
     // Centered frost window (AGENTS canon for settings modals) instead of the side
@@ -133,9 +137,9 @@ fun ReelsAuroraFrostDrawer(
     AuroraFrostDialog(
         onDismiss = onDismiss,
         title = when (selectedTab) {
-            0 -> "Параметры плеера"
-            1 -> "Офлайн & Сеть Tadami"
-            else -> "Плейлист источника"
+            0 -> stringResource(MR.strings.reels_drawer_title_player)
+            1 -> stringResource(MR.strings.reels_drawer_title_offline_network)
+            else -> stringResource(MR.strings.reels_drawer_title_playlist)
         },
         innerScroll = false,
     ) {
@@ -255,8 +259,8 @@ private fun PlayerTabContent(
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Card: Видео и Качество
-        FrostCard(title = "ВИДЕО И КАЧЕСТВО") {
+        // Card: Video & Quality
+        FrostCard(title = stringResource(MR.strings.reels_drawer_section_video_quality)) {
             if (qualityModeEnabled) {
                 FrostNavRow(
                     icon = Icons.Filled.HighQuality,
@@ -273,11 +277,12 @@ private fun PlayerTabContent(
             } else {
                 FrostSwitchRow(
                     icon = Icons.Filled.HighQuality,
-                    title = "Высокое качество (HD)",
+                    title = stringResource(MR.strings.reels_quality_hd_title),
                     subtitle = if (isHdQuality) {
-                        "1080p 60fps • Максимальный битрейт"
+                        qualityLabel?.takeIf { it.isNotBlank() }
+                            ?: stringResource(MR.strings.reels_quality_hd_subtitle)
                     } else {
-                        "480p SD • Экономия трафика"
+                        stringResource(MR.strings.reels_quality_sd_subtitle)
                     },
                     checked = isHdQuality,
                     onCheckedChange = onToggleQuality,
@@ -285,15 +290,21 @@ private fun PlayerTabContent(
             }
             FrostSwitchRow(
                 icon = Icons.Outlined.AspectRatio,
-                title = "Режим масштаба кадра",
-                subtitle = if (isCropMode) "Заполнение экрана (Crop)" else "Полный кадр (Fit Letterbox)",
+                title = stringResource(MR.strings.reels_aspect_mode_title),
+                subtitle = stringResource(
+                    if (isCropMode) {
+                        MR.strings.reels_aspect_mode_fill
+                    } else {
+                        MR.strings.reels_aspect_mode_fit
+                    },
+                ),
                 checked = isCropMode,
                 onCheckedChange = onToggleCropMode,
             )
         }
 
-        // Card: Скорость воспроизведения
-        FrostCard(title = "СКОРОСТЬ ВОСПРОИЗВЕДЕНИЯ") {
+        // Card: Playback Speed
+        FrostCard(title = stringResource(MR.strings.reels_drawer_section_playback_speed)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -333,7 +344,7 @@ private fun PlayerTabContent(
             }
         }
 
-        // Card: Жесты в горизонтальном режиме
+        // Card: Landscape Gestures
         FrostCard(title = stringResource(MR.strings.reels_landscape_gestures_section)) {
             FrostSwitchRow(
                 icon = Icons.Filled.Brightness6,
@@ -358,15 +369,16 @@ private fun PlayerTabContent(
             )
         }
 
-        // Card: Автоматизация & Сон
-        FrostCard(title = "АВТОМАТИЗАЦИЯ & СОН") {
+        // Card: Automation & Sleep
+        FrostCard(title = stringResource(MR.strings.reels_drawer_section_automation_sleep)) {
             FrostSwitchRow(
                 icon = Icons.Filled.PlayArrow,
-                title = "Автопереход (Auto-Advance)",
-                subtitle = "Переходить к следующему видео по завершении",
+                title = stringResource(MR.strings.reels_auto_advance),
+                subtitle = stringResource(MR.strings.reels_auto_advance_subtitle),
                 checked = isAutoAdvance,
                 onCheckedChange = onToggleAutoAdvance,
             )
+            val resolvedSleepTimer = sleepTimerValue.ifBlank { stringResource(MR.strings.reels_off_short) }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -388,20 +400,20 @@ private fun PlayerTabContent(
                     )
                     Column {
                         Text(
-                            text = "Таймер сна",
+                            text = stringResource(MR.strings.reels_sleep_timer),
                             color = Color.White,
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Текущее значение: $sleepTimerValue",
+                            text = stringResource(MR.strings.reels_sleep_timer_current, resolvedSleepTimer),
                             color = Color.White.copy(alpha = 0.55f),
                             fontSize = 11.sp,
                         )
                     }
                 }
                 Text(
-                    text = sleepTimerValue,
+                    text = resolvedSleepTimer,
                     color = AuroraTheme.colors.accent,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -409,12 +421,12 @@ private fun PlayerTabContent(
             }
         }
 
-        // Card: Приватность ленты
-        FrostCard(title = "ПРИВАТНОСТЬ ЛЕНТЫ") {
+        // Card: Feed Privacy
+        FrostCard(title = stringResource(MR.strings.reels_drawer_section_privacy)) {
             FrostSwitchRow(
                 icon = Icons.Filled.VisibilityOff,
-                title = "Reels Инкогнито",
-                subtitle = "Не записывать просмотры в историю Tadami",
+                title = stringResource(MR.strings.reels_incognito),
+                subtitle = stringResource(MR.strings.reels_incognito_subtitle),
                 checked = isIncognito,
                 onCheckedChange = onToggleIncognito,
             )
@@ -478,7 +490,7 @@ private fun NetworkOfflineTabContent(
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Card: Текущий видеоролик
+        // Card: Current Video
         FrostCard(title = stringResource(MR.strings.reels_download_current)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -514,7 +526,11 @@ private fun NetworkOfflineTabContent(
                         } else {
                             AuroraTheme.colors.accent
                         },
-                        contentColor = if (isDownloaded) AuroraTheme.colors.success else AuroraTheme.colors.textOnAccent,
+                        contentColor = if (isDownloaded) {
+                            AuroraTheme.colors.success
+                        } else {
+                            AuroraTheme.colors.textOnAccent
+                        },
                     ),
                     modifier = Modifier.height(32.dp),
                 ) {
@@ -534,26 +550,26 @@ private fun NetworkOfflineTabContent(
             }
         }
 
-        // Card: Политика предзагрузки
-        FrostCard(title = "ПОЛИТИКА ПРЕДЗАГРУЗКИ") {
+        // Card: Preload Policy
+        FrostCard(title = stringResource(MR.strings.reels_drawer_section_preload)) {
             FrostSwitchRow(
                 icon = Icons.Filled.Wifi,
-                title = "Предзагрузка только по Wi-Fi",
-                subtitle = "Экономия мобильного интернета в дороге",
+                title = stringResource(MR.strings.reels_preload_wifi_only),
+                subtitle = stringResource(MR.strings.reels_preload_wifi_only_subtitle),
                 checked = preloadWifiOnly,
                 onCheckedChange = onTogglePreloadWifiOnly,
             )
             FrostSwitchRow(
                 icon = Icons.Filled.DataSaverOn,
-                title = "Экономия трафика (Data Saver)",
-                subtitle = "Принудительно загружать пониженное качество",
+                title = stringResource(MR.strings.reels_data_saver_title),
+                subtitle = stringResource(MR.strings.reels_data_saver_subtitle),
                 checked = dataSaverEnabled,
                 onCheckedChange = onToggleDataSaver,
             )
         }
 
-        // Card: Офлайн-хранилище
-        FrostCard(title = "ОФЛАЙН-ХРАНИЛИЩЕ") {
+        // Card: Offline Storage
+        FrostCard(title = stringResource(MR.strings.reels_drawer_section_offline_storage)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -660,7 +676,7 @@ private fun PlaylistTabContent(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "В подборке нет роликов",
+                text = stringResource(MR.strings.reels_playlist_empty),
                 color = Color.White.copy(alpha = 0.5f),
                 fontSize = 13.sp,
             )
@@ -737,14 +753,16 @@ private fun PlaylistTabContent(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     val durationSec = clip.durationSec?.roundToInt() ?: 0
+                    val authorLabel = clip.author ?: stringResource(MR.strings.reels_unknown_author)
+                    val durationLabel = stringResource(MR.strings.reels_duration_seconds, durationSec)
                     Text(
-                        text = "@${clip.author ?: "автор"} • ${durationSec}с",
+                        text = "@$authorLabel • $durationLabel",
                         color = AuroraTheme.colors.accent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = clip.title ?: "Без названия",
+                        text = clip.title ?: stringResource(MR.strings.reels_untitled),
                         color = Color.White,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -753,7 +771,7 @@ private fun PlaylistTabContent(
                     val views = clip.viewsCount?.let { formatCompactCount(it) }
                     if (views != null) {
                         Text(
-                            text = "👁 $views просмотров",
+                            text = "👁 ${stringResource(MR.strings.reels_views_count, views)}",
                             color = Color.White.copy(alpha = 0.5f),
                             fontSize = 10.5.sp,
                         )

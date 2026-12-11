@@ -2277,12 +2277,40 @@ class ReelsFeedScreenModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         screenModel.setSleepTimer(ReelsFeedScreenModel.SleepTimerOption.M15)
-        screenModel.state.value.sleepTimerRemainingSec shouldBe 900
+        screenModel.state.value.sleepTimerActive shouldBe true
+        screenModel.sleepTimerRemainingSec.value shouldBe 900
 
         testDispatcher.scheduler.advanceTimeBy(901_000)
-        screenModel.state.value.sleepTimerRemainingSec shouldBe 0
+        screenModel.sleepTimerRemainingSec.value shouldBe 0
+        screenModel.state.value.sleepTimerActive shouldBe false
         screenModel.state.value.isPlaying shouldBe false
         screenModel.state.value.userPaused shouldBe true
+    }
+
+    @Test
+    fun `toggleSingleTapToPause updates state and persists preference`() = runTest(testDispatcher) {
+        val preferences = SourcePreferences(MapPreferenceStore())
+        val source = RecordingFeedSource(9103L) { FeedPage(listOf(videoItem("st-tap")), hasNextPage = false) }
+        val screenModel = buildModel(
+            sourceId = 9103L,
+            manager = sourceManagerOf(source),
+            preferences = preferences,
+        )
+        try {
+            testDispatcher.scheduler.advanceUntilIdle()
+            screenModel.state.value.singleTapToPause shouldBe false
+            preferences.reelsSingleTapToPause().get() shouldBe false
+
+            screenModel.toggleSingleTapToPause()
+            screenModel.state.value.singleTapToPause shouldBe true
+            preferences.reelsSingleTapToPause().get() shouldBe true
+
+            screenModel.setSingleTapToPause(false)
+            screenModel.state.value.singleTapToPause shouldBe false
+            preferences.reelsSingleTapToPause().get() shouldBe false
+        } finally {
+            screenModel.onDispose()
+        }
     }
 
     @Test

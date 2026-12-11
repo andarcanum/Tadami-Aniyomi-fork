@@ -4,11 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +18,10 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.kanade.presentation.components.AuroraFrostCancel
+import eu.kanade.presentation.components.AuroraFrostConfirm
+import eu.kanade.presentation.components.AuroraFrostDialog
+import eu.kanade.presentation.theme.AuroraTheme
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -50,71 +52,71 @@ fun ReelsLoginDialog(
         else -> null
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = stringResource(
-                    if (loggedInAccount != null) MR.strings.reels_account else MR.strings.reels_login,
-                ),
+    val auroraColors = AuroraTheme.colors
+
+    AuroraFrostDialog(
+        onDismiss = onDismiss,
+        title = stringResource(
+            if (loggedInAccount != null) MR.strings.reels_account else MR.strings.reels_login,
+        ),
+        footer = {
+            AuroraFrostCancel(
+                label = stringResource(MR.strings.action_cancel),
+                onClick = onDismiss,
             )
-        },
-        text = {
             if (loggedInAccount != null) {
-                Text(stringResource(MR.strings.reels_logged_in_as, loggedInAccount))
+                AuroraFrostConfirm(
+                    label = stringResource(MR.strings.reels_logout),
+                    onClick = onLogout,
+                )
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = email,
-                        onValueChange = { email = it },
-                        label = { Text(stringResource(MR.strings.reels_login_email)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Email,
-                            imeAction = ImeAction.Next,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(stringResource(MR.strings.reels_login_password)) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done,
-                        ),
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    if (errorText != null) {
-                        Text(
-                            text = errorText,
-                            color = MaterialTheme.colorScheme.error,
-                            fontSize = 12.sp,
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            if (loggedInAccount != null) {
-                TextButton(onClick = onLogout) {
-                    Text(stringResource(MR.strings.reels_logout))
-                }
-            } else {
-                TextButton(
+                AuroraFrostConfirm(
+                    label = stringResource(MR.strings.reels_login_button),
                     enabled = !isLoggingIn && email.isNotBlank() && password.isNotBlank(),
                     onClick = { onLogin(email.trim(), password) },
-                ) {
-                    Text(stringResource(MR.strings.reels_login_button))
+                )
+            }
+        },
+    ) {
+        if (loggedInAccount != null) {
+            Text(
+                text = stringResource(MR.strings.reels_logged_in_as, loggedInAccount),
+                style = MaterialTheme.typography.bodyMedium,
+                color = auroraColors.textSecondary,
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text(stringResource(MR.strings.reels_login_email)) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Next,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(stringResource(MR.strings.reels_login_password)) },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (errorText != null) {
+                    Text(
+                        text = errorText,
+                        color = auroraColors.error,
+                        fontSize = 12.sp,
+                    )
                 }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(MR.strings.action_cancel))
-            }
-        },
-    )
+        }
+    }
 }

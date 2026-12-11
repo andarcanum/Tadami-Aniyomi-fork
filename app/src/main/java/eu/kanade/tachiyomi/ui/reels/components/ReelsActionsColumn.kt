@@ -2,12 +2,21 @@ package eu.kanade.tachiyomi.ui.reels.components
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -24,20 +33,28 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -47,7 +64,6 @@ import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.theme.AuroraTheme
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
-
 
 @Composable
 fun ReelsActionsColumn(
@@ -74,30 +90,46 @@ fun ReelsActionsColumn(
     isPartial: Boolean = false,
     downloadSizeText: String? = null,
     downloadProgress: Float? = null,
+    onOpenDeck: (() -> Unit)? = null,
+    deckBadgeActive: Boolean = false,
+    compactApertureMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    val auroraColors = AuroraTheme.colors
+    val cinema = rememberReelsCinemaPalette(auroraColors)
+    val isEInk = cinema.isEInk
+    val defaultIconTint = if (cinema.isMonochromeEInk) cinema.textPrimary else Color.White.copy(alpha = 0.94f)
     val scaleHeart by animateFloatAsState(
-        targetValue = if (isLiked) 1.15f else 1.0f,
+        targetValue = if (isEInk) {
+            1.0f
+        } else if (isLiked) {
+            1.15f
+        } else {
+            1.0f
+        },
         animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "heart_scale",
     )
 
     val showLabels = true
+    val isCompactAperture = compactApertureMode && onOpenDeck != null
 
     @Composable
     fun LikeItem() {
         val likeLabel = stringResource(
             if (isLiked) MR.strings.reels_feed_action_liked else MR.strings.reels_feed_action_like,
         )
+        val hasNumericLikes = likesCount != null && likesCount > 0L
         val visualLabel = likesCount?.takeIf { it > 0L }?.let(::formatCompactCount) ?: likeLabel
         ActionIconItem(
             icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             label = visualLabel,
             contentDescription = likeLabel,
-            tint = if (isLiked) AuroraTheme.colors.error else Color.White,
+            tint = if (isLiked) cinema.heart else defaultIconTint,
             modifier = Modifier.scale(scaleHeart),
             stateDescription = likeLabel,
-            showLabel = showLabels,
+            showLabel = if (isCompactAperture) hasNumericLikes else showLabels,
+            fontFeatureSettings = if (hasNumericLikes) "tnum" else null,
             onClick = onToggleLike,
         )
     }
@@ -110,8 +142,8 @@ fun ReelsActionsColumn(
             stateDescription = stringResource(
                 if (landscape) MR.strings.reels_landscape_exit else MR.strings.reels_landscape_fullscreen,
             ),
-            tint = if (landscape) AuroraTheme.colors.accent else Color.White,
-            showLabel = showLabels,
+            tint = if (landscape) cinema.accent else defaultIconTint,
+            showLabel = !isCompactAperture && showLabels,
             onClick = onToggleLandscape,
         )
     }
@@ -136,7 +168,7 @@ fun ReelsActionsColumn(
                 isDownloaded -> stringResource(MR.strings.reels_download_saved)
                 else -> downloadLabel
             },
-            tint = if (isDownloaded || isPartial) AuroraTheme.colors.accent else Color.White,
+            tint = if (isDownloaded || isPartial) auroraColors.accent else defaultIconTint,
             showLabel = showLabels,
             isLoading = isDownloading,
             progress = downloadProgress,
@@ -155,8 +187,12 @@ fun ReelsActionsColumn(
             stateDescription = stringResource(
                 if (isMuted) MR.strings.reels_sound_off else MR.strings.reels_sound_on,
             ),
-            tint = if (isMuted) AuroraTheme.colors.error else Color.White,
-            showLabel = showLabels,
+            tint = if (isMuted && !cinema.isMonochromeEInk) {
+                Color.White.copy(alpha = 0.84f)
+            } else {
+                defaultIconTint
+            },
+            showLabel = false,
             onClick = onToggleMute,
         )
     }
@@ -166,7 +202,7 @@ fun ReelsActionsColumn(
         ActionIconItem(
             icon = Icons.Filled.Share,
             label = stringResource(MR.strings.reels_feed_action_share),
-            tint = Color.White,
+            tint = defaultIconTint,
             showLabel = showLabels,
             onClick = onShare,
         )
@@ -178,7 +214,7 @@ fun ReelsActionsColumn(
             ActionIconItem(
                 icon = Icons.Filled.VisibilityOff,
                 label = stringResource(MR.strings.reels_hide_menu),
-                tint = Color.White,
+                tint = defaultIconTint,
                 showLabel = showLabels,
                 onClick = onOpenHide,
             )
@@ -197,7 +233,7 @@ fun ReelsActionsColumn(
             ActionIconItem(
                 icon = if (isOfflineStored) Icons.Filled.OfflinePin else Icons.Outlined.Download,
                 label = offlineLabel,
-                tint = if (isOfflineStored) AuroraTheme.colors.accent else Color.White,
+                tint = if (isOfflineStored) auroraColors.accent else defaultIconTint,
                 stateDescription = stringResource(
                     if (isOfflineStored) MR.strings.reels_offline_saved else MR.strings.reels_offline_save,
                 ),
@@ -207,20 +243,130 @@ fun ReelsActionsColumn(
         }
     }
 
-    // Ordered top-to-bottom by one-handed thumb frequency: rare session toggles at top,
-    // frequent Hide & Like right in the bottom thumb zone.
+    @Composable
+    fun DeckItem() {
+        val openDeck = onOpenDeck ?: return
+        ActionIconItem(
+            icon = Icons.Outlined.Tune,
+            label = stringResource(MR.strings.reels_deck_title),
+            tint = defaultIconTint,
+            showLabel = false,
+            badgeActive = deckBadgeActive,
+            useCapsuleContainer = false,
+            onClick = openDeck,
+        )
+    }
+
+    // In 3-anchor compact aperture mode, render only Sound/Mute, Like, and Deck in the thumb
+    // zone. Otherwise keep the legacy full rail with destructive Hide separated at the top.
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(if (isCompactAperture) 12.dp else 10.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SoundItem()
-        LandscapeItem()
-        DownloadItem()
-        OfflineItem()
-        ShareItem()
-        HideItem()
-        LikeItem()
+        if (isCompactAperture) {
+            SoundItem()
+            LikeItem()
+            LandscapeItem()
+            DeckItem()
+        } else {
+            if (onOpenHide != null) {
+                HideItem()
+                Spacer(modifier = Modifier.height(6.dp))
+            }
+            SoundItem()
+            LandscapeItem()
+            DownloadItem()
+            OfflineItem()
+            ShareItem()
+            LikeItem()
+        }
+    }
+}
+
+/**
+ * Smart context-aware portrait-to-landscape pill rendered over wide clips when auto-rotate is off.
+ */
+@Composable
+fun ReelsSmartRotatePill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val auroraColors = AuroraTheme.colors
+    val isEInk = auroraColors.isEInk
+    val label = stringResource(MR.strings.reels_smart_rotate_wide)
+    val pillShape = RoundedCornerShape(999.dp)
+    val backgroundColor = if (isEInk) {
+        auroraColors.surface
+    } else {
+        Color.White.copy(alpha = 0.12f).compositeOver(Color.Black.copy(alpha = 0.38f))
+    }
+    val borderColor = if (isEInk) {
+        auroraColors.textPrimary
+    } else {
+        Color.White.copy(alpha = 0.15f)
+    }
+    val borderWidth = if (isEInk) 1.5.dp else 0.75.dp
+    val contentColor = if (isEInk) auroraColors.textPrimary else Color.White.copy(alpha = 0.94f)
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && !isEInk) 0.968f else 1f,
+        animationSpec = if (isEInk) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+        },
+        label = "smart_rotate_press_scale",
+    )
+
+    Box(
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .graphicsLayer {
+                if (!isEInk) {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+            }
+            .semantics {
+                role = Role.Button
+                contentDescription = label
+            }
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier = Modifier
+                .height(28.dp)
+                .clip(pillShape)
+                .background(backgroundColor, pillShape)
+                .border(borderWidth, borderColor, pillShape)
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Fullscreen,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                text = label,
+                color = contentColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -236,33 +382,62 @@ private fun ActionIconItem(
     showLabel: Boolean = true,
     isLoading: Boolean = false,
     progress: Float? = null,
+    badgeActive: Boolean = false,
+    useCapsuleContainer: Boolean = false,
+    fontFeatureSettings: String? = null,
 ) {
     val auroraColors = AuroraTheme.colors
     val isEInk = auroraColors.isEInk
     val resolvedTint = if (isEInk && tint == Color.White) {
-        MaterialTheme.colorScheme.onSurface
+        auroraColors.textPrimary
     } else {
         tint
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && !isEInk) 0.968f else 1f,
+        animationSpec = if (isEInk) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+        },
+        label = "action_item_press_scale",
+    )
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(1.dp),
         modifier = modifier,
     ) {
-        // Bare 27dp glyph over the right-edge scrim (no glass circle wrapper) inside a 48dp
-        // minimum touch target. E-ink keeps a solid high-contrast circular backplate.
+        // Bare 26dp glyph over the right-edge scrim (no glass circle wrapper) inside a 48dp
+        // minimum touch target. Optical Dock uses a 44dp frosted squircle; E-ink keeps solid
+        // high-contrast backplates with 1.5dp borders.
+        val touchShape = if (useCapsuleContainer) RoundedCornerShape(17.dp) else CircleShape
         Box(
             modifier = Modifier
                 .size(48.dp)
+                .graphicsLayer {
+                    if (!isEInk) {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
+                }
                 .semantics {
                     role = Role.Button
                     if (stateDescription != null) this.stateDescription = stateDescription
                 }
-                .clip(CircleShape)
-                .clickable(onClick = onClick),
+                .clip(touchShape)
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ),
             contentAlignment = Alignment.Center,
         ) {
-            val content: @Composable () -> Unit = {
+            val content: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { iconSize ->
                 if (isLoading) {
                     val spinnerSize = if (isEInk) 20.dp else 24.dp
                     if (progress == null) {
@@ -284,26 +459,100 @@ private fun ActionIconItem(
                         imageVector = icon,
                         contentDescription = contentDescription,
                         tint = resolvedTint,
-                        size = if (isEInk) 20.dp else 27.dp,
+                        size = iconSize,
                         eInk = isEInk,
                     )
                 }
             }
 
-            if (isEInk) {
+            if (useCapsuleContainer) {
+                val squircleShape = RoundedCornerShape(15.dp)
+                val squircleBackground = if (isEInk) {
+                    auroraColors.surface
+                } else {
+                    Color.White.copy(alpha = 0.12f).compositeOver(Color.Black.copy(alpha = 0.36f))
+                }
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
-                        .reelsGlassSurface(
-                            eInk = true,
-                            eInkColor = auroraColors.cardBackground,
+                        .size(44.dp)
+                        .clip(squircleShape)
+                        .background(
+                            color = squircleBackground,
+                            shape = squircleShape,
+                        )
+                        .border(
+                            width = if (isEInk) 1.5.dp else 0.75.dp,
+                            color = if (isEInk) auroraColors.textPrimary else Color.White.copy(alpha = 0.14f),
+                            shape = squircleShape,
                         ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    content()
+                    if (!isEInk) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(0.5.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            Color.White.copy(alpha = 0.22f),
+                                            Color.Transparent,
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                    content(if (isEInk) 20.dp else 22.dp)
+                    if (badgeActive) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 6.dp, end = 6.dp)
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    color = if (isEInk) auroraColors.textPrimary else auroraColors.accent,
+                                    shape = CircleShape,
+                                ),
+                        )
+                    }
+                }
+            } else if (isEInk) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(auroraColors.surface, CircleShape)
+                        .border(1.5.dp, auroraColors.textPrimary, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    content(20.dp)
                 }
             } else {
-                content()
+                content(26.dp)
+            }
+
+            if (badgeActive && !useCapsuleContainer) {
+                val cinemaBadge = rememberReelsCinemaPalette(auroraColors)
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 7.dp, end = 7.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(cinemaBadge.accent, CircleShape)
+                        .border(
+                            width = 1.5.dp,
+                            color = if (cinemaBadge.isMonochromeEInk) {
+                                cinemaBadge.sheetBg
+                            } else {
+                                Color(0xD9080A0F)
+                            },
+                            shape = CircleShape,
+                        ),
+                )
             }
         }
         if (showLabel) {
@@ -311,12 +560,16 @@ private fun ActionIconItem(
                 text = label,
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (isEInk) MaterialTheme.colorScheme.onSurface else Color.White.copy(alpha = 0.94f),
+                fontWeight = FontWeight.Medium,
+                color = if (isEInk) auroraColors.textPrimary else Color.White.copy(alpha = 0.94f),
                 style = if (isEInk) {
-                    MaterialTheme.typography.labelSmall
+                    MaterialTheme.typography.labelSmall.copy(
+                        shadow = null,
+                        fontFeatureSettings = fontFeatureSettings,
+                    )
                 } else {
                     MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = fontFeatureSettings,
                         shadow = Shadow(
                             color = Color.Black.copy(alpha = 0.85f),
                             offset = Offset(0f, 1f),
@@ -326,7 +579,8 @@ private fun ActionIconItem(
                 },
                 modifier = if (isEInk) {
                     Modifier
-                        .background(auroraColors.cardBackground.copy(alpha = 0.92f), RoundedCornerShape(4.dp))
+                        .background(auroraColors.surface, RoundedCornerShape(4.dp))
+                        .border(1.dp, auroraColors.textPrimary, RoundedCornerShape(4.dp))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 } else {
                     Modifier
