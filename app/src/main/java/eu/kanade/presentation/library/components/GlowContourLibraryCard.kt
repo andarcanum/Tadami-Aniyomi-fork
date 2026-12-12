@@ -156,6 +156,10 @@ private fun cachedGlowContourZonedPaths(size: Size): GlowContourZonedPaths {
 // H6: constant draw-phase brushes hoisted out of onDrawWithContent (per-frame allocation).
 private val VOID_RED_CHROMATIC_RED_BRUSH = SolidColor(Color(0xFFFF003C))
 private val VOID_RED_CHROMATIC_CRIMSON_BRUSH = SolidColor(Color(0xFF8B0000))
+private val LILITH_SELECTION_RED = Color(0xFFE0102A)
+private val LILITH_SELECTION_CAMEL = Color(0xFFF2C879)
+private val LILITH_ACCENT_DARK = Color(0xFFB0003C)
+private val LILITH_ACCENT_LIGHT = Color(0xFF6E0024)
 
 private object GlowContourCardShape : Shape {
     override fun createOutline(
@@ -787,11 +791,20 @@ private fun GlowContourLibraryCard(
             val coreStroke = Stroke(width = 1.5.dp.toPx())
             val selectedStroke = Stroke(width = 2.2.dp.toPx())
             val shellBoundsLeft = zones.shellPath.getBounds().left
+            val isLilithTheme = colors.accent == LILITH_ACCENT_DARK ||
+                colors.accent == LILITH_ACCENT_LIGHT
             val selectedStrokeBrush = Brush.horizontalGradient(
-                colors = listOf(
-                    colors.accent.copy(alpha = 0.92f),
-                    colors.progressCyan.copy(alpha = 0.88f),
-                ),
+                colors = if (isLilithTheme) {
+                    listOf(
+                        LILITH_SELECTION_RED.copy(alpha = 0.95f),
+                        LILITH_SELECTION_CAMEL.copy(alpha = 0.92f),
+                    )
+                } else {
+                    listOf(
+                        colors.accent.copy(alpha = 0.92f),
+                        colors.progressCyan.copy(alpha = 0.88f),
+                    )
+                },
                 startX = shellBoundsLeft,
                 endX = size.width,
             )
