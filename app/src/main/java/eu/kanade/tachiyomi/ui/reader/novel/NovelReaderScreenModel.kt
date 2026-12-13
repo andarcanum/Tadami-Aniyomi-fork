@@ -774,6 +774,9 @@ class NovelReaderScreenModel(
 
     override fun translationIsGeminiTranslationVisible(): Boolean = translationState.isGeminiTranslationVisible
 
+    override fun translationSourceLanguage(): String? =
+        currentNovel?.source?.let { sourceManager.get(it)?.lang }
+
     override fun translationIsBookRuntimeActive(): Boolean = bookController.isBookRuntimeActive()
 
     override fun translationHasConfiguredProvider(settings: NovelReaderSettings): Boolean =
@@ -2644,10 +2647,15 @@ class NovelReaderScreenModel(
         setGlobal = { novelReaderPreferences.geminiCustomPromptModifier().set(value) },
         setOverride = { it.copy(geminiCustomPromptModifier = value) },
     )
-    fun setGeminiAutoTranslateEnglishSource(value: Boolean) = updateGeminiSetting(
-        setGlobal = { novelReaderPreferences.geminiAutoTranslateEnglishSource().set(value) },
-        setOverride = { it.copy(geminiAutoTranslateEnglishSource = value) },
-    )
+    fun setGeminiAutoTranslateEnglishSource(value: Boolean) {
+        if (!value) {
+            translationController.cancelPendingAutoStart()
+        }
+        updateGeminiSetting(
+            setGlobal = { novelReaderPreferences.geminiAutoTranslateEnglishSource().set(value) },
+            setOverride = { it.copy(geminiAutoTranslateEnglishSource = value) },
+        )
+    }
     fun setGeminiPrefetchNextChapterTranslation(value: Boolean) = updateGeminiSetting(
         setGlobal = { novelReaderPreferences.geminiPrefetchNextChapterTranslation().set(value) },
         setOverride = { it.copy(geminiPrefetchNextChapterTranslation = value) },
@@ -3554,6 +3562,57 @@ internal fun sanitizeReaderInlineStyle(rawStyle: String): String? {
 internal fun isGeminiSourceLanguageEnglish(sourceLang: String): Boolean {
     val normalized = sourceLang.trim().lowercase()
     return normalized == "english" || normalized == "en" || normalized == "английский"
+}
+
+/**
+ * Decides whether the "Auto-translate English source" toggle should trigger for the current chapter.
+ * Uses the actual plugin language (`sourceLang`) and a lightweight script check on the chapter text
+ * rather than trusting only the AI profile's configured source language (which defaults to English
+ * and previously caused Russian sources such as RanobeLib to auto-translate).
+ */
+internal fun shouldAutoTranslateEnglishChapter(
+    sourceLang: String?,
+    targetLang: String,
+    profileSourceLang: String,
+    sampleTextBlocks: List<String>,
+): Boolean {
+    if (!isGeminiSourceLanguageEnglish(profileSourceLang)) return false
+    if (isGeminiSourceLanguageEnglish(targetLang)) return false
+
+    val normalizedSource = sourceLang?.trim()?.lowercase().orEmpty()
+    val isExplicitEnglishSource = normalizedSource == "en" ||
+        normalizedSource.startsWith("en-") ||
+        normalizedSource.startsWith("en_") ||
+        normalizedSource == "english"
+    val isAmbiguousSource = normalizedSource.isEmpty() ||
+        normalizedSource == "all" ||
+        normalizedSource == "multi" ||
+        normalizedSource == "other"
+
+    if (!isExplicitEnglishSource && !isAmbiguousSource) {
+        return false
+    }
+
+    var latinLetters = 0
+    var totalLetters = 0
+    for (block in sampleTextBlocks) {
+        for (ch in block) {
+            if (Character.isLetter(ch)) {
+                totalLetters++
+                if (ch in 'A'..'Z' || ch in 'a'..'z') {
+                    latinLetters++
+                }
+                if (totalLetters >= 1200) break
+            }
+        }
+        if (totalLetters >= 1200) break
+    }
+
+    if (totalLetters >= 20) {
+        return latinLetters.toDouble() / totalLetters >= 0.65
+    }
+
+    return isExplicitEnglishSource
 }
 internal fun hasReachedGeminiNextChapterTranslationPrefetchThreshold(
     currentIndex: Int,

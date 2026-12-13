@@ -990,12 +990,20 @@ internal class NovelTtsController(
         // start from the chapter under the reading position instead of the one the reader opened.
         val ttsStartChapterId = host.ttsBookChapterAtReadingPosition()?.id ?: host.ttsCurrentChapter()?.id ?: return
         val resolvedChapter = resolveTtsChapter(targetChapterId = ttsStartChapterId) ?: return
-        if (shouldPreferTranslatedTts(settings) && resolvedChapter.translatedModel == null) {
+        val preferTranslated = shouldPreferTranslatedTts(settings)
+        if (
+            shouldBlockTtsForMissingTranslation(
+                preferTranslated = preferTranslated,
+                hasTranslatedModel = resolvedChapter.translatedModel != null,
+                isTranslating = host.ttsIsGeminiTranslating(),
+                isTranslationVisible = host.ttsIsGeminiTranslationVisible(),
+                hasPartialTranslation = hasPartialGeminiTranslation(ttsStartChapterId, settings),
+            )
+        ) {
             withUIContext { application.toast(AYMR.strings.novel_ai_translation_not_ready) }
             return
         }
-        val useTranslatedText = shouldPreferTranslatedTts(settings) &&
-            resolvedChapter.translatedModel != null
+        val useTranslatedText = preferTranslated && resolvedChapter.translatedModel != null
         val sessionModel = if (useTranslatedText) {
             resolvedChapter.translatedModel
         } else {
@@ -1030,6 +1038,19 @@ internal class NovelTtsController(
         return settings.ttsPreferTranslatedText ||
             host.ttsIsGeminiTranslationVisible() ||
             host.ttsIsGoogleTranslationVisible()
+    }
+
+    private fun hasPartialGeminiTranslation(
+        chapterId: Long,
+        settings: NovelReaderSettings,
+    ): Boolean {
+        if (!settings.geminiEnabled) return false
+        val entry = if (settings.geminiDisableCache) {
+            TranslationSessionResults.store.result(chapterId)
+        } else {
+            NovelReaderTranslationDiskCacheStore.get(chapterId)
+        }
+        return entry != null && entry.translatedByIndex.isNotEmpty()
     }
 
     private fun hasCurrentTranslatedTtsContent(settings: NovelReaderSettings): Boolean {
@@ -1171,3 +1192,19 @@ internal fun mapTtsEngineRangeStartToWordIndex(
  */
 internal fun shouldPauseAndAnnounceSleepTimerExpiry(playbackState: NovelTtsPlaybackState): Boolean =
     playbackState == NovelTtsPlaybackState.PLAYING
+
+/**
+ * TTS missing-translation gate: only block playback when translation for this chapter is actively
+ * in progress or the user is viewing a partial/incomplete translation. When no translation exists
+ * at all (untranslated chapter, AI disabled, invalidated cache), allow safe fallback to original.
+ */
+internal fun shouldBlockTtsForMissingTranslation(
+    preferTranslated: Boolean,
+    hasTranslatedModel: Boolean,
+    isTranslating: Boolean,
+    isTranslationVisible: Boolean,
+    hasPartialTranslation: Boolean,
+): Boolean {
+    if (!preferTranslated || hasTranslatedModel) return false
+    return isTranslating || (isTranslationVisible && hasPartialTranslation)
+}
