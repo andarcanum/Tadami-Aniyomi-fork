@@ -34,12 +34,14 @@ class EpisodeLoader {
          * @param source the source of the anime.
          */
         suspend fun getHosters(episode: Episode, anime: Anime, source: AnimeSource): List<Hoster> {
-            val isDownloaded = isDownload(episode, anime)
-            return when {
-                isDownloaded -> getHostersOnDownloaded(episode, anime, source)
-                source is AnimeHttpSource -> getHostersOnHttp(episode, source)
-                source is LocalAnimeSource -> getHostersOnLocal(episode)
-                else -> getHostersOnGeneric(episode, source)
+            return withIOContext {
+                val isDownloaded = isDownload(episode, anime)
+                when {
+                    isDownloaded -> getHostersOnDownloaded(episode, anime, source)
+                    source is AnimeHttpSource -> getHostersOnHttp(episode, source)
+                    source is LocalAnimeSource -> getHostersOnLocal(episode)
+                    else -> getHostersOnGeneric(episode, source)
+                }
             }
         }
 
@@ -175,19 +177,21 @@ class EpisodeLoader {
          * @param hoster the hoster.
          */
         private suspend fun getVideos(source: AnimeSource, hoster: Hoster): List<Video> {
-            val videos = when {
-                // Legacy ext-lib sources can already provide grouped videos, but some of them
-                // still resolve the final stream lazily. Keep those videos as-is here and resolve
-                // only the actually selected candidate later via HosterLoader.getResolvedVideo().
-                hoster.videoList != null -> hoster.videoList!!
-                source is AnimeHttpSource -> getVideosOnHttp(source, hoster)
-                else -> getVideosOnGeneric(source, hoster)
-            }
+            return withIOContext {
+                val videos = when {
+                    // Legacy ext-lib sources can already provide grouped videos, but some of them
+                    // still resolve the final stream lazily. Keep those videos as-is here and resolve
+                    // only the actually selected candidate later via HosterLoader.getResolvedVideo().
+                    hoster.videoList != null -> hoster.videoList!!
+                    source is AnimeHttpSource -> getVideosOnHttp(source, hoster)
+                    else -> getVideosOnGeneric(source, hoster)
+                }
 
-            return if (source is AnimeHttpSource) {
-                source.run { videos.sortVideos() }
-            } else {
-                videos
+                if (source is AnimeHttpSource) {
+                    source.run { videos.sortVideos() }
+                } else {
+                    videos
+                }
             }
         }
 

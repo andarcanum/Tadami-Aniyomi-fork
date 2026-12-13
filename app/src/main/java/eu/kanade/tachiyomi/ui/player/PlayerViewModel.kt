@@ -2596,7 +2596,12 @@ class PlayerViewModel @JvmOverloads constructor(
 
         qualityIndex = Pair(hosterIndex, videoIndex)
 
-        withAttachedActivity { it.setVideo(resolvedVideo, position = resumePositionMs) }
+        val sourceHeaders = withIOContext {
+            (currentSource.value as? AnimeHttpSource)?.headers
+        }
+        withAttachedActivity {
+            it.setVideo(resolvedVideo, position = resumePositionMs, sourceHeaders = sourceHeaders)
+        }
         return true
     }
 

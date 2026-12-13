@@ -80,8 +80,8 @@ class ExternalIntents {
         animeId: Long,
         episodeId: Long,
         chosenVideo: Video?,
-    ): Intent? {
-        if (!initAnime(animeId, episodeId)) return null
+    ): Intent? = withIOContext {
+        if (!initAnime(animeId, episodeId)) return@withIOContext null
         // Extension code may throw linkage Errors (e.g. NoSuchMethodError on ABI drift);
         // an external-player hand-off degrades to "no intent" instead of crashing.
         val hosters = try {
@@ -89,18 +89,18 @@ class ExternalIntents {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            return null
+            return@withIOContext null
         }
 
         val video = chosenVideo
             ?: HosterLoader.getBestVideo(source, hosters)
             ?: throw Exception("Video list is empty")
 
-        val videoUrl = getVideoUrl(source, context, video) ?: return null
+        val videoUrl = getVideoUrl(source, context, video) ?: return@withIOContext null
 
         val pkgName = playerPreferences.externalPlayerPreference().get()
 
-        return if (pkgName.isEmpty()) {
+        if (pkgName.isEmpty()) {
             Intent(Intent.ACTION_VIEW).apply {
                 setDataAndTypeAndNormalize(videoUrl, getMime(videoUrl))
                 addExtrasAndFlags(false, this)
