@@ -152,6 +152,9 @@ internal fun liftAccentForDarkCinema(accent: Color): Color {
     }
 }
 
+internal fun shouldApplySpatialElevationShadow(baseColor: Color): Boolean =
+    baseColor.alpha >= 0.92f
+
 /**
  * Volumetric Spatial Glass / Obsidian surface matching the iOS 18 / visionOS prototype:
  * - Soft top-down depth gradient (lighter top shoulder -> darker lower body)
@@ -177,7 +180,13 @@ internal fun Modifier.spatialOpticalSurface(
             .border(1.5.dp, cinema.sheetBorder, shape)
     }
 
+    val isOpaqueSurface = shouldApplySpatialElevationShadow(baseColor)
+    // Android HWUI / Skia RenderNode shadows draw a low-poly umbra mesh underneath the entire
+    // shape interior (assuming an opaque caster). On translucent circles/pills this bleeds through
+    // as a visible polygon/hexagon inside the button, so restrict hardware elevation shadows to
+    // opaque surfaces and use an artifact-free radial bloom for translucent accent glow.
     val shadowMod = when {
+        !isOpaqueSurface -> Modifier
         glowAccent -> Modifier.shadow(
             elevation = if (elevation > 0.dp) elevation else 12.dp,
             shape = shape,
@@ -198,6 +207,21 @@ internal fun Modifier.spatialOpticalSurface(
     val topShade = lerp(baseColor, topHighlightColor, topHighlightAlpha)
     val bottomShade = lerp(baseColor, Color.Black, 0.14f)
 
+    val translucentGlowMod = if (!isOpaqueSurface && glowAccent) {
+        Modifier.background(
+            brush = Brush.radialGradient(
+                colorStops = arrayOf(
+                    0.0f to cinema.accent.copy(alpha = 0.24f),
+                    0.70f to cinema.accent.copy(alpha = 0.08f),
+                    1.0f to Color.Transparent,
+                ),
+            ),
+            shape = shape,
+        )
+    } else {
+        Modifier
+    }
+
     val rimBrush = Brush.verticalGradient(
         colorStops = arrayOf(
             0.0f to topHighlightColor.copy(alpha = rimTopAlpha),
@@ -213,5 +237,6 @@ internal fun Modifier.spatialOpticalSurface(
             brush = Brush.verticalGradient(listOf(topShade, baseColor, bottomShade)),
             shape = shape,
         )
+        .then(translucentGlowMod)
         .border(width = 1.dp, brush = rimBrush, shape = shape)
 }

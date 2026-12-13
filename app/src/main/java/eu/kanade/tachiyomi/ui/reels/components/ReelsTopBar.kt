@@ -1909,7 +1909,7 @@ private fun SpatialTopLensButton(
                     topHighlightAlpha = if (active) 0.22f else 0.14f,
                     rimTopAlpha = if (active) 0.55f else 0.30f,
                     rimBottomAlpha = if (active) 0.18f else 0.05f,
-                    elevation = 6.dp,
+                    elevation = 0.dp,
                     glowAccent = active,
                 ),
             contentAlignment = Alignment.Center,

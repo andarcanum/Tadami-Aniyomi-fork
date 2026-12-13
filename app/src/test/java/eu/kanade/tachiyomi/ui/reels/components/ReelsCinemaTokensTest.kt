@@ -46,4 +46,14 @@ class ReelsCinemaTokensTest {
         einkDark.sheetBg shouldBe AuroraColors.EInkDark.background
         einkDark.textPrimary shouldBe AuroraColors.EInkDark.textPrimary
     }
+
+    @Test
+    fun `translucent lens backgrounds disable hardware elevation shadow while opaque sheets keep it`() {
+        val cinema = resolveReelsCinemaPalette(AuroraColors.Dark)
+
+        shouldApplySpatialElevationShadow(cinema.accent.copy(alpha = 0.30f)).shouldBeFalse()
+        shouldApplySpatialElevationShadow(Color(0x99121621)).shouldBeFalse()
+        shouldApplySpatialElevationShadow(cinema.tileBg).shouldBeTrue()
+        shouldApplySpatialElevationShadow(cinema.sheetBg).shouldBeTrue()
+    }
 }
