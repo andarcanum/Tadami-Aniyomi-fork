@@ -48,6 +48,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -161,6 +162,7 @@ import eu.kanade.tachiyomi.ui.reels.components.ReelsLoginDialog
 import eu.kanade.tachiyomi.ui.reels.components.ReelsNextPageLoader
 import eu.kanade.tachiyomi.ui.reels.components.ReelsQualityDialogMode
 import eu.kanade.tachiyomi.ui.reels.components.ReelsSourcePickerSheet
+import eu.kanade.tachiyomi.ui.reels.components.ReelsSpatialUnmuteChip
 import eu.kanade.tachiyomi.ui.reels.components.ReelsTopBar
 import eu.kanade.tachiyomi.ui.reels.components.ReelsVideoPage
 import eu.kanade.tachiyomi.ui.reels.components.ReelsVideoQualityDialog
@@ -997,14 +999,25 @@ data class ReelsFeedScreen(
             }
         }
 
-        // The unmute hint disappears on its own after 6 s; a later re-entry shows it again
-        // while the session stays undecided.
-        LaunchedEffect(state.showUnmuteHint) {
-            if (state.showUnmuteHint) {
-                delay(6000)
+        // Compact unmute cue auto-dismisses after 2.8 s (or immediately on swipe / deck open).
+        LaunchedEffect(state.showUnmuteHint, state.items.isNotEmpty(), state.isLoading) {
+            if (state.showUnmuteHint && state.items.isNotEmpty() && !state.isLoading) {
+                delay(2800)
                 screenModel.dismissUnmuteHint()
             }
         }
+        LaunchedEffect(apertureDeckOpen) {
+            if (apertureDeckOpen && state.showUnmuteHint) {
+                screenModel.dismissUnmuteHint()
+            }
+        }
+        val showCompactUnmuteCue = state.showUnmuteHint &&
+            state.isMuted &&
+            state.items.isNotEmpty() &&
+            !state.isLoading &&
+            !inPictureInPicture &&
+            !apertureDeckOpen &&
+            !isActivePageScrubbing
 
         Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
             when {
@@ -1198,6 +1211,15 @@ data class ReelsFeedScreen(
                     LaunchedEffect(isTopScreen, pagerState.settledPage) {
                         if (!isTopScreen) {
                             isActivePageScrubbing = false
+                        }
+                    }
+                    var initialUnmuteCuePage by remember { mutableStateOf<Int?>(null) }
+                    LaunchedEffect(pagerState.currentPage) {
+                        val baseline = initialUnmuteCuePage
+                        if (baseline == null) {
+                            initialUnmuteCuePage = pagerState.currentPage
+                        } else if (pagerState.currentPage != baseline && state.showUnmuteHint) {
+                            screenModel.dismissUnmuteHint()
                         }
                     }
                     LaunchedEffect(pagerState.settledPage) {
@@ -1546,6 +1568,7 @@ data class ReelsFeedScreen(
                                 // fast flings or when another screen is pushed above, players must
                                 // not keep running.
                                 isActive = isActive,
+                                showUnmuteCue = isActive && showCompactUnmuteCue && !windowIsLandscape,
                                 // Preload only the forward neighbor on the top screen, AFTER the
                                 // active video has rendered its first frame so preload never
                                 // competes with the active stream on startup. Loopback streams wait
@@ -1945,52 +1968,29 @@ data class ReelsFeedScreen(
                 }
             }
 
-            // "Tap to unmute" (approved variant A): visible while the session sound is
-            // undecided; tapping unmutes (and decides), otherwise it auto-dismisses.
+            // Peripheral compact unmute chip for Landscape or hidden-HUD Portrait.
+            // When Portrait HUD is visible, the expanding chip is anchored directly to SoundItem.
+            val unmuteCueEInk = AuroraTheme.colors.isEInk
             AnimatedVisibility(
-                visible = state.showUnmuteHint && state.isMuted &&
-                    !inPictureInPicture,
-                enter = fadeIn() + scaleIn(initialScale = 0.85f),
-                exit = fadeOut() + scaleOut(targetScale = 0.85f),
+                visible = showCompactUnmuteCue && (windowIsLandscape || !chromeVisible),
+                enter = if (unmuteCueEInk) EnterTransition.None else fadeIn(tween(180)) + scaleIn(initialScale = 0.92f),
+                exit = if (unmuteCueEInk) ExitTransition.None else fadeOut(tween(160)) + scaleOut(targetScale = 0.92f),
                 modifier = Modifier
-                    .align(if (windowIsLandscape) Alignment.TopCenter else Alignment.BottomCenter)
+                    .align(Alignment.TopEnd)
                     .then(
                         if (windowIsLandscape) {
-                            Modifier.padding(top = if (chromeVisible) 66.dp else 18.dp)
+                            Modifier.padding(top = if (chromeVisible) 58.dp else 14.dp, end = 16.dp)
                         } else {
-                            Modifier.padding(bottom = 150.dp)
+                            Modifier
+                                .statusBarsPadding()
+                                .padding(top = 12.dp, end = 12.dp)
                         },
                     ),
             ) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color.Black.copy(alpha = 0.62f))
-                        .border(1.dp, AuroraTheme.colors.accent.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
-                        .clickable { screenModel.toggleMute() }
-                        .padding(horizontal = 14.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(26.dp)
-                            .background(AuroraTheme.colors.accent, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.VolumeOff,
-                            contentDescription = null,
-                            tint = Color.Black,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                    Text(
-                        text = stringResource(MR.strings.reels_unmute_hint),
-                        color = Color.White,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
+                ReelsSpatialUnmuteChip(
+                    onClick = { screenModel.toggleMute() },
+                    visualHeight = 30.dp,
+                )
             }
 
             // Portrait Top Bar Overlay; suppressed in landscape (where ReelsLandscapeTopBar owns

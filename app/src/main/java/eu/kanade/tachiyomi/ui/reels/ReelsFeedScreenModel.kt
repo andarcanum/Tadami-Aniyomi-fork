@@ -228,7 +228,7 @@ class ReelsFeedScreenModel(
         landscapePullUpSeek = sourcePreferences.reelsLandscapePullUpSeek().get(),
         unseenOnly = sourcePreferences.reelsUnseenOnly().get(),
         mixUnseenOnly = sourcePreferences.reelsMixUnseenOnly().get(),
-        showUnmuteHint = !sessionSound.decided,
+        showUnmuteHint = !sessionSound.decided && !sourcePreferences.reelsMuted().get(),
     ),
 ) {
     private val selectedAlbumSearchOrders = ConcurrentHashMap<Long, String>()

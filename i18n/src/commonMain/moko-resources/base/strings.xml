@@ -1882,6 +1882,7 @@
     <string name="reels_aspect_fit">FIT</string>
     <string name="reels_aspect_fill">FILL</string>
     <string name="reels_feed_action_liked">Liked</string>
+    <string name="reels_feed_action_liked_a11y">Liked</string>
     <string name="reels_quality_hd">HD</string>
     <string name="reels_quality_sd">SD</string>
     <string name="reels_default_video_title">Video Reel</string>
@@ -1902,7 +1903,7 @@
     <string name="reels_more">More options</string>
     <string name="reels_landscape_fullscreen">Watch in landscape</string>
     <string name="reels_landscape_exit">Exit landscape fullscreen</string>
-    <string name="reels_action_rotate">Expand</string>
+    <string name="reels_action_rotate">Rotate</string>
     <string name="reels_action_portrait">Portrait</string>
     <string name="reels_seek_notice_back">−%1$d s</string>
     <string name="reels_seek_notice_forward">+%1$d s</string>
@@ -1950,6 +1951,7 @@
     <string name="reels_preload">Preload</string>
     <string name="reels_preload_wifi_only">Wi-Fi only preload</string>
     <string name="reels_unmute_hint">Tap to unmute</string>
+    <string name="reels_unmute_short">Unmute</string>
     <string name="reels_data_saver_metered">SD on metered networks</string>
     <string name="reels_clear_video_cache">Clear video cache</string>
     <string name="reels_video_cache_cleared">Cleared %1$s of video cache</string>
@@ -2004,6 +2006,7 @@
     <string name="reels_hide_author_subtitle">All reels from this creator</string>
     <string name="reels_hidden_snackbar">Hidden from the feed</string>
     <string name="reels_offline_save">Save offline</string>
+    <string name="reels_offline_short">Offline</string>
     <string name="reels_offline_remove">Delete offline copy</string>
     <string name="reels_offline_saved">Saved for offline playback</string>
     <string name="reels_offline_removed">Offline copy deleted</string>
@@ -2314,6 +2317,7 @@
     <string name="reels_duration_seconds">%1$d s</string>
     <string name="reels_untitled">Untitled</string>
     <string name="reels_deck_title">Controls</string>
+    <string name="reels_rail_action_options">Options</string>
     <string name="reels_deck_tab_now">Player</string>
     <string name="reels_deck_tab_stream">Feed</string>
     <string name="reels_deck_tab_vault">Vault</string>

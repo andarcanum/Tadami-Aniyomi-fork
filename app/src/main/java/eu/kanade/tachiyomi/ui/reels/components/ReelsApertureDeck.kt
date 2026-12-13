@@ -891,13 +891,26 @@ private fun SpatialPlayerBentoTab(
                     },
                     trailing = {
                         val rotShape = RoundedCornerShape(11.dp)
+                        val rotBg = when {
+                            state.isLandscape -> cinema.accent
+                            cinema.isEInk -> cinema.tileElevated
+                            else -> Color.White.copy(alpha = 0.08f)
+                        }
                         Box(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(rotShape)
-                                .background(
-                                    if (state.isLandscape) cinema.accent else cinema.wellBg,
-                                    rotShape,
+                                .background(rotBg, rotShape)
+                                .then(
+                                    if (!state.isLandscape) {
+                                        Modifier.border(
+                                            width = if (cinema.isEInk) 1.dp else 0.75.dp,
+                                            color = if (cinema.isEInk) cinema.sheetBorder else Color.White.copy(alpha = 0.14f),
+                                            shape = rotShape,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
                                 )
                                 .clickable(role = Role.Button) {
                                     haptics.tap()
@@ -1865,13 +1878,28 @@ private fun SpatialHeroSubPill(
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(12.dp)
-    val bg = if (active) cinema.accent else cinema.wellBg
+    val bg = when {
+        active -> cinema.accent
+        cinema.isEInk -> cinema.tileElevated
+        else -> Color.White.copy(alpha = 0.08f)
+    }
     val fg = if (active) cinema.onAccent else cinema.textPrimary
     Row(
         modifier = modifier
             .height(38.dp)
             .clip(shape)
             .background(bg, shape)
+            .then(
+                if (!active) {
+                    Modifier.border(
+                        width = if (cinema.isEInk) 1.dp else 0.75.dp,
+                        color = if (cinema.isEInk) cinema.sheetBorder else Color.White.copy(alpha = 0.14f),
+                        shape = shape,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1921,11 +1949,19 @@ private fun SpatialVaultBentoCard(
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         val iconShape = RoundedCornerShape(11.dp)
+        val iconBadgeBg = if (cinema.isEInk) cinema.tileElevated else iconTint.copy(alpha = 0.14f)
         Box(
             modifier = Modifier
                 .size(34.dp)
                 .clip(iconShape)
-                .background(cinema.wellBg, iconShape),
+                .background(iconBadgeBg, iconShape)
+                .then(
+                    if (cinema.isEInk) {
+                        Modifier.border(1.dp, cinema.sheetBorder, iconShape)
+                    } else {
+                        Modifier
+                    },
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

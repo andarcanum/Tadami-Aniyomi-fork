@@ -50,9 +50,13 @@ class ReelsCinemaTokensTest {
     @Test
     fun `translucent lens backgrounds disable hardware elevation shadow while opaque sheets keep it`() {
         val cinema = resolveReelsCinemaPalette(AuroraColors.Dark)
+        val amoled = resolveReelsCinemaPalette(AuroraColors.Dark.copy(isAmoled = true))
 
         shouldApplySpatialElevationShadow(cinema.accent.copy(alpha = 0.30f)).shouldBeFalse()
-        shouldApplySpatialElevationShadow(Color(0x99121621)).shouldBeFalse()
+        shouldApplySpatialElevationShadow(cinema.hudLensBg).shouldBeFalse()
+        shouldApplySpatialElevationShadow(cinema.hudHeroBg).shouldBeFalse()
+        shouldApplySpatialElevationShadow(amoled.hudLensBg).shouldBeFalse()
+        shouldApplySpatialElevationShadow(amoled.hudHeroBg).shouldBeFalse()
         shouldApplySpatialElevationShadow(cinema.tileBg).shouldBeTrue()
         shouldApplySpatialElevationShadow(cinema.sheetBg).shouldBeTrue()
     }

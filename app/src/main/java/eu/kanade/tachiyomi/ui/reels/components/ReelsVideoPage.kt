@@ -147,6 +147,7 @@ fun ReelsVideoPage(
     isPreload: Boolean = false,
     isPlaying: Boolean,
     isMuted: Boolean,
+    showUnmuteCue: Boolean = false,
     isLiked: Boolean,
     isHdQuality: Boolean,
     // Contract v29: this item is owned by the quality controller. While the actual binding
@@ -1714,6 +1715,7 @@ fun ReelsVideoPage(
                 } else {
                     ReelsPortraitControlsOverlay(
                         item = item,
+                        showUnmuteCue = showUnmuteCue,
                         effectiveChromeVisible = effectiveChromeVisible,
                         effectiveDrawerOpen = effectiveDrawerOpen,
                         isPinchZooming = isPinchZooming,
@@ -2267,7 +2269,7 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
                 .fillMaxWidth(0.58f)
                 .padding(
                     start = 16.dp,
-                    bottom = 78.dp,
+                    bottom = 86.dp,
                 ),
         )
     }
@@ -2400,6 +2402,7 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
 @Composable
 private fun BoxScope.ReelsPortraitControlsOverlay(
     item: ShortVideoItem,
+    showUnmuteCue: Boolean = false,
     effectiveChromeVisible: Boolean,
     effectiveDrawerOpen: Boolean,
     isPinchZooming: Boolean,
@@ -2501,6 +2504,7 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
             onOpenDeck = onOpenDeck?.let { cb -> { cb(ReelsApertureDeckTab.NOW) } },
             deckBadgeActive = deckBadgeActive,
             compactApertureMode = onOpenDeck != null,
+            showUnmuteCue = showUnmuteCue,
             modifier = Modifier.padding(end = 8.dp, bottom = controlsBottomPadding),
         )
     }

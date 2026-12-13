@@ -1759,7 +1759,7 @@ private fun AuroraApertureMinimalTopRow(
 
             if (sourceName.isNotBlank()) {
                 val islandShape = RoundedCornerShape(999.dp)
-                val islandBg = if (isEInk) cinema.sheetBg else Color(0x99121621)
+                val islandBg = cinema.hudLensBg
                 Row(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -1872,66 +1872,17 @@ private fun SpatialTopLensButton(
     onClick: () -> Unit,
     showDot: Boolean = false,
 ) {
-    val cinema = rememberReelsCinemaPalette()
-    val isEInk = cinema.isEInk
-    val bgColor = when {
-        active && cinema.isMonochromeEInk -> cinema.accent
-        active -> cinema.accent.copy(alpha = 0.30f)
-        isEInk -> cinema.sheetBg
-        else -> Color(0x99121621)
-    }
-    val tint = when {
-        active && cinema.isMonochromeEInk -> cinema.onAccent
-        active -> cinema.accent
-        cinema.isMonochromeEInk -> cinema.textPrimary
-        else -> Color.White
-    }
-
-    Box(
-        modifier = Modifier
-            .size(44.dp)
-            .clip(CircleShape)
-            .reelsTactileClickable(
-                isEInk = isEInk,
-                role = Role.Button,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .spatialOpticalSurface(
-                    cinema = cinema,
-                    shape = CircleShape,
-                    baseColor = bgColor,
-                    topHighlightColor = if (active) cinema.accent else Color.White,
-                    topHighlightAlpha = if (active) 0.22f else 0.14f,
-                    rimTopAlpha = if (active) 0.55f else 0.30f,
-                    rimBottomAlpha = if (active) 0.18f else 0.05f,
-                    elevation = 0.dp,
-                    glowAccent = active,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = contentDescription,
-                tint = tint,
-                modifier = Modifier.size(20.dp),
-            )
-            if (showDot && !cinema.isMonochromeEInk) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 7.dp, end = 7.dp)
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(cinema.accent, CircleShape),
-                )
-            }
-        }
-    }
+    ReelsSpatialIconButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        active = active,
+        touchSize = 44.dp,
+        visualSize = 40.dp,
+        iconSize = 20.dp,
+        showDot = showDot,
+        dotAlignment = Alignment.TopEnd,
+    )
 }
 
 @Composable

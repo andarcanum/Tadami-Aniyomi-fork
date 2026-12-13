@@ -167,10 +167,11 @@ fun ReelsLocalFilterSheet(
             }
         },
     ) {
-        // Quick 1-tap instrument preset row
-        Row(
+        // Quick 1-tap instrument preset row (FlowRow avoids Russian text truncation on 360dp)
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             QuickPresetChip(
                 label = stringResource(MR.strings.reels_filter_media_video_only),
@@ -186,7 +187,6 @@ fun ReelsLocalFilterSheet(
                         },
                     )
                 },
-                modifier = Modifier.weight(1f),
             )
             QuickPresetChip(
                 label = stringResource(MR.strings.reels_filter_duration_gte_5m),
@@ -202,7 +202,6 @@ fun ReelsLocalFilterSheet(
                         },
                     )
                 },
-                modifier = Modifier.weight(1f),
             )
             if (showWatchFilter) {
                 QuickPresetChip(
@@ -219,7 +218,6 @@ fun ReelsLocalFilterSheet(
                             },
                         )
                     },
-                    modifier = Modifier.weight(1f),
                 )
             } else {
                 QuickPresetChip(
@@ -236,7 +234,6 @@ fun ReelsLocalFilterSheet(
                             },
                         )
                     },
-                    modifier = Modifier.weight(1f),
                 )
             }
         }
@@ -255,7 +252,7 @@ fun ReelsLocalFilterSheet(
                     .background(
                         color = when {
                             isEInk -> colors.surface
-                            isAmoled -> colors.background
+                            isAmoled -> colors.accent.copy(alpha = 0.14f)
                             else -> colors.accent.copy(alpha = if (colors.isDark) 0.14f else 0.10f)
                         },
                         shape = shape,
@@ -408,8 +405,8 @@ private fun QuickPresetChip(
     val bgColor = when {
         isEInk && selected -> colors.textPrimary
         isEInk -> colors.surface
-        isAmoled && selected -> colors.accent.copy(alpha = 0.16f)
-        isAmoled -> colors.background
+        isAmoled && selected -> colors.accent.copy(alpha = 0.18f)
+        isAmoled -> colors.textPrimary.copy(alpha = 0.08f)
         selected -> colors.accent.copy(alpha = if (colors.isDark) 0.20f else 0.14f)
         else -> colors.textPrimary.copy(alpha = if (colors.isDark) 0.065f else 0.05f)
     }

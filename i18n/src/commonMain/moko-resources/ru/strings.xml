@@ -1684,6 +1684,7 @@
     <string name="reels_aspect_fit">Вписать</string>
     <string name="reels_aspect_fill">Заполнить</string>
     <string name="reels_feed_action_liked">Нравится</string>
+    <string name="reels_feed_action_liked_a11y">Отмечено «Нравится»</string>
     <string name="reels_quality_hd">HD</string>
     <string name="reels_quality_sd">SD</string>
     <string name="reels_default_video_title">Видео</string>
@@ -1705,8 +1706,8 @@
     <string name="reels_open_favorites">Открыть избранное</string>
     <string name="reels_landscape_fullscreen">Смотреть в альбомной ориентации</string>
     <string name="reels_landscape_exit">Выйти из альбомного режима</string>
-    <string name="reels_action_rotate">Развернуть</string>
-    <string name="reels_action_portrait">Вертикально</string>
+    <string name="reels_action_rotate">Поворот</string>
+    <string name="reels_action_portrait">Портрет</string>
     <string name="reels_seek_notice_back">−%1$d сек</string>
     <string name="reels_seek_notice_forward">+%1$d сек</string>
     <string name="reels_hold_fast">2× ускорение</string>
@@ -1752,6 +1753,7 @@
     <string name="reels_preload">Предзагрузка</string>
     <string name="reels_preload_wifi_only">Предзагрузка только по Wi-Fi</string>
     <string name="reels_unmute_hint">Нажмите, чтобы включить звук</string>
+    <string name="reels_unmute_short">Вкл. звук</string>
     <string name="reels_data_saver_metered">SD в мобильных сетях</string>
     <string name="reels_clear_video_cache">Очистить кеш видео</string>
     <string name="reels_video_cache_cleared">Очищено %1$s кеша видео</string>
@@ -1800,6 +1802,7 @@
     <string name="reels_hide_author_subtitle">Все ролики этого автора</string>
     <string name="reels_hidden_snackbar">Скрыто из ленты</string>
     <string name="reels_offline_save">Сохранить оффлайн</string>
+    <string name="reels_offline_short">Офлайн</string>
     <string name="reels_offline_remove">Удалить оффлайн-копию</string>
     <string name="reels_offline_saved">Сохранено для оффлайн-просмотра</string>
     <string name="reels_offline_removed">Оффлайн-копия удалена</string>
@@ -2114,6 +2117,7 @@
     <string name="reels_duration_seconds">%1$d с</string>
     <string name="reels_untitled">Без названия</string>
     <string name="reels_deck_title">Пульт</string>
+    <string name="reels_rail_action_options">Опции</string>
     <string name="reels_deck_tab_now">Плеер</string>
     <string name="reels_deck_tab_stream">Лента</string>
     <string name="reels_deck_tab_vault">Хранилище</string>

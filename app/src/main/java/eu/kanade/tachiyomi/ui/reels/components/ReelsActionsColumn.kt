@@ -1,9 +1,17 @@
 package eu.kanade.tachiyomi.ui.reels.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -59,9 +68,12 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.theme.AuroraTheme
+import kotlin.math.roundToInt
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -93,6 +105,7 @@ fun ReelsActionsColumn(
     onOpenDeck: (() -> Unit)? = null,
     deckBadgeActive: Boolean = false,
     compactApertureMode: Boolean = false,
+    showUnmuteCue: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val auroraColors = AuroraTheme.colors
@@ -119,16 +132,19 @@ fun ReelsActionsColumn(
         val likeLabel = stringResource(
             if (isLiked) MR.strings.reels_feed_action_liked else MR.strings.reels_feed_action_like,
         )
+        val likeStateA11y = stringResource(
+            if (isLiked) MR.strings.reels_feed_action_liked_a11y else MR.strings.reels_feed_action_like,
+        )
         val hasNumericLikes = likesCount != null && likesCount > 0L
         val visualLabel = likesCount?.takeIf { it > 0L }?.let(::formatCompactCount) ?: likeLabel
         ActionIconItem(
             icon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
             label = visualLabel,
-            contentDescription = likeLabel,
+            contentDescription = likeStateA11y,
             tint = if (isLiked) cinema.heart else defaultIconTint,
             modifier = Modifier.scale(scaleHeart),
-            stateDescription = likeLabel,
-            showLabel = if (isCompactAperture) hasNumericLikes else showLabels,
+            stateDescription = likeStateA11y,
+            showLabel = showLabels,
             fontFeatureSettings = if (hasNumericLikes) "tnum" else null,
             onClick = onToggleLike,
         )
@@ -143,7 +159,7 @@ fun ReelsActionsColumn(
                 if (landscape) MR.strings.reels_landscape_exit else MR.strings.reels_landscape_fullscreen,
             ),
             tint = if (landscape) cinema.accent else defaultIconTint,
-            showLabel = !isCompactAperture && showLabels,
+            showLabel = showLabels,
             onClick = onToggleLandscape,
         )
     }
@@ -154,13 +170,19 @@ fun ReelsActionsColumn(
         val downloadLabel = stringResource(MR.strings.reels_download_video)
         val runningLabel = stringResource(MR.strings.reels_download_cancel)
         val resumableLabel = stringResource(MR.strings.reels_download_resume)
+        val hasPercent = isDownloading && downloadProgress != null && downloadProgress.isFinite() && downloadProgress in 0f..1f
         ActionIconItem(
             icon = if (isDownloaded || isPartial) Icons.Filled.DownloadDone else Icons.Outlined.Download,
             label = resolveDownloadActionLabel(
-                isDownloading,
-                downloadSizeText,
-                downloadLabel,
-                stringResource(MR.strings.reels_download_in_progress),
+                isDownloading = isDownloading,
+                sizeText = downloadSizeText,
+                downloadLabel = if (isDownloaded) {
+                    stringResource(MR.strings.reels_download_saved_short)
+                } else {
+                    downloadLabel
+                },
+                downloadingLabel = stringResource(MR.strings.reels_download_in_progress),
+                progress = downloadProgress,
             ),
             stateDescription = when {
                 isDownloading -> runningLabel
@@ -168,33 +190,63 @@ fun ReelsActionsColumn(
                 isDownloaded -> stringResource(MR.strings.reels_download_saved)
                 else -> downloadLabel
             },
-            tint = if (isDownloaded || isPartial) auroraColors.accent else defaultIconTint,
+            tint = when {
+                cinema.isMonochromeEInk -> defaultIconTint
+                isDownloaded -> cinema.success
+                isPartial -> cinema.accent
+                else -> defaultIconTint
+            },
             showLabel = showLabels,
             isLoading = isDownloading,
             progress = downloadProgress,
+            fontFeatureSettings = if (hasPercent) "tnum" else null,
             onClick = download,
         )
     }
 
     @Composable
     fun SoundItem() {
-        ActionIconItem(
-            icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-            label = stringResource(
-                if (isMuted) MR.strings.reels_feed_action_muted else MR.strings.reels_feed_action_sound,
-            ),
-            // TalkBack needs the CURRENT state, not only a static label.
-            stateDescription = stringResource(
-                if (isMuted) MR.strings.reels_sound_off else MR.strings.reels_sound_on,
-            ),
-            tint = if (isMuted && !cinema.isMonochromeEInk) {
-                Color.White.copy(alpha = 0.84f)
-            } else {
-                defaultIconTint
-            },
-            showLabel = false,
-            onClick = onToggleMute,
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AnimatedVisibility(
+                visible = showUnmuteCue && isMuted,
+                enter = if (isEInk) {
+                    EnterTransition.None
+                } else {
+                    fadeIn(tween(180)) + expandHorizontally(expandFrom = Alignment.End, animationSpec = tween(220))
+                },
+                exit = if (isEInk) {
+                    ExitTransition.None
+                } else {
+                    fadeOut(tween(160)) + shrinkHorizontally(shrinkTowards = Alignment.End, animationSpec = tween(200))
+                },
+            ) {
+                ReelsSpatialUnmuteChip(
+                    onClick = onToggleMute,
+                    cinema = cinema,
+                    visualHeight = 32.dp,
+                )
+            }
+            ActionIconItem(
+                icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                label = stringResource(
+                    if (isMuted) MR.strings.reels_feed_action_muted else MR.strings.reels_feed_action_sound,
+                ),
+                // TalkBack needs the CURRENT state, not only a static label.
+                stateDescription = stringResource(
+                    if (isMuted) MR.strings.reels_sound_off else MR.strings.reels_sound_on,
+                ),
+                tint = if (isMuted && !cinema.isMonochromeEInk) {
+                    Color.White.copy(alpha = 0.84f)
+                } else {
+                    defaultIconTint
+                },
+                showLabel = showLabels,
+                onClick = onToggleMute,
+            )
+        }
     }
 
     @Composable
@@ -228,12 +280,16 @@ fun ReelsActionsColumn(
         if (onToggleOffline != null && onDownload == null) {
             val offlineLabel = offlineSizeText?.takeIf { it.isNotBlank() }
                 ?: stringResource(
-                    if (isOfflineStored) MR.strings.reels_download_saved_short else MR.strings.reels_download_video,
+                    if (isOfflineStored) MR.strings.reels_download_saved_short else MR.strings.reels_offline_short,
                 )
             ActionIconItem(
                 icon = if (isOfflineStored) Icons.Filled.OfflinePin else Icons.Outlined.Download,
                 label = offlineLabel,
-                tint = if (isOfflineStored) auroraColors.accent else defaultIconTint,
+                tint = when {
+                    cinema.isMonochromeEInk -> defaultIconTint
+                    isOfflineStored -> cinema.success
+                    else -> defaultIconTint
+                },
                 stateDescription = stringResource(
                     if (isOfflineStored) MR.strings.reels_offline_saved else MR.strings.reels_offline_save,
                 ),
@@ -248,21 +304,22 @@ fun ReelsActionsColumn(
         val openDeck = onOpenDeck ?: return
         ActionIconItem(
             icon = Icons.Outlined.Tune,
-            label = stringResource(MR.strings.reels_deck_title),
+            label = stringResource(MR.strings.reels_rail_action_options),
+            contentDescription = stringResource(MR.strings.reels_deck_title),
             tint = defaultIconTint,
-            showLabel = false,
+            showLabel = showLabels,
             badgeActive = deckBadgeActive,
             useCapsuleContainer = false,
             onClick = openDeck,
         )
     }
 
-    // In 3-anchor compact aperture mode, render only Sound/Mute, Like, and Deck in the thumb
-    // zone. Otherwise keep the legacy full rail with destructive Hide separated at the top.
+    // In compact aperture mode, render Sound/Mute, Like, Rotate, and Options in the thumb zone.
+    // Otherwise keep the legacy full rail with destructive Hide separated at the top.
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(if (isCompactAperture) 12.dp else 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(if (isCompactAperture) 10.dp else 8.dp),
+        horizontalAlignment = Alignment.End,
     ) {
         if (isCompactAperture) {
             SoundItem()
@@ -387,9 +444,10 @@ private fun ActionIconItem(
     fontFeatureSettings: String? = null,
 ) {
     val auroraColors = AuroraTheme.colors
-    val isEInk = auroraColors.isEInk
-    val resolvedTint = if (isEInk && tint == Color.White) {
-        auroraColors.textPrimary
+    val cinema = rememberReelsCinemaPalette(auroraColors)
+    val isEInk = cinema.isEInk
+    val resolvedTint = if (cinema.isMonochromeEInk && tint == Color.White) {
+        cinema.textPrimary
     } else {
         tint
     }
@@ -407,34 +465,44 @@ private fun ActionIconItem(
         },
         label = "action_item_press_scale",
     )
+    val touchShape = if (useCapsuleContainer) RoundedCornerShape(17.dp) else RoundedCornerShape(12.dp)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(1.dp),
-        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = modifier
+            .defaultMinSize(minWidth = 52.dp, minHeight = 48.dp)
+            .widthIn(max = 64.dp)
+            .graphicsLayer {
+                if (!isEInk) {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+            }
+            .semantics {
+                role = Role.Button
+                this.contentDescription = contentDescription
+                if (stateDescription != null) this.stateDescription = stateDescription
+            }
+            .clip(touchShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
+            .padding(vertical = 2.dp),
     ) {
-        // Bare 26dp glyph over the right-edge scrim (no glass circle wrapper) inside a 48dp
-        // minimum touch target. Optical Dock uses a 44dp frosted squircle; E-ink keeps solid
-        // high-contrast backplates with 1.5dp borders.
-        val touchShape = if (useCapsuleContainer) RoundedCornerShape(17.dp) else CircleShape
+        // Bare 26dp glyph over the right-edge scrim (no glass circle wrapper) inside a cohesive
+        // 52..64dp × ≥48dp touch unit. Optical Dock uses a 44dp frosted squircle; E-ink keeps solid
+        // high-contrast backplates with 1.5dp borders derived from ReelsCinemaPalette.
+        val iconBoxHeight = when {
+            useCapsuleContainer -> 44.dp
+            isEInk -> 38.dp
+            else -> 32.dp
+        }
         Box(
             modifier = Modifier
-                .size(48.dp)
-                .graphicsLayer {
-                    if (!isEInk) {
-                        scaleX = pressScale
-                        scaleY = pressScale
-                    }
-                }
-                .semantics {
-                    role = Role.Button
-                    if (stateDescription != null) this.stateDescription = stateDescription
-                }
-                .clip(touchShape)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ),
+                .defaultMinSize(minWidth = 44.dp)
+                .height(iconBoxHeight),
             contentAlignment = Alignment.Center,
         ) {
             val content: @Composable (androidx.compose.ui.unit.Dp) -> Unit = { iconSize ->
@@ -457,7 +525,7 @@ private fun ActionIconItem(
                 } else {
                     ReelsChromeIcon(
                         imageVector = icon,
-                        contentDescription = contentDescription,
+                        contentDescription = null,
                         tint = resolvedTint,
                         size = iconSize,
                         eInk = isEInk,
@@ -468,7 +536,7 @@ private fun ActionIconItem(
             if (useCapsuleContainer) {
                 val squircleShape = RoundedCornerShape(15.dp)
                 val squircleBackground = if (isEInk) {
-                    auroraColors.surface
+                    cinema.capsuleBg
                 } else {
                     Color.White.copy(alpha = 0.12f).compositeOver(Color.Black.copy(alpha = 0.36f))
                 }
@@ -482,7 +550,7 @@ private fun ActionIconItem(
                         )
                         .border(
                             width = if (isEInk) 1.5.dp else 0.75.dp,
-                            color = if (isEInk) auroraColors.textPrimary else Color.White.copy(alpha = 0.14f),
+                            color = if (isEInk) cinema.sheetBorder else Color.White.copy(alpha = 0.14f),
                             shape = squircleShape,
                         ),
                     contentAlignment = Alignment.Center,
@@ -513,7 +581,7 @@ private fun ActionIconItem(
                                 .size(5.dp)
                                 .clip(CircleShape)
                                 .background(
-                                    color = if (isEInk) auroraColors.textPrimary else auroraColors.accent,
+                                    color = if (cinema.isMonochromeEInk) cinema.textPrimary else cinema.accent,
                                     shape = CircleShape,
                                 ),
                         )
@@ -524,8 +592,8 @@ private fun ActionIconItem(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(CircleShape)
-                        .background(auroraColors.surface, CircleShape)
-                        .border(1.5.dp, auroraColors.textPrimary, CircleShape),
+                        .background(cinema.capsuleBg, CircleShape)
+                        .border(1.5.dp, cinema.sheetBorder, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     content(20.dp)
@@ -535,18 +603,17 @@ private fun ActionIconItem(
             }
 
             if (badgeActive && !useCapsuleContainer) {
-                val cinemaBadge = rememberReelsCinemaPalette(auroraColors)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(top = 7.dp, end = 7.dp)
+                        .padding(top = 2.dp, end = 5.dp)
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(cinemaBadge.accent, CircleShape)
+                        .background(cinema.accent, CircleShape)
                         .border(
                             width = 1.5.dp,
-                            color = if (cinemaBadge.isMonochromeEInk) {
-                                cinemaBadge.sheetBg
+                            color = if (cinema.isMonochromeEInk) {
+                                cinema.sheetBg
                             } else {
                                 Color(0xD9080A0F)
                             },
@@ -558,10 +625,12 @@ private fun ActionIconItem(
         if (showLabel) {
             Text(
                 text = label,
-                fontSize = 11.sp,
-                lineHeight = 14.sp,
+                fontSize = 10.5.sp,
+                lineHeight = 13.sp,
+                letterSpacing = (-0.1).sp,
                 fontWeight = FontWeight.Medium,
-                color = if (isEInk) auroraColors.textPrimary else Color.White.copy(alpha = 0.94f),
+                textAlign = TextAlign.Center,
+                color = if (isEInk) cinema.textPrimary else Color.White.copy(alpha = 0.94f),
                 style = if (isEInk) {
                     MaterialTheme.typography.labelSmall.copy(
                         shadow = null,
@@ -579,13 +648,14 @@ private fun ActionIconItem(
                 },
                 modifier = if (isEInk) {
                     Modifier
-                        .background(auroraColors.surface, RoundedCornerShape(4.dp))
-                        .border(1.dp, auroraColors.textPrimary, RoundedCornerShape(4.dp))
+                        .background(cinema.capsuleBg, RoundedCornerShape(4.dp))
+                        .border(1.dp, cinema.sheetBorder, RoundedCornerShape(4.dp))
                         .padding(horizontal = 4.dp, vertical = 1.dp)
                 } else {
-                    Modifier
+                    Modifier.padding(horizontal = 2.dp)
                 },
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -596,4 +666,14 @@ internal fun resolveDownloadActionLabel(
     sizeText: String?,
     downloadLabel: String,
     downloadingLabel: String,
-): String = sizeText?.takeIf { it.isNotBlank() } ?: if (isDownloading) downloadingLabel else downloadLabel
+    progress: Float? = null,
+): String {
+    if (isDownloading) {
+        val validProgress = progress?.takeIf { it.isFinite() && it in 0f..1f }
+        if (validProgress != null) {
+            return "${(validProgress * 100f).roundToInt()}%"
+        }
+        return downloadingLabel
+    }
+    return sizeText?.takeIf { it.isNotBlank() } ?: downloadLabel
+}
