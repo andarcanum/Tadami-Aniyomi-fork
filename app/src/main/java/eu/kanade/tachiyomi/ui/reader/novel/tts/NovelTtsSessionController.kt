@@ -21,6 +21,7 @@ data class NovelTtsResolvedChapter(
     val nextChapterId: Long? = null,
     val originalModel: NovelTtsChapterModel,
     val translatedModel: NovelTtsChapterModel? = null,
+    val hasPartialTranslation: Boolean = false,
 )
 
 data class NovelTtsSessionCheckpoint(
@@ -137,8 +138,11 @@ class NovelTtsSessionController(
         val session = mutableState.value.session ?: return
         val sessionPrefersTranslatedText = session.textSource == NovelTtsTextSource.TRANSLATED
         if (sessionPrefersTranslatedText != preferredTranslatedText) {
-            restartFromCurrentPosition(preferredTranslatedText)
-            return
+            val canSwitch = !preferredTranslatedText || hasTranslatedModelForChapter(session.chapterId)
+            if (canSwitch) {
+                restartFromCurrentPosition(preferredTranslatedText)
+                return
+            }
         }
         updateState(session, NovelTtsPlaybackState.PLAYING)
         persistCheckpoint(session)
@@ -276,7 +280,14 @@ class NovelTtsSessionController(
         val wantsTranslated = preferTranslatedText
         val isTranslated = session.textSource == NovelTtsTextSource.TRANSLATED
         if (wantsTranslated == isTranslated) return
+        if (wantsTranslated && !hasTranslatedModelForChapter(session.chapterId)) return
         restartFromCurrentPosition(preferTranslatedText)
+    }
+
+    private suspend fun hasTranslatedModelForChapter(chapterId: Long): Boolean {
+        val cached = cachedResolvedChapter?.takeIf { it.chapterId == chapterId }
+        if (cached?.translatedModel != null) return true
+        return loadChapterCached(chapterId)?.translatedModel != null
     }
 
     private suspend fun completeSession() {

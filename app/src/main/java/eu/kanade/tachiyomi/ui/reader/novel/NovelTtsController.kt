@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelTtsHighlightMode
 import eu.kanade.tachiyomi.ui.reader.novel.translation.NovelReaderTranslationCacheResolver
 import eu.kanade.tachiyomi.ui.reader.novel.translation.NovelReaderTranslationDiskCacheStore
 import eu.kanade.tachiyomi.ui.reader.novel.translation.toTranslationCacheRequirements
+import eu.kanade.tachiyomi.ui.reader.novel.translation.isPartialTranslationArtifactForSource
 import eu.kanade.tachiyomi.ui.reader.novel.translation.translationArtifactForSource
 import eu.kanade.tachiyomi.ui.reader.novel.tts.AndroidNovelTtsAudioFocusBridge
 import eu.kanade.tachiyomi.ui.reader.novel.tts.AndroidNovelTtsEngineInfoSource
@@ -509,6 +510,11 @@ internal class NovelTtsController(
             richContentBlocks = richBlocks,
             settings = currentSettings,
         )
+        val hasPartialTranslation = translatedModel == null && hasPartialGeminiTranslationForSource(
+            chapterId = targetChapterId,
+            originalContentBlocks = parsedBlocks,
+            settings = currentSettings,
+        )
         val nextChapterId = snapshot.chapterOrderList
             .indexOfFirst { it.id == snapshot.chapter.id }
             .takeIf { it >= 0 }
@@ -518,6 +524,7 @@ internal class NovelTtsController(
             nextChapterId = nextChapterId,
             originalModel = originalModel,
             translatedModel = translatedModel,
+            hasPartialTranslation = hasPartialTranslation,
         )
     }
 
@@ -997,7 +1004,7 @@ internal class NovelTtsController(
                 hasTranslatedModel = resolvedChapter.translatedModel != null,
                 isTranslating = host.ttsIsGeminiTranslating(),
                 isTranslationVisible = host.ttsIsGeminiTranslationVisible(),
-                hasPartialTranslation = hasPartialGeminiTranslation(ttsStartChapterId, settings),
+                hasPartialTranslation = resolvedChapter.hasPartialTranslation,
             )
         ) {
             withUIContext { application.toast(AYMR.strings.novel_ai_translation_not_ready) }
@@ -1009,7 +1016,6 @@ internal class NovelTtsController(
         } else {
             resolvedChapter.originalModel
         }
-        ttsSessionController.setPreferredTranslatedText(useTranslatedText)
         val utteranceId = startRequest.pageReaderPosition?.let { pageReaderPosition ->
             val utteranceAnchors = eu.kanade.tachiyomi.ui.reader.novel.tts.resolvePlainPageReaderTtsAnchors(
                 textBlocks = pageReaderPosition.blockTexts,
@@ -1040,8 +1046,9 @@ internal class NovelTtsController(
             host.ttsIsGoogleTranslationVisible()
     }
 
-    private fun hasPartialGeminiTranslation(
+    private fun hasPartialGeminiTranslationForSource(
         chapterId: Long,
+        originalContentBlocks: List<NovelReaderScreenModel.ContentBlock>,
         settings: NovelReaderSettings,
     ): Boolean {
         if (!settings.geminiEnabled) return false
@@ -1049,13 +1056,16 @@ internal class NovelTtsController(
             TranslationSessionResults.store.result(chapterId)
         } else {
             NovelReaderTranslationDiskCacheStore.get(chapterId)
-        }
-        return entry != null && entry.translatedByIndex.isNotEmpty()
-    }
-
-    private fun hasCurrentTranslatedTtsContent(settings: NovelReaderSettings): Boolean {
-        return (settings.geminiEnabled && !host.ttsTranslationHolderEmpty("gemini")) ||
-            (settings.googleTranslationEnabled && !host.ttsTranslationHolderEmpty("google"))
+        } ?: return false
+        val source = originalContentBlocks
+            .filterIsInstance<NovelReaderScreenModel.ContentBlock.Text>()
+            .map { it.text }
+        return isPartialTranslationArtifactForSource(
+            entry = entry,
+            settings = settings,
+            replaceRulesFingerprint = replaceRulesFingerprint(novelReaderPreferences.enabledReplaceRules()),
+            source = source,
+        )
     }
 
     private fun maybeSyncActiveTtsSessionOptions(settings: NovelReaderSettings) {
@@ -1067,21 +1077,25 @@ internal class NovelTtsController(
     }
 
     private fun maybeSwitchActiveTtsTextSource(settings: NovelReaderSettings) {
-        val session = ttsSessionController.state.value.session ?: return
+        val initialSession = ttsSessionController.state.value.session ?: return
         // The TTS session is started for the chapter under the reading position (book mode included),
         // so comparing it against `currentChapter` silently skipped every original/translated switch
         // while reading a book.
         val activeChapterId = host.ttsActiveTranslationChapterId() ?: return
-        if (session.chapterId != activeChapterId) return
-        val preferTranslated = shouldPreferTranslatedTts(settings) && hasCurrentTranslatedTtsContent(settings)
-        val targetTextSource = if (preferTranslated) {
-            NovelTtsTextSource.TRANSLATED
-        } else {
-            NovelTtsTextSource.ORIGINAL
-        }
-        if (session.textSource == targetTextSource) return
+        if (initialSession.chapterId != activeChapterId) return
+        val wantsTranslated = shouldPreferTranslatedTts(settings)
         host.ttsScope.launch {
-            ttsSessionController.switchToPreferredTextSource(preferTranslated)
+            val resolvedChapter = resolveTtsChapter(targetChapterId = activeChapterId) ?: return@launch
+            val liveSession = ttsSessionController.state.value.session ?: return@launch
+            if (liveSession.chapterId != activeChapterId) return@launch
+            val useTranslated = wantsTranslated && resolvedChapter.translatedModel != null
+            val targetTextSource = if (useTranslated) {
+                NovelTtsTextSource.TRANSLATED
+            } else {
+                NovelTtsTextSource.ORIGINAL
+            }
+            if (liveSession.textSource == targetTextSource) return@launch
+            ttsSessionController.switchToPreferredTextSource(useTranslated)
         }
     }
 

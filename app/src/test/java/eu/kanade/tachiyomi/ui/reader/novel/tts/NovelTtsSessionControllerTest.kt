@@ -371,6 +371,39 @@ class NovelTtsSessionControllerTest {
     }
 
     @Test
+    fun `autoAdvance from translated chapter to untranslated chapter plays original and preserves word progress on resume`() {
+        runBlocking {
+            val speaker = FakeSpeaker()
+            val chapter6 = chapter(chapterId = 6L, nextChapterId = 38L)
+            val chapter38 = chapter(chapterId = 38L, translatedModel = null)
+            val controller = NovelTtsSessionController(
+                chapterSource = FakeChapterSource(listOf(chapter6, chapter38)),
+                speaker = speaker,
+                sessionStore = InMemoryNovelTtsSessionStore(),
+            )
+
+            controller.startFromCurrentPosition(
+                chapterId = 6L,
+                utteranceId = chapter6.translatedModel!!.utterances.last().id,
+                preferTranslatedText = true,
+                autoAdvanceChapter = true,
+            )
+            controller.onUtteranceCompleted(chapter6.translatedModel!!.utterances.last().id)
+
+            controller.state.value.session.shouldNotBeNull().chapterId shouldBe 38L
+            controller.state.value.session.shouldNotBeNull().textSource shouldBe NovelTtsTextSource.ORIGINAL
+
+            controller.updateWordProgress(1)
+            controller.pause()
+            controller.resume()
+
+            speaker.spokenStartWordIndexes.last() shouldBe 1
+            controller.state.value.session.shouldNotBeNull().textSource shouldBe NovelTtsTextSource.ORIGINAL
+            controller.state.value.playbackState shouldBe NovelTtsPlaybackState.PLAYING
+        }
+    }
+
+    @Test
     fun `stale utterance completion is ignored after skipping to another utterance`() {
         runBlocking {
             val speaker = FakeSpeaker()
