@@ -16,7 +16,21 @@ class NovelJsRuntimeTest {
         modules.shouldContain("proseMirrorToHtml.js")
         modules.shouldContain("fetch.js")
         modules.shouldContain("isAbsoluteUrl.js")
+        modules.shouldContain("pluginError.js")
         modules.shouldContain("typesConstants.js")
+    }
+
+    @Test
+    fun `plugin error module exposes lnreader error helpers and constants`() {
+        val script = NovelJsModuleRegistry().modules().first { it.name == "pluginError.js" }.script
+        script.shouldContain("""__defineModule("@libs/pluginError"""")
+        script.shouldContain("PluginError")
+        script.shouldContain("createPluginError")
+        script.shouldContain("httpError")
+        script.shouldContain("checkResponse")
+        script.shouldContain("isChallengeHtml")
+        script.shouldContain("assertNoChallenge")
+        script.shouldContain("isPluginError")
     }
 
     @Test

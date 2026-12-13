@@ -65,6 +65,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -237,6 +238,7 @@ object HomeScreen : Screen() {
                 tab = defaultTab,
                 key = TAB_NAVIGATOR_KEY,
             ) { tabNavigator ->
+                val tabSaveableStateHolder = rememberSaveableStateHolder()
                 val coachMarkState = eu.kanade.presentation.tutorial.LocalCoachMarkState.current
                 LaunchedEffect(useNavigationRail) {
                     if (useNavigationRail) {
@@ -493,12 +495,13 @@ object HomeScreen : Screen() {
                                 ) {
                                     if (resolvedTransitionMode == ResolvedNavigationTransitionMode.NONE) {
                                         val currentTab = tabNavigator.current
-                                        tabNavigator.saveableState(key = "currentTab", currentTab) {
+                                        tabSaveableStateHolder.SaveableStateProvider(key = currentTab.key) {
                                             currentTab.Content()
                                         }
                                     } else {
                                         AnimatedContent(
                                             targetState = tabNavigator.current,
+                                            contentKey = { it.key },
                                             transitionSpec = {
                                                 when (resolvedTransitionMode) {
                                                     ResolvedNavigationTransitionMode.NONE -> {
@@ -550,7 +553,7 @@ object HomeScreen : Screen() {
                                             },
                                             label = "tabContent",
                                         ) { currentTab ->
-                                            tabNavigator.saveableState(key = "currentTab", currentTab) {
+                                            tabSaveableStateHolder.SaveableStateProvider(key = currentTab.key) {
                                                 currentTab.Content()
                                             }
                                         }
