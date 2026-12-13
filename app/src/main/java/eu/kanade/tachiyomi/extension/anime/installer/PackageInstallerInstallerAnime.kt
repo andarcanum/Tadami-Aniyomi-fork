@@ -18,7 +18,7 @@ import eu.kanade.tachiyomi.extension.installer.ApkInstallBackend
 import eu.kanade.tachiyomi.extension.installer.ApkInstallFailure
 import eu.kanade.tachiyomi.extension.installer.ApkInstallFallbackNotifier
 import eu.kanade.tachiyomi.extension.installer.ApkInstallFallbackSuggestion
-import eu.kanade.tachiyomi.extension.installer.classifyInstallError
+import eu.kanade.tachiyomi.extension.installer.classifyPackageInstallerError
 import eu.kanade.tachiyomi.util.lang.use
 import eu.kanade.tachiyomi.util.system.getParcelableExtraCompat
 import eu.kanade.tachiyomi.util.system.getUriSize
@@ -62,7 +62,7 @@ class PackageInstallerInstallerAnime(private val service: Service) : InstallerAn
                     logcat(LogPriority.ERROR) {
                         "Package install failed: status=$status legacy=$legacyStatus message=$statusMessage"
                     }
-                    val failure = classifyInstallError(statusMessage)
+                    val failure = classifyPackageInstallerError(status, statusMessage)
                     if (failure == ApkInstallFailure.SignatureMismatch) {
                         // The APK is signed with a different key — a fallback backend cannot fix
                         // this; the caller will offer reinstall-with-uninstall instead.

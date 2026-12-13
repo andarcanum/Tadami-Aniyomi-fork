@@ -23,6 +23,7 @@ import eu.kanade.tachiyomi.extension.anime.installer.InstallerAnime
 import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
 import eu.kanade.tachiyomi.extension.installer.ApkDownloadBackend
 import eu.kanade.tachiyomi.extension.installer.ApkExtensionInstallPolicy
+import eu.kanade.tachiyomi.extension.installer.ExtensionSignatureComparison
 import eu.kanade.tachiyomi.extension.installer.ApkExtensionKind
 import eu.kanade.tachiyomi.extension.installer.DownloadManagerIdRegistry
 import eu.kanade.tachiyomi.extension.installer.ExtensionApkFileStore
@@ -374,6 +375,20 @@ internal class AnimeExtensionInstaller(private val context: Context) {
             preferred = extensionInstaller.get(),
             isUpdateForPrivatelyInstalled = downloadIdToPkgName[downloadId] in privatelyInstalledPkgNames,
         )
+        val pkgName = downloadIdToPkgName[downloadId]
+        if (
+            installer != BasePreferences.ExtensionInstaller.PRIVATE &&
+            pkgName != null &&
+            ExtensionSignatureComparison.signaturesDifferForUri(context, uri, pkgName) == true
+        ) {
+            logcat(LogPriority.WARN) {
+                "Pre-flight signature mismatch for anime extension $pkgName; skipping system installer"
+            }
+            Injekt.get<AnimeExtensionManager>().reportSignatureMismatch(pkgName)
+            updateInstallStep(downloadId, InstallStep.Error)
+            return
+        }
+
         if (requiresUnknownAppsPermission(installer)) {
             requestUnknownAppsPermission(downloadId, uri, installer)
             return

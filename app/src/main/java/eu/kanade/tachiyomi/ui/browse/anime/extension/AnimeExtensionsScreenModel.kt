@@ -225,6 +225,8 @@ class AnimeExtensionsScreenModel(
 
         extensionManager.signatureMismatchEvents
             .onEach { event ->
+                signatureResolutionSignal.complete(Unit)
+                signatureResolutionSignal = CompletableDeferred()
                 mutableState.update { state ->
                     state.copy(signatureMismatchEvent = event)
                 }
@@ -266,13 +268,27 @@ class AnimeExtensionsScreenModel(
         val candidate = event.candidate
         val installed = extensionManager.installedExtensionsFlow.value
             .firstOrNull { it.pkgName == event.packageName }
-        dismissSignatureMismatch()
-        if (installed == null || candidate == null) return
-        reinstallFromRepo(installed, candidate)
+        val signal = signatureResolutionSignal
+        mutableState.update { state -> state.copy(signatureMismatchEvent = null) }
+        if (installed == null || candidate == null) {
+            signal.complete(Unit)
+            return
+        }
+        dismissRepoPicker()
+        screenModelScope.launchIO {
+            try {
+                extensionManager
+                    .replaceExtensionFromRepo(installed, candidate)
+                    .collectToInstallUpdate(installed)
+            } finally {
+                signal.complete(Unit)
+            }
+        }
     }
 
     fun dismissSignatureMismatch() {
         mutableState.update { state -> state.copy(signatureMismatchEvent = null) }
+        signatureResolutionSignal.complete(Unit)
     }
 
     fun toggleSection(header: AnimeExtensionUiModel.Header.Text) {
@@ -331,6 +347,8 @@ class AnimeExtensionsScreenModel(
                             resolveQueuedReinstall(extension)
                         } else {
                             updateExtensionNow(extension)
+                            kotlinx.coroutines.yield()
+                            awaitSignatureResolution()
                         }
                     } finally {
                         currentUpdatingExtension = null
@@ -368,12 +386,14 @@ class AnimeExtensionsScreenModel(
         }
         queuedReinstallResolution?.complete(null)
         queuedReinstallResolution = null
+        signatureResolutionSignal.complete(Unit)
         mutableState.update {
             it.copy(
                 isUpdatingAll = false,
                 updatingAllProgress = null,
                 queuedReinstallExtension = null,
                 queuedReinstallCandidates = emptyList(),
+                signatureMismatchEvent = null,
             )
         }
         ExtensionUpdateJob.stop(context, ApkExtensionKind.ANIME)
@@ -385,6 +405,15 @@ class AnimeExtensionsScreenModel(
     // null: decision lost, dialog never dismissed, update-all queue stalled.
     @Volatile
     private var queuedReinstallResolution: CompletableDeferred<AnimeExtension.Available?>? = null
+
+    @Volatile
+    private var signatureResolutionSignal = CompletableDeferred<Unit>().apply { complete(Unit) }
+
+    private suspend fun awaitSignatureResolution() {
+        while (state.value.signatureMismatchEvent != null || !signatureResolutionSignal.isCompleted) {
+            signatureResolutionSignal.await()
+        }
+    }
 
     private suspend fun resolveQueuedReinstall(extension: AnimeExtension.Installed) {
         val resolution = CompletableDeferred<AnimeExtension.Available?>()
