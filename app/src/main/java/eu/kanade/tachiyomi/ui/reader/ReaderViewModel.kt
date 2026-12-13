@@ -44,7 +44,6 @@ import eu.kanade.tachiyomi.ui.reader.model.daysOnShelf
 import eu.kanade.tachiyomi.ui.reader.model.shouldCelebrateFinale
 import eu.kanade.tachiyomi.ui.reader.model.shouldRecordCompletion
 import eu.kanade.tachiyomi.ui.reader.setting.MangaReaderPageDimensions
-import eu.kanade.tachiyomi.ui.reader.viewer.autoscroll.AutoScrollControlLogic
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderOrientation
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.setting.ReadingMode
@@ -52,6 +51,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.isLikelyWebtoonFromPageDimensions
 import eu.kanade.tachiyomi.ui.reader.setting.recommendReadingModeForMangaFormat
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPagePrewarmer
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
+import eu.kanade.tachiyomi.ui.reader.viewer.autoscroll.AutoScrollControlLogic
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.util.chapter.filterDownloadedChapters
 import eu.kanade.tachiyomi.util.chapter.removeDuplicates
