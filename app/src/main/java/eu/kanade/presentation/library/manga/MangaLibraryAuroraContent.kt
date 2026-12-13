@@ -35,6 +35,7 @@ import eu.kanade.presentation.library.components.globalSearchItem
 import eu.kanade.presentation.library.components.idsToHashSet
 import eu.kanade.presentation.library.components.resolveGlowContourCornerIndicatorState
 import eu.kanade.presentation.library.components.resolveGlowContourLibraryTextSpec
+import eu.kanade.presentation.library.components.hasVisibleAuroraLibraryBadge
 import eu.kanade.presentation.library.components.shouldShowContinueViewingAction
 import eu.kanade.presentation.library.manga.components.SeriesStackedCoverCard
 import eu.kanade.presentation.library.resolveAuroraLibraryListRowMetrics
@@ -164,6 +165,7 @@ fun MangaLibraryAuroraContent(
                     adaptiveMinCellDp = auroraAdaptiveSpec.compactGridAdaptiveMinCellDp,
                     cardStyle = auroraCardStyle,
                     glowDisplayMode = LibraryDisplayMode.CompactGrid,
+                    showUnreadBadge = showUnreadBadge,
                     enabledAuras = enabledAuras,
                     performanceMode = useLargeGridPerformanceMode,
                     state = gridState,
@@ -207,6 +209,7 @@ fun MangaLibraryAuroraContent(
                 adaptiveMinCellDp = auroraAdaptiveSpec.coverOnlyGridAdaptiveMinCellDp,
                 cardStyle = auroraCardStyle,
                 glowDisplayMode = LibraryDisplayMode.CoverOnlyGrid,
+                showUnreadBadge = showUnreadBadge,
                 enabledAuras = enabledAuras,
                 performanceMode = useLargeGridPerformanceMode,
                 state = gridState,
@@ -232,6 +235,7 @@ fun MangaLibraryAuroraContent(
                 adaptiveMinCellDp = auroraAdaptiveSpec.comfortableGridAdaptiveMinCellDp,
                 cardStyle = auroraCardStyle,
                 glowDisplayMode = LibraryDisplayMode.ComfortableGrid,
+                showUnreadBadge = showUnreadBadge,
                 enabledAuras = enabledAuras,
                 performanceMode = useLargeGridPerformanceMode,
                 state = gridState,
@@ -502,6 +506,7 @@ private fun MangaLibraryAuroraCardGrid(
     adaptiveMinCellDp: Int,
     cardStyle: AuroraLibraryCardStyle,
     glowDisplayMode: LibraryDisplayMode,
+    showUnreadBadge: Boolean,
     enabledAuras: Set<String> = emptySet(),
     performanceMode: Boolean = false,
     state: LazyGridState,
@@ -567,10 +572,13 @@ private fun MangaLibraryAuroraCardGrid(
             } else {
                 null
             }
-            val hasBadge = libraryItem.downloadCount > 0 ||
-                libraryItem.unreadCount > 0 ||
-                libraryItem.isLocal ||
-                libraryItem.sourceLanguage.isNotBlank()
+            val hasBadge = hasVisibleAuroraLibraryBadge(
+                downloadCount = libraryItem.downloadCount,
+                remainingCount = libraryItem.unreadCount,
+                showUnreadBadge = showUnreadBadge,
+                isLocal = libraryItem.isLocal,
+                sourceLanguage = libraryItem.sourceLanguage,
+            )
             val progressPercent = resolveMangaLibraryCardProgressPercent(
                 readCount = libraryItem.readCount,
                 totalCount = libraryItem.totalChapters,
@@ -622,6 +630,7 @@ private fun MangaLibraryAuroraCardGrid(
                         {
                             MangaAuroraBadgeGroup(
                                 item = libraryItem,
+                                showUnreadBadge = showUnreadBadge,
                                 glowStyle = true,
                             )
                         }
@@ -680,6 +689,7 @@ private fun MangaLibraryAuroraCardGrid(
                         {
                             MangaAuroraBadgeGroup(
                                 item = libraryItem,
+                                showUnreadBadge = showUnreadBadge,
                                 glowStyle = false,
                             )
                         }
@@ -726,6 +736,7 @@ private fun MangaLibraryAuroraCardGrid(
 @Composable
 private fun MangaAuroraBadgeGroup(
     item: MangaLibraryItem,
+    showUnreadBadge: Boolean,
     glowStyle: Boolean,
 ) {
     val colors = AuroraTheme.colors
@@ -749,7 +760,7 @@ private fun MangaAuroraBadgeGroup(
                 shape = RoundedCornerShape(4.dp),
             )
         }
-        if (item.unreadCount > 0) {
+        if (showUnreadBadge && item.unreadCount > 0) {
             Badge(
                 text = item.unreadCount.toString(),
                 color = badgeContainerColor,

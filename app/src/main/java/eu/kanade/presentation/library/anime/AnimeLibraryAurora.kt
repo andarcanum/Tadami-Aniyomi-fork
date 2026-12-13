@@ -36,6 +36,7 @@ import eu.kanade.presentation.library.components.globalSearchItem
 import eu.kanade.presentation.library.components.idsToHashSet
 import eu.kanade.presentation.library.components.resolveGlowContourCornerIndicatorState
 import eu.kanade.presentation.library.components.resolveGlowContourLibraryTextSpec
+import eu.kanade.presentation.library.components.hasVisibleAuroraLibraryBadge
 import eu.kanade.presentation.library.components.shouldShowContinueViewingAction
 import eu.kanade.presentation.library.resolveAnimeLibraryCardProgressPercent
 import eu.kanade.presentation.library.resolveAuroraLibraryListRowMetrics
@@ -164,6 +165,7 @@ fun AnimeLibraryAuroraContent(
                     adaptiveMinCellDp = auroraAdaptiveSpec.compactGridAdaptiveMinCellDp,
                     cardStyle = auroraCardStyle,
                     glowDisplayMode = LibraryDisplayMode.CompactGrid,
+                    showUnreadBadge = showUnreadBadge,
                     enabledAuras = enabledAuras,
                     performanceMode = useLargeGridPerformanceMode,
                     state = gridState,
@@ -207,6 +209,7 @@ fun AnimeLibraryAuroraContent(
                 adaptiveMinCellDp = auroraAdaptiveSpec.coverOnlyGridAdaptiveMinCellDp,
                 cardStyle = auroraCardStyle,
                 glowDisplayMode = LibraryDisplayMode.CoverOnlyGrid,
+                showUnreadBadge = showUnreadBadge,
                 enabledAuras = enabledAuras,
                 performanceMode = useLargeGridPerformanceMode,
                 state = gridState,
@@ -232,6 +235,7 @@ fun AnimeLibraryAuroraContent(
                 adaptiveMinCellDp = auroraAdaptiveSpec.comfortableGridAdaptiveMinCellDp,
                 cardStyle = auroraCardStyle,
                 glowDisplayMode = LibraryDisplayMode.ComfortableGrid,
+                showUnreadBadge = showUnreadBadge,
                 enabledAuras = enabledAuras,
                 performanceMode = useLargeGridPerformanceMode,
                 state = gridState,
@@ -503,6 +507,7 @@ private fun AnimeLibraryAuroraCardGrid(
     adaptiveMinCellDp: Int,
     cardStyle: AuroraLibraryCardStyle,
     glowDisplayMode: LibraryDisplayMode,
+    showUnreadBadge: Boolean,
     enabledAuras: Set<String> = emptySet(),
     performanceMode: Boolean = false,
     state: LazyGridState,
@@ -568,10 +573,13 @@ private fun AnimeLibraryAuroraCardGrid(
             } else {
                 null
             }
-            val hasBadge = libraryItem.downloadCount > 0 ||
-                libraryItem.unseenCount > 0 ||
-                libraryItem.isLocal ||
-                libraryItem.sourceLanguage.isNotBlank()
+            val hasBadge = hasVisibleAuroraLibraryBadge(
+                downloadCount = libraryItem.downloadCount,
+                remainingCount = libraryItem.unseenCount,
+                showUnreadBadge = showUnreadBadge,
+                isLocal = libraryItem.isLocal,
+                sourceLanguage = libraryItem.sourceLanguage,
+            )
             val progressPercent = resolveAnimeLibraryCardProgressPercent(
                 seenCount = libraryItem.seenCount,
                 totalCount = libraryItem.totalEpisodes,
@@ -621,6 +629,7 @@ private fun AnimeLibraryAuroraCardGrid(
                         {
                             AnimeAuroraBadgeGroup(
                                 item = libraryItem,
+                                showUnreadBadge = showUnreadBadge,
                                 glowStyle = true,
                             )
                         }
@@ -676,6 +685,7 @@ private fun AnimeLibraryAuroraCardGrid(
                         {
                             AnimeAuroraBadgeGroup(
                                 item = libraryItem,
+                                showUnreadBadge = showUnreadBadge,
                                 glowStyle = false,
                             )
                         }
@@ -721,6 +731,7 @@ private fun AnimeLibraryAuroraCardGrid(
 @Composable
 private fun AnimeAuroraBadgeGroup(
     item: AnimeLibraryItem,
+    showUnreadBadge: Boolean,
     glowStyle: Boolean,
 ) {
     val colors = AuroraTheme.colors
@@ -744,7 +755,7 @@ private fun AnimeAuroraBadgeGroup(
                 shape = RoundedCornerShape(4.dp),
             )
         }
-        if (item.unseenCount > 0) {
+        if (showUnreadBadge && item.unseenCount > 0) {
             Badge(
                 text = item.unseenCount.toString(),
                 color = badgeContainerColor,

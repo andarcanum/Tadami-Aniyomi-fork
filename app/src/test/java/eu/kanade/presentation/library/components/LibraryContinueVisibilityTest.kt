@@ -28,4 +28,51 @@ class LibraryContinueVisibilityTest {
             remainingCount = 5L,
         ) shouldBe false
     }
+
+    @Test
+    fun `aurora library badge is hidden when unread badge is disabled and no other badge applies`() {
+        hasVisibleAuroraLibraryBadge(
+            downloadCount = 0L,
+            remainingCount = 8L,
+            showUnreadBadge = false,
+            isLocal = false,
+            sourceLanguage = "",
+        ) shouldBe false
+    }
+
+    @Test
+    fun `aurora library badge remains visible when unread badge is disabled but another badge applies`() {
+        hasVisibleAuroraLibraryBadge(
+            downloadCount = 2L,
+            remainingCount = 8L,
+            showUnreadBadge = false,
+            isLocal = false,
+            sourceLanguage = "",
+        ) shouldBe true
+        hasVisibleAuroraLibraryBadge(
+            downloadCount = 0L,
+            remainingCount = 8L,
+            showUnreadBadge = false,
+            isLocal = true,
+            sourceLanguage = "",
+        ) shouldBe true
+        hasVisibleAuroraLibraryBadge(
+            downloadCount = 0L,
+            remainingCount = 8L,
+            showUnreadBadge = false,
+            isLocal = false,
+            sourceLanguage = "en",
+        ) shouldBe true
+    }
+
+    @Test
+    fun `aurora library badge is visible when unread badge is enabled and remaining count is positive`() {
+        hasVisibleAuroraLibraryBadge(
+            downloadCount = 0L,
+            remainingCount = 3L,
+            showUnreadBadge = true,
+            isLocal = false,
+            sourceLanguage = "",
+        ) shouldBe true
+    }
 }

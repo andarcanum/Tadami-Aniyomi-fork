@@ -904,7 +904,6 @@ class AnimeLibraryScreenModel(
             .map {
                 BadgePreferences(
                     downloadBadge = it.downloadBadge,
-                    unseenBadge = it.unseenBadge,
                     localBadge = it.localBadge,
                     languageBadge = it.languageBadge,
                 )
@@ -933,7 +932,7 @@ class AnimeLibraryScreenModel(
                         } else {
                             0
                         },
-                        unseenCount = if (prefs.unseenBadge) animelibAnime.unseenCount else 0,
+                        unseenCount = animelibAnime.unseenCount,
                         isLocal = if (prefs.localBadge) animelibAnime.anime.isLocal() else false,
                         sourceLanguage = resolveLang(animelibAnime.anime.source),
                     )
@@ -1475,7 +1474,6 @@ class AnimeLibraryScreenModel(
     @Immutable
     private data class BadgePreferences(
         val downloadBadge: Boolean,
-        val unseenBadge: Boolean,
         val localBadge: Boolean,
         val languageBadge: Boolean,
     )

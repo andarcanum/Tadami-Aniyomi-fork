@@ -5,6 +5,7 @@ import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.entries.anime.interactor.UpdateAnime
 import eu.kanade.domain.items.episode.interactor.SetSeenStatus
 import eu.kanade.presentation.components.SEARCH_DEBOUNCE_MILLIS
+import eu.kanade.presentation.library.components.shouldShowContinueViewingAction
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadCache
 import eu.kanade.tachiyomi.data.download.anime.AnimeDownloadManager
 import eu.kanade.tachiyomi.data.track.BaseTracker
@@ -190,6 +191,60 @@ class AnimeLibraryScreenModelSeriesTest {
         )
         screenModel.state.value.library.values.single()[0].id shouldBe -series.id
         screenModel.state.value.library.values.single()[0].title shouldBe "Series"
+    }
+
+    @Test
+    fun `disabling unseen badge preserves unseenCount for continue action and unseen filter`() {
+        runTest(testDispatcher) {
+            libraryPreferences.unreadBadge().set(false)
+            libraryPreferences.filterUnseen().set(TriState.ENABLED_IS)
+
+            val unseenAnime = libraryAnime(id = 10L, title = "Unseen Anime", totalCount = 12L, seenCount = 4L)
+            val watchedAnime = libraryAnime(id = 11L, title = "Watched Anime", totalCount = 12L, seenCount = 12L)
+            animeFlow.value = listOf(unseenAnime, watchedAnime)
+            seriesFlow.value = emptyList()
+
+            val screenModel = AnimeLibraryScreenModel(
+                getLibraryAnime = getLibraryAnime,
+                getLibraryAnimeSeries = getLibraryAnimeSeries,
+                getAnimeIdsInAnySeries = getAnimeIdsInAnySeries,
+                getCategories = getCategories,
+                getTracksPerAnime = getTracksPerAnime,
+                getNextEpisodes = getNextEpisodes,
+                getEpisodesByAnimeId = getEpisodesByAnimeId,
+                setSeenStatus = setSeenStatus,
+                updateAnime = updateAnime,
+                setAnimeCategories = setAnimeCategories,
+                createAnimeSeries = createAnimeSeries,
+                addAnimesToSeries = addAnimesToSeries,
+                updateAnimeSeries = updateAnimeSeries,
+                deleteAnimeSeries = deleteAnimeSeries,
+                removeAnimeFromSeries = removeAnimeFromSeries,
+                preferences = basePreferences,
+                libraryPreferences = libraryPreferences,
+                coverCache = mockk(relaxed = true),
+                backgroundCache = mockk(relaxed = true),
+                sourceManager = sourceManager,
+                downloadManager = downloadManager,
+                downloadCache = downloadCache,
+                trackerManager = trackerManager,
+                libraryDispatcher = testDispatcher,
+            )
+            activeScreenModels += screenModel
+
+            advanceTimeBy(SEARCH_DEBOUNCE_MILLIS + 1)
+            testDispatcher.scheduler.advanceUntilIdle()
+
+            val items = screenModel.state.value.library.values.single()
+            items.size shouldBe 1
+            val item = items.single()
+            item.id shouldBe unseenAnime.id
+            item.unseenCount shouldBe 8L
+            shouldShowContinueViewingAction(
+                hasContinueAction = true,
+                remainingCount = item.unseenCount,
+            ) shouldBe true
+        }
     }
 
     private fun category(

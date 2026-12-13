@@ -196,9 +196,9 @@ fun NovelLibraryAuroraContent(
         )
     }
     val useLargeGridPerformanceMode = items.size > AURORA_LARGE_GRID_PERFORMANCE_THRESHOLD
-    val showDownloadBadge by libraryPreferences.downloadBadge().collectAsStateWithLifecycle()
-    val showUnreadBadge by libraryPreferences.unreadBadge().collectAsStateWithLifecycle()
-    val showLanguageBadge by libraryPreferences.languageBadge().collectAsStateWithLifecycle()
+    val showDownloadBadge by remember(libraryPreferences) { libraryPreferences.downloadBadge() }.collectAsStateWithLifecycle()
+    val showUnreadBadge by remember(libraryPreferences) { libraryPreferences.unreadBadge() }.collectAsStateWithLifecycle()
+    val showLanguageBadge by remember(libraryPreferences) { libraryPreferences.languageBadge() }.collectAsStateWithLifecycle()
     val isSearchActive = searchQuery != null
     val showPinnedSection = remember(items) { items.containsAtLeastMatches(requiredCount = 2) { it.pinned } }
     val isSelectionMode = selection.isNotEmpty() && onToggleSelection != null
