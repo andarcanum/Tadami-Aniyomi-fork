@@ -120,7 +120,6 @@ import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
 import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.tachiyomi.animesource.model.ShortVideoItem
-import eu.kanade.tachiyomi.ui.browse.anime.source.browse.SourceFilterAnimeDialog
 import eu.kanade.tachiyomi.ui.home.LocalHomeHazeState
 import eu.kanade.tachiyomi.ui.reels.components.ReelsAlbumFastScroller
 import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraChip
@@ -128,6 +127,7 @@ import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraGlowDivider
 import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraSearchField
 import eu.kanade.tachiyomi.ui.reels.components.ReelsErrorState
 import eu.kanade.tachiyomi.ui.reels.components.ReelsLocalFilterSheet
+import eu.kanade.tachiyomi.ui.reels.components.ReelsSourceFilterSheet
 import eu.kanade.tachiyomi.ui.reels.components.reelsAuroraBackdrop
 import eu.kanade.tachiyomi.ui.reels.components.resolveAlbumLastVisitedIndex
 import eu.kanade.tachiyomi.ui.reels.player.ReelsBlurTransformation
@@ -833,7 +833,7 @@ data class ReelsAlbumScreen(
         }
 
         if (showSourceFilterDialog) {
-            SourceFilterAnimeDialog(
+            ReelsSourceFilterSheet(
                 onDismissRequest = { showSourceFilterDialog = false },
                 filters = state.sourceFilters,
                 onReset = {

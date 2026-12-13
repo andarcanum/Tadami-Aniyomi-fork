@@ -143,7 +143,6 @@ import eu.kanade.tachiyomi.animesource.model.CustomFeedRef
 import eu.kanade.tachiyomi.animesource.model.FeedCategory
 import eu.kanade.tachiyomi.animesource.model.SearchSuggestionKind
 import eu.kanade.tachiyomi.animesource.model.ShortVideoItem
-import eu.kanade.tachiyomi.ui.browse.anime.source.browse.SourceFilterAnimeDialog
 import eu.kanade.tachiyomi.ui.reels.ReelsFeedScreenModel.OfflineCopyResult
 import eu.kanade.tachiyomi.ui.reels.components.CfBootstrapWebView
 import eu.kanade.tachiyomi.ui.reels.components.ReelsApertureDeck
@@ -158,6 +157,7 @@ import eu.kanade.tachiyomi.ui.reels.components.ReelsErrorState
 import eu.kanade.tachiyomi.ui.reels.components.ReelsFeedSkeletonShimmer
 import eu.kanade.tachiyomi.ui.reels.components.ReelsHideVideoDialog
 import eu.kanade.tachiyomi.ui.reels.components.ReelsLocalFilterSheet
+import eu.kanade.tachiyomi.ui.reels.components.ReelsSourceFilterSheet
 import eu.kanade.tachiyomi.ui.reels.components.ReelsLoginDialog
 import eu.kanade.tachiyomi.ui.reels.components.ReelsNextPageLoader
 import eu.kanade.tachiyomi.ui.reels.components.ReelsQualityDialogMode
@@ -2591,7 +2591,7 @@ data class ReelsFeedScreen(
 
             // Filter Bottom Sheet Dialog
             if (state.isFilterDialogOpen) {
-                SourceFilterAnimeDialog(
+                ReelsSourceFilterSheet(
                     onDismissRequest = { screenModel.toggleFilterDialog(false) },
                     filters = state.filters,
                     onReset = screenModel::resetFilters,
