@@ -1,6 +1,6 @@
 # Reels Feed Contract
 
-**Current version: 32** (`extensionLib` 12.0–32.0 accepted by the host; v24–v32 are
+**Current version: 33** (`extensionLib` 12.0–33.0 accepted by the host; v18–v33 are
 purely additive) ·
 Owner module: [`:source-api`](build.gradle.kts) ·
 API surface: [`AnimeFeedSource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeFeedSource.kt),
@@ -36,6 +36,8 @@ API surface: [`AnimeFeedSource`](src/commonMain/kotlin/eu/kanade/tachiyomi/anime
 [`AnimeFeedLoginInstrumentationSource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeFeedLoginInstrumentationSource.kt),
 [`AnimeFeedVideoResolverSource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeFeedVideoResolverSource.kt),
 [`AnimeAlbumSearchSource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeAlbumSearchSource.kt),
+[`AnimeAlbumSearchOrderSource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeAlbumSearchOrderSource.kt),
+[`AlbumSearchOrder`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/model/AlbumSearchOrder.kt),
 [`AnimeSearchHintsSource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeSearchHintsSource.kt),
 [`AnimeFeedAccountIdentitySource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeFeedAccountIdentitySource.kt),
 [`AnimeFeedReplaySource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeFeedReplaySource.kt),
@@ -43,6 +45,10 @@ API surface: [`AnimeFeedSource`](src/commonMain/kotlin/eu/kanade/tachiyomi/anime
 [`FeedReplayItemResult`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/model/FeedReplayItemResult.kt),
 [`AnimeFeedRoundRobinSource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeFeedRoundRobinSource.kt),
 [`FeedRoundRobin`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/model/FeedRoundRobin.kt),
+[`AnimeFeedVideoQualitySource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeFeedVideoQualitySource.kt),
+[`FeedVideoQuality`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/model/FeedVideoQuality.kt),
+[`AnimeFeedItemMetadataResolverSource`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/AnimeFeedItemMetadataResolverSource.kt),
+[`FeedItemMetadataPatch`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/model/FeedItemMetadataPatch.kt),
 [`ContentPreferenceOption`](src/commonMain/kotlin/eu/kanade/tachiyomi/animesource/model/ContentPreferenceOption.kt)
 
 This document is the standalone reference for authors of short-video feed
@@ -114,8 +120,8 @@ existing interface. Implementing either requires `extensionLib` 30.0 so older ho
 the plugin before class loading; plugins declaring 12.0–29.0 remain accepted unchanged.
 `ShortVideoItem` constructor and storage schema are unchanged.
 
-- `ShortVideoItem.author` remains the opaque source-issued creator ID. New Pornhub video
-  IDs are canonical `/model/<slug>`, `/pornstar/<slug>` or `/channels/<slug>` routes.
+- `ShortVideoItem.author` remains the opaque source-issued creator ID (for example, a
+  canonical profile route or backend creator ID).
 - The display method is a cheap local lookup only (no HTTP or blocking disk reads), returning
   null for unknown identities. Creator requests, routing, follows and new hidden-author rows
   always retain the original ID. Unknown legacy IDs remain stored: no migration/deletion
@@ -261,11 +267,11 @@ interface AnimeFeedAccountIdentitySource {
 }
 ```
 
-- Return the backend's **numeric user id** (Telegram: TDLib `me.id`; a REST service: the `id`
+- Return the backend's **stable user id** (for example, a numeric account ID or the `id`
   field of the session). Anything that survives relogin, rename, app restart and reinstall of the
   plugin. Do not return an `@handle`, a phone number, an email, a token, a signed URL or a
   `createdAt` stamp.
-- Return `null` when no identity is proven — signed out, TDLib not ready, guest session, web
+- Return `null` when no identity is proven — signed out, client not ready, guest session, web
   session imported without an id. `null` is the correct answer, not `""`: an empty or fabricated
   value merges unrelated accounts into one history and makes "watched" items disappear for the
   next person who signs in.
@@ -301,12 +307,12 @@ interface AnimeFeedReplaySource : AnimeFeedAccountIdentitySource {
 `FeedReplayContext(accountId, continuityKey)` proves that a saved queue still belongs to the
 backend session the user is on right now:
 
-- `accountId` must equal the source's `accountScopeId()` answer (Telegram: TDLib `me.id`).
+- `accountId` must equal the source's `accountScopeId()` answer.
 - `continuityKey` is a stable, source-owned identifier for the backend session/configuration.
   It **must not** contain process ports, tokens, signed URLs, timestamps or epochs — the host
   only fingerprints a persisted queue with it. Change it when a source setting materially
-  changes which items the backend can serve (Telegram hashes its feed preferences), so a stale
-  queue is not restored under a different configuration.
+  changes which items the backend can serve (for example, a hash of feed-shaping preferences),
+  so a stale queue is not restored under a different configuration.
 
 Host behavior (For You feed, unseen filter on, incognito off, source implements the capability):
 
@@ -378,12 +384,12 @@ interface AnimeFeedRoundRobinSource : AnimeFeedReplaySource {
 - `SignedOut` — confirmed unauthorized: the source has no authorized session. This is not an
   empty feed, must not be reported as a chat `Unavailable`, and is not `Pending`. Only this
   state keeps the legacy unauthenticated web feed as the host fallback.
-- `Pending(retryAtEpochMillis)` — identity/TDLib is still resolving, not signed out. The host
-  must not fall back to the legacy/web feed while pending; null lets the host use its default
-  backoff.
+- `Pending(retryAtEpochMillis)` — identity or backend client is still resolving, not signed out.
+  The host must not fall back to the legacy/web feed while pending; null lets the host use its
+  default backoff.
 - `Ready(context, storageKey)` — a scan may run. `context` is the ordinary v27
   `FeedReplayContext`; `storageKey` is a **separate** stable, non-secret identifier of the
-  round-robin backend/format (Telegram: `tdlib-rr-v1`) without the subscription list, ports, epochs
+  round-robin backend/format (for example, `rr-v1`) without the subscription list, ports, epochs
   or timestamps. It is independent from the mutable v27 context: it stays stable when the context
   changes, so two `Ready` values with different contexts can carry the same storage key.
 
@@ -412,23 +418,22 @@ Scans are bounded and per chat:
   pass it back. The same empty checkpoint without exhaustion or a retry window is a protocol stall,
   not a reason for a tight retry loop.
 - `Deferred(reason, retryAtEpochMillis, providerWide)` uses `NETWORK`, `RATE_LIMIT`, `TIME_BUDGET`
-  or `UPSTREAM_PENDING`. Telegram 420/429 is `RATE_LIMIT` with `providerWide = true`; even a manual
-  refresh must not cancel `retryAtEpochMillis`.
-- `Unavailable` means this chat cannot be scanned (deleted/left); it is not an outage of the whole
-  provider. If a message disappears during the separate head recovery, drop that head from the
-  cursor and continue scanning the chat.
-- `ContextChanged` repeats the v27 rule: redo readiness instead of failing every chat.
-  `InvalidCheckpoint` restarts that chat's scan from a fresh checkpoint.
+  or `UPSTREAM_PENDING`. Backend-wide throttling (e.g. HTTP 420/429) should report `RATE_LIMIT`
+  with `providerWide = true`; even a manual refresh must not cancel `retryAtEpochMillis`.
+- `Unavailable` means this stream/channel cannot be scanned (deleted/left); it is not an outage of
+  the whole provider. If an item disappears during the separate head recovery, drop that head from
+  the cursor and continue scanning the stream.
+- `ContextChanged` repeats the v27 rule: redo readiness instead of failing every stream.
+  `InvalidCheckpoint` restarts that stream's scan from a fresh checkpoint.
 
-Telegram identity and content rules: `sourceKey` is `chatId.toString()` (never an `@username`),
-`orderKey` is the TDLib `message.id` compared descending inside one chat, and the stable item id
-stays `tdlib:chatId/messageId`. Video/animation items and explicitly allowed rounds are merged by
-`message.id`; documents and private chats are not included. A null duration still follows the
-existing `DurationRange` policy. `contentKey` is a durable stable TDLib remote unique file id when
-available, otherwise null; a local `file.id` is not a durable global identity.
+Identity and content rules: `sourceKey` must be a stable backend stream/channel identifier (never a
+mutable `@username`), `orderKey` must be a strictly comparable descending sequence key within that
+stream, and `contentKey` should be a durable remote content/file identity when available (otherwise
+null; never a process-local or ephemeral file ID). A null duration still follows the existing
+`DurationRange` policy.
 
-Implementing the capability requires `extensionLib` 28.0; the host ceiling (`LIB_VERSION_MAX`)
-is 28.0, and every plugin inside `12.0..28.0` keeps loading unchanged.
+Implementing the capability requires `extensionLib` 28.0; `LIB_VERSION_MAX` became 28.0 in that
+release, and older plugins inside `12.0..28.0` keep loading unchanged.
 
 ## Video quality (v29 capability interface)
 
@@ -477,8 +482,68 @@ Contract rules:
 - The source must not read host preferences/history, must not decide what the user has watched,
   and must not change feed delivery/order. The capability is media-only.
 
-Implementing the capability requires `extensionLib` 29.0; the host ceiling (`LIB_VERSION_MAX`)
-is 29.0, and every plugin inside `12.0..29.0` keeps loading unchanged.
+Implementing the capability requires `extensionLib` 29.0; `LIB_VERSION_MAX` became 29.0 in that
+release, and older plugins inside `12.0..29.0` keep loading unchanged.
+
+## Feed lifecycle (v31 capability interface)
+
+```kotlin
+interface AnimeFeedLifecycleSource {
+    fun onFeedActiveChanged(active: Boolean)
+}
+```
+
+`AnimeFeedLifecycleSource` is an optional capability for stateful feed plugins (e.g. persistent
+connection/session engines) so the host can notify them when the Reels surface becomes active
+(`active = true`) or inactive/backgrounded (`active = false`). Implementations must be fast,
+non-blocking, idempotent, and safe to call from any thread.
+
+Implementing the capability requires `extensionLib` 31.0; `LIB_VERSION_MAX` became 31.0 in that
+release, and older plugins inside `12.0..30.0` keep loading unchanged.
+
+## Album search ordering (v32 capability interface)
+
+```kotlin
+interface AnimeAlbumSearchOrderSource {
+    fun albumSearchOrders(): List<AlbumSearchOrder>
+    suspend fun searchAlbumsWithOrder(
+        query: String,
+        page: Int,
+        cursor: String?,
+        orderId: String?,
+    ): FeedCategoryPage
+}
+```
+
+`AnimeAlbumSearchOrderSource` lets an album-search source expose source-defined sort modes
+(`AlbumSearchOrder(id, label)`, first item = default). The host detects it via `instanceof`,
+renders inline order chips below the search bar in Reels Albums Discover / search, and passes the
+selected `orderId` into `searchAlbumsWithOrder`. Sources without it keep using
+`AnimeAlbumSearchSource.searchAlbums` untouched.
+
+Implementing the capability requires `extensionLib` 32.0; `LIB_VERSION_MAX` became 32.0 in that
+release, and older plugins inside `12.0..31.0` keep loading unchanged.
+
+## Viewport-driven item metadata resolution (v33 capability interface)
+
+```kotlin
+interface AnimeFeedItemMetadataResolverSource {
+    suspend fun resolveItemMetadata(itemIds: List<String>): Map<String, FeedItemMetadataPatch>
+}
+```
+
+`AnimeFeedItemMetadataResolverSource` is an optional capability for sources that emit bulk
+placeholder items (for example, listing pages that only carry a shared cover and omit per-clip
+posters or durations). The host calls `resolveItemMetadata` with small batches of currently visible
+item IDs and applies non-null fields from `FeedItemMetadataPatch` (`posterUrl`,
+`posterUrlVertical`, `durationSec`, `title`, `viewsCount`) without forcing full stream resolution.
+
+- Implementations SHOULD group requested IDs by their backing container (e.g. album page) so one
+  request enriches all sibling items at once, and MAY return patches for sibling IDs from the same
+  fetched container.
+- Throwing on rate limits (HTTP 429) is permitted so the host can back off cleanly.
+- Implementing the capability requires `extensionLib` 33.0; `LIB_VERSION_MAX` is 33.0, and older
+  plugins inside `12.0..32.0` keep loading unchanged.
 
 ## Delivery is not consumption (what a feed source must NOT infer)
 
@@ -507,7 +572,7 @@ Hard rules for feed sources:
   replays already-delivered items as if they were new and looks like a duplicate seam.
 - **`hasNextPage = false` must mean "the backend is exhausted".** The host spends a *bounded*
   refill budget per generation (a handful of extra pages) to fill a For You page after filtering
-  consumed items. If an empty in-memory cache or a cold TDLib session reports EOF, the host
+  consumed items. If an empty in-memory cache or a cold client session reports EOF, the host
   believes it, stops, and shows "nothing new" — the user sees an empty feed while the account is
   full of unwatched videos. Return `hasNextPage = true` whenever a continuation token still
   exists, even if the next page will need a fresh scan.
@@ -536,9 +601,9 @@ switch / reset):
 
 Rules for sources:
 
-- Page-int APIs (RedGIFs, classic pagers): ignore `cursor`, always return
+- Page-int APIs (classic pagers): ignore `cursor`, always return
   `nextCursor = null`.
-- Cursor APIs (TikTok-like): ignore `page` (it arrives as a hint only and
+- Cursor APIs (token-based streams): ignore `page` (it arrives as a hint only and
   resets to 1 per generation); live on tokens. **Once you have entered cursor
   mode, do not return null until the token stream is truly finished.**
 - `page` arrives 1-based and resets to 1 on every generation reset
@@ -634,19 +699,20 @@ overrides text heuristics; return `null` when unsure.
    emit `DefaultImpls`). A plugin built with `-Xjvm-default=all` that does not
    override such a member would hit `AbstractMethodError` against a
    `DefaultImpls`-mode API jar. Rule of thumb for plugin authors: **override
-   every member of every capability interface you implement** (RedGIFs does),
+   every member of every capability interface you implement**,
    and for API authors: prefer abstract members; defaults on new interfaces are
    a conscious, documented exception.
 
 ## Rebuilding a plugin against a new API (the chain)
 
 ```powershell
-# in the app worktree:
+# in the app repository:
 ./gradlew :source-api:bundleAndroidMainClassesToCompileJar --no-daemon
-# copy classes.jar -> reels-plugins/libs/source-api.jar
+# copy source-api/build/intermediates/compile_library_classes_jar/androidMain/bundleAndroidMainClassesToCompileJar/classes.jar
+# into your extension project's libs/source-api.jar
 # in the plugin: update override signatures, extensionLib in AndroidManifest, versionCode++
-# in reels-plugins:
-gradlew.bat :src:all:redgifs:assembleDebug --no-daemon
+# then assemble the plugin APK:
+./gradlew :src:all:<plugin>:assembleDebug --no-daemon
 ```
 
 ## Source skeleton
@@ -688,14 +754,15 @@ class MyFeed : AnimeFeedSource {
 |---|---|
 | 33 | Optional capability `AnimeFeedItemMetadataResolverSource.resolveItemMetadata(itemIds: List<String>): Map<String, FeedItemMetadataPatch>` plus model `FeedItemMetadataPatch` (`posterUrl`, `posterUrlVertical`, `durationSec`, `title`, `viewsCount`): viewport-driven lazy metadata enrichment for sources that emit bulk placeholder items with shared album covers and missing durations. Implementations SHOULD group IDs by backing container so one request enriches all sibling items. Implementing requires `extensionLib` 33.0; `LIB_VERSION_MAX` becomes 33.0, while older plugins inside `12.0..32.0` keep loading. |
 | 32 | Optional capability `AnimeAlbumSearchOrderSource` (`albumSearchOrders`, `searchAlbumsWithOrder`) plus model `AlbumSearchOrder`: inline source-defined album search/browse ordering rendered directly in Reels feed search and Albums Discover. Implementing requires `extensionLib` 32.0; `LIB_VERSION_MAX` becomes 32.0, while older plugins inside `12.0..31.0` keep loading. |
-| 31 | Optional capability `AnimeFeedLifecycleSource.onFeedActiveChanged(active: Boolean)`: allows stateful feed plugins (e.g. persistent MTProto/TDLib engines) to suspend background networking and periodic maintenance while Reels is hidden or backgrounded, and resume cleanly when active again. Abstract member, no default methods on existing interfaces. Implementing requires `extensionLib` 31.0; `LIB_VERSION_MAX` becomes 31.0, while older plugins inside `12.0..30.0` keep loading. |
+| 31 | Optional capability `AnimeFeedLifecycleSource.onFeedActiveChanged(active: Boolean)`: allows stateful feed plugins (e.g. persistent connection/session engines) to suspend background networking and periodic maintenance while Reels is hidden or backgrounded, and resume cleanly when active again. Abstract member, no default methods on existing interfaces. Implementing requires `extensionLib` 31.0; `LIB_VERSION_MAX` becomes 31.0, while older plugins inside `12.0..30.0` keep loading. |
+| 30 | Optional capabilities `AnimeCreatorDisplaySource.creatorDisplayName(creatorId: String): String?` (cheap local display-name lookup for opaque creator IDs) and `AnimeFeedPlaybackHeadersSource.playbackHeaders(): Map<String, String>` (fresh public `User-Agent`/`Origin`/`Referer` snapshot without credentials). All members abstract; implementing requires `extensionLib` 30.0; `LIB_VERSION_MAX` becomes 30.0, while older plugins inside `12.0..29.0` keep loading. |
 | 29 | Optional capability `AnimeFeedVideoQualitySource` (`supportsVideoQuality`, `getVideoQualities`, `resolveVideoQuality`): real per-item rendition catalogs and one resolved playback binding, with Source/exact-resolution semantics and byte cache identity. Models `FeedVideoQualityVariant`, `FeedVideoQualitiesResult` (`Available`/`Retry`/`NeedsAuth`/`ContextChanged`/`Unavailable`/`Unsupported`) and `FeedVideoQualityResult`. All members abstract; the v27/v28 descriptors and old models are unchanged. Implementing requires `extensionLib` 29.0; `LIB_VERSION_MAX` becomes 29.0, while older plugins inside `12.0..28.0` keep loading. |
 | 28 | Optional capability `AnimeFeedRoundRobinSource` (`isRoundRobinEnabled`, `prepareRoundRobin`, `identifyRoundRobinItem`, `getRoundRobinCatalog`, `scanRoundRobinSource`): per-chat round-robin scanning with a stable `storageKey` independent from the mutable v27 replay context and bounded 1..2 candidate scans. Models `FeedRoundRobinReadiness` (`SignedOut`/`Pending`/`Ready`), `FeedRoundRobinIdentity`, `FeedRoundRobinSourceRef`, `FeedRoundRobinCatalog`, `FeedRoundRobinCatalogResult`, `FeedRoundRobinCandidate`, `FeedRoundRobinScanRequest`, `FeedRoundRobinDeferral`, `FeedRoundRobinScanResult`. All members abstract, no default members added to existing interfaces; the v27 interfaces and model descriptors are unchanged. Implementing requires `extensionLib` 28.0; `LIB_VERSION_MAX` becomes 28.0, while older plugins inside `12.0..27.0` keep loading. |
 | 27 | Optional capability `AnimeFeedReplaySource` (`replayContextChanges: Flow<FeedReplayContext?>`, `prepareReplay()`, `resolveReplayItem(itemId, expectedContext, filters)`): session continuity and safe item rehydration without process tokens. Models `FeedReplayContext` (accountId, continuityKey) and `FeedReplayItemResult` (`Available`, `FilteredOut`, `Unavailable`, `Deferred`, `ContextChanged`). All members abstract, no default methods on existing interfaces. `LIB_VERSION_MAX` becomes 27.0; older plugins stay inside `12.0..27.0` and keep loading. |
 | 26 | Optional capability `AnimeFeedAccountIdentitySource.accountScopeId()`: a stable, non-secret account id so the host can key its durable watched/skipped summary per account instead of per source (display labels and session tokens are explicitly rejected). `null` = unproven identity → source-scoped history. Also documents the host-side For You rules a source must not violate: delivery (proxy `Range`, `DownloadFile`, prefetch, decode) is never a view, replay caches are not history, an empty cache is not EOF, `id` must be delivery-independent, and the source never pre-filters seen items. Instanceof-detected, no default members, existing constructors unchanged. A plugin that implements it declares `extensionLib` 26.0 and the host's `LIB_VERSION_MAX` becomes 26.0 (older plugins stay inside `12.0..26.0` and keep loading). |
 | 25 | Optional capabilities `AnimeFeedMediaDescriptorSource` (per-item `FeedMediaDescriptor`: media kind, lazy-resolution permission, HD fallback, offline support) and `AnimeFeedErrorClassifierSource` (typed `FeedError` verdicts: `ExpiredCursor`, `AuthRequired`, `RateLimited(retryAtEpochMillis)`, `Transient`, `Terminal`). Both instanceof-detected, no default members, existing constructors unchanged; `null` verdicts and absent capabilities keep the legacy host behavior. Additive: `LIB_VERSION_MAX` stays at 23.0. |
 | 24 | Optional capability `AnimeFeedOriginScopedSessionSource` (`importWebSessionScoped` / `importWebRedirectScoped`) plus model `WebLoginCookie`: origin-scoped session import that preserves same-named cookies from multiple origins and non-default ports. Instanceof-detected, no default members; the legacy `Map<String, String>` methods remain the fallback for pre-v24 hosts. Additive: `LIB_VERSION_MAX` stays at 23.0. |
-| 23 | Optional capability `AnimeAlbumSearchSource.searchAlbums(query, page, cursor): FeedCategoryPage` — paginated album-oriented search for bunkr-like sources; the host renders album cards (open / save to collection / long-press content preview) instead of the flat video feed when present. Instanceof-detected, no default members added to existing interfaces. Additive: existing feed plugins keep their pre-v23 search; `LIB_VERSION_MAX` → 23.0 as the discipline stamp. |
+| 23 | Optional capability `AnimeAlbumSearchSource.searchAlbums(query, page, cursor): FeedCategoryPage` — paginated album-oriented search; the host renders album cards (open / save to collection / long-press content preview) instead of the flat video feed when present. Instanceof-detected, no default members added to existing interfaces. Additive: existing feed plugins keep their pre-v23 search; `LIB_VERSION_MAX` → 23.0 as the discipline stamp. |
 | 22 | Optional capability `AnimeFeedLoginInstrumentationSource` (source-supplied session instrumentation JS + extra dump origins + logout purge origins) and `AnimeFeedVideoResolverSource` (stable-id → playable URL re-resolution for favorites). Both instanceof-detected, no default members added to existing interfaces. Additive: existing feed plugins keep working; `LIB_VERSION_MAX` → 22.0 as the discipline stamp. |
 | 21 | Optional capability `AnimeCategoryFeedOrderSource` (`categoryFilters()` + four-arg `getCategoryFeed`): source-defined category-feed orders rendered by the host in NICHE mode. Instanceof-detected, no default members added to existing interfaces. Additive: existing feed plugins keep working; `LIB_VERSION_MAX` → 21.0 as the discipline stamp. |
 | 20 | Optional capabilities `AnimeFeedWebLoginSource` (hosted web login via WebView session import), `AnimeFeedBrowseSource` (category directory + per-category feeds) and `AnimeCategorizedSearchSource` (sectioned search hits with previews), plus models `FeedCategory`/`FeedCategoryPage`/`SearchSuggestion`/`SearchSuggestions`. All instanceof-detected, no default members added to existing interfaces. Additive: existing feed plugins keep working; `LIB_VERSION_MAX` → 20.0 as the discipline stamp. |
@@ -704,24 +771,3 @@ class MyFeed : AnimeFeedSource {
 | 18 | Optional creator-feed capability: `AnimeCreatorFeedSource.getCreatorFeed(creator, page, cursor)` and optional feedback capability `AnimeReelsFeedbackSource` (both instanceof-detected, no default members added to existing interfaces). Additive: existing feed plugins keep working; `LIB_VERSION_MAX` → 18.0 as the discipline stamp. |
 | 17 | Sticky cursor pagination (`FeedPage.nextCursor`, `cursor` parameters), `getSearchFeed` default, URL semantics flip (`videoUrl` base + optional `videoUrlHd`). Breaking: all feed plugins rebuild. |
 | ≤16 | Initial feed contract (page-int pagination, `videoUrlHd` required). |
-
-### v29 build artifacts (2026-11-01)
-
-Built from this worktree with `LIB_VERSION_MAX = 29.0`. Sizes and hashes below are the actual
-files produced by the final gate; a rebuild will produce different hashes. The `:source-api` row is
-the current compile jar (`bundleAndroidMainClassesToCompileJar`), copied byte-identically into the
-plugin. Host APKs were rebuilt at 2026-11-01 21:24 (+05:00); the Telegram plugin at 21:11.
-
-| Artifact | Version | Size | SHA-256 |
-|---|---|---|---|
-| `:source-api` compile jar (`source-api/build/intermediates/compile_library_classes_jar/androidMain/bundleAndroidMainClassesToCompileJar/classes.jar`) | contract 29 | 1,286,413 B | `705f4bee382512ca280a003165a8154c034d5fe35812ddf1d61da63fd6ee94ae` |
-| Host `app-arm64-v8a-debug.apk` | versionCode 219 / `0.63.2-10422` | 171,342,750 B | `875a0f0fbded746b0f41e9eee6c51db0414dfbce811386d11fccdebbb0ff7465` |
-| Telegram plugin `telegram-debug.apk` | versionCode 28 / `29.0.28`, `extensionLib` 29.0 | 21,837,587 B | `e5c6433865f6a224fc4656c617eaa145c6310923b839cfe4c31ee89a63e3d4de` |
-
-The same `assembleDebug` run also produced `app-armeabi-v7a-debug.apk` (160,506,000 B),
-`app-x86-debug.apk` (171,282,360 B), `app-x86_64-debug.apk` (178,089,729 B) and
-`app-universal-debug.apk` (372,578,840 B; SHA-256
-`1c3e29e512199ca1e1ea9ffeae01b8a6d22c1de3c7ac90da286a1617a8cd1ec9`).
-
-Real-device validation of Telegram transcoded variants, codecs, audio/seek and FLOOD_WAIT was
-not run in this gate; the host/plugin builds and JVM tests do not prove those runtime properties.
