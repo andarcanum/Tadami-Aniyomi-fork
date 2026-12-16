@@ -33,6 +33,8 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -56,10 +58,13 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.components.AuroraCapsuleTabs
 import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.animesource.model.ShortVideoItem
+import eu.kanade.tachiyomi.ui.reels.player.ReelsTracksSnapshot
+import eu.kanade.tachiyomi.ui.reels.player.formatTrackLanguageName
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -83,6 +88,10 @@ fun ReelsAuroraFrostDrawer(
     qualityLabel: String? = null,
     onOpenQualityVideo: () -> Unit = {},
     onOpenQualityDefault: () -> Unit = {},
+    tracks: ReelsTracksSnapshot = ReelsTracksSnapshot(),
+    preferredAudioLanguage: String = SourcePreferences.REELS_TRACK_AUTO,
+    preferredSubtitleMode: String = SourcePreferences.REELS_TRACK_AUTO,
+    onOpenTracks: ((ReelsTracksDialogTab) -> Unit)? = null,
     isCropMode: Boolean = false,
     onToggleCropMode: () -> Unit = {},
     playbackSpeed: Float = 1f,
@@ -161,6 +170,10 @@ fun ReelsAuroraFrostDrawer(
                 qualityLabel = qualityLabel,
                 onOpenQualityVideo = onOpenQualityVideo,
                 onOpenQualityDefault = onOpenQualityDefault,
+                tracks = tracks,
+                preferredAudioLanguage = preferredAudioLanguage,
+                preferredSubtitleMode = preferredSubtitleMode,
+                onOpenTracks = onOpenTracks,
                 isCropMode = isCropMode,
                 onToggleCropMode = onToggleCropMode,
                 playbackSpeed = playbackSpeed,
@@ -230,6 +243,10 @@ private fun PlayerTabContent(
     qualityLabel: String?,
     onOpenQualityVideo: () -> Unit,
     onOpenQualityDefault: () -> Unit,
+    tracks: ReelsTracksSnapshot,
+    preferredAudioLanguage: String,
+    preferredSubtitleMode: String,
+    onOpenTracks: ((ReelsTracksDialogTab) -> Unit)?,
     isCropMode: Boolean,
     onToggleCropMode: () -> Unit,
     playbackSpeed: Float,
@@ -301,6 +318,50 @@ private fun PlayerTabContent(
                 checked = isCropMode,
                 onCheckedChange = onToggleCropMode,
             )
+            if (onOpenTracks != null &&
+                (tracks.hasMultipleAudio || preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO)
+            ) {
+                val audioValue = tracks.selectedAudio?.let { track ->
+                    if (track.isFallbackLabel) {
+                        stringResource(MR.strings.reels_track_fallback, track.label.toIntOrNull() ?: track.fallbackIndex)
+                    } else {
+                        track.label
+                    }
+                }
+                    ?: formatTrackLanguageName(preferredAudioLanguage)
+                        ?.takeIf { preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO }
+                    ?: stringResource(MR.strings.reels_cc_auto_short)
+                FrostNavRow(
+                    icon = Icons.Outlined.Audiotrack,
+                    title = stringResource(MR.strings.reels_audio_track),
+                    subtitle = audioValue,
+                    onClick = { onOpenTracks(ReelsTracksDialogTab.AUDIO) },
+                )
+            }
+            if (onOpenTracks != null &&
+                (tracks.hasSubtitles || preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO)
+            ) {
+                val subValue = if (preferredSubtitleMode == SourcePreferences.REELS_TRACK_OFF || tracks.isTextDisabled) {
+                    stringResource(MR.strings.reels_off_short)
+                } else {
+                    tracks.selectedText?.let { track ->
+                        if (track.isFallbackLabel) {
+                            stringResource(MR.strings.reels_track_fallback, track.label.toIntOrNull() ?: track.fallbackIndex)
+                        } else {
+                            track.label
+                        }
+                    }
+                        ?: formatTrackLanguageName(preferredSubtitleMode)
+                            ?.takeIf { preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO }
+                        ?: stringResource(MR.strings.reels_cc_auto_short)
+                }
+                FrostNavRow(
+                    icon = Icons.Outlined.ClosedCaption,
+                    title = stringResource(MR.strings.reels_subtitles),
+                    subtitle = subValue,
+                    onClick = { onOpenTracks(ReelsTracksDialogTab.SUBTITLES) },
+                )
+            }
         }
 
         // Card: Playback Speed

@@ -48,8 +48,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -157,18 +157,22 @@ import eu.kanade.tachiyomi.ui.reels.components.ReelsErrorState
 import eu.kanade.tachiyomi.ui.reels.components.ReelsFeedSkeletonShimmer
 import eu.kanade.tachiyomi.ui.reels.components.ReelsHideVideoDialog
 import eu.kanade.tachiyomi.ui.reels.components.ReelsLocalFilterSheet
-import eu.kanade.tachiyomi.ui.reels.components.ReelsSourceFilterSheet
 import eu.kanade.tachiyomi.ui.reels.components.ReelsLoginDialog
 import eu.kanade.tachiyomi.ui.reels.components.ReelsNextPageLoader
 import eu.kanade.tachiyomi.ui.reels.components.ReelsQualityDialogMode
+import eu.kanade.tachiyomi.ui.reels.components.ReelsSourceFilterSheet
 import eu.kanade.tachiyomi.ui.reels.components.ReelsSourcePickerSheet
 import eu.kanade.tachiyomi.ui.reels.components.ReelsSpatialUnmuteChip
 import eu.kanade.tachiyomi.ui.reels.components.ReelsTopBar
+import eu.kanade.tachiyomi.ui.reels.components.ReelsTrackSelectionDialog
+import eu.kanade.tachiyomi.ui.reels.components.ReelsTracksDialogTab
 import eu.kanade.tachiyomi.ui.reels.components.ReelsVideoPage
 import eu.kanade.tachiyomi.ui.reels.components.ReelsVideoQualityDialog
 import eu.kanade.tachiyomi.ui.reels.components.ReelsWebLoginDialog
 import eu.kanade.tachiyomi.ui.reels.player.ReelsBlurTransformation
 import eu.kanade.tachiyomi.ui.reels.player.ReelsPlayerPool
+import eu.kanade.tachiyomi.ui.reels.player.ReelsTrackSelectionCommand
+import eu.kanade.tachiyomi.ui.reels.player.ReelsTracksSnapshot
 import eu.kanade.tachiyomi.ui.reels.player.clearReelsVideoCache
 import eu.kanade.tachiyomi.ui.reels.player.isLoopbackReelUrl
 import eu.kanade.tachiyomi.ui.reels.player.prewarmReelHead
@@ -763,7 +767,21 @@ data class ReelsFeedScreen(
         var portraitQualityDialogMode by remember { mutableStateOf<ReelsQualityDialogMode?>(null) }
         var portraitQualityItemId by remember { mutableStateOf<String?>(null) }
         var portraitQualitySourceId by remember { mutableStateOf<Long?>(null) }
-        val qualityDialogVisible = qualityDialogOpen || portraitQualityDialogMode != null
+        val tracksByItemId = remember { mutableStateMapOf<String, ReelsTracksSnapshot>() }
+        var pendingTrackCommand by remember { mutableStateOf<Pair<String, ReelsTrackSelectionCommand>?>(null) }
+        var trackCommandVersion by remember { mutableLongStateOf(0L) }
+        LaunchedEffect(state.activeIndex) {
+            val activeId = state.items.getOrNull(state.activeIndex)?.id
+            if (pendingTrackCommand != null && pendingTrackCommand?.first != activeId) {
+                pendingTrackCommand = null
+            }
+        }
+        var portraitTracksDialogTab by remember { mutableStateOf<ReelsTracksDialogTab?>(null) }
+        var portraitTracksItemId by remember { mutableStateOf<String?>(null) }
+        var portraitTracksSourceId by remember { mutableStateOf<Long?>(null) }
+        val qualityDialogVisible = qualityDialogOpen ||
+            portraitQualityDialogMode != null ||
+            portraitTracksDialogTab != null
         // The HOME-gesture handler runs outside composition: this ref keeps the PiP params
         // tied to the live crop mode.
         val currentCropMode by rememberUpdatedState(state.isCropMode)
@@ -1331,6 +1349,9 @@ data class ReelsFeedScreen(
                     // does not reset the user's position by re-applying a stale target.
                     var appliedGeneration by rememberSaveable { mutableIntStateOf(-1) }
                     LaunchedEffect(state.feedGeneration) {
+                        tracksByItemId.clear()
+                        pendingTrackCommand = null
+                        portraitTracksDialogTab = null
                         if (state.feedGeneration != appliedGeneration) {
                             appliedGeneration = state.feedGeneration
                             if (pagerState.pageCount > 0) {
@@ -1601,6 +1622,40 @@ data class ReelsFeedScreen(
                                 onCodecFallback = { screenModel.codecFallbackForIndex(page) },
                                 playbackSpeed = playbackSpeed,
                                 onPlaybackSpeedChange = { playbackSpeed = it },
+                                preferredAudioLanguage = state.audioPreferencesBySource[slotSourceId]
+                                    ?: screenModel.audioLanguageForSource(slotSourceId),
+                                preferredSubtitleMode = state.subtitlePreferencesBySource[slotSourceId]
+                                    ?: screenModel.subtitleModeForSource(slotSourceId),
+                                trackSelectionCommand = if (pendingTrackCommand?.first == item.id) {
+                                    pendingTrackCommand?.second
+                                } else {
+                                    null
+                                },
+                                onTrackCommandConsumed = { consumedVersion ->
+                                    if (pendingTrackCommand?.second?.version == consumedVersion) {
+                                        pendingTrackCommand = null
+                                    }
+                                },
+                                onTracksChanged = { snapshot ->
+                                    if (snapshot == ReelsTracksSnapshot()) {
+                                        tracksByItemId.remove(item.id)
+                                    } else {
+                                        if (tracksByItemId.size >= 16 && !tracksByItemId.containsKey(item.id)) {
+                                            val keepIds = ((state.activeIndex - 2)..(state.activeIndex + 2))
+                                                .mapNotNull { idx -> state.items.getOrNull(idx)?.id }
+                                                .toSet()
+                                            tracksByItemId.keys.toList()
+                                                .filterNot { it in keepIds }
+                                                .forEach { tracksByItemId.remove(it) }
+                                        }
+                                        tracksByItemId[item.id] = snapshot
+                                    }
+                                },
+                                onOpenTracks = { tab ->
+                                    portraitTracksItemId = item.id
+                                    portraitTracksSourceId = slotSourceId
+                                    portraitTracksDialogTab = tab
+                                },
                                 isAutoAdvance = state.isAutoAdvance &&
                                     !moreMenuOpen &&
                                     !apertureDeckOpen &&
@@ -2059,6 +2114,21 @@ data class ReelsFeedScreen(
                             portraitQualityDialogMode = ReelsQualityDialogMode.GLOBAL
                         }
                     },
+                    tracks = state.items.getOrNull(state.activeIndex)?.id
+                        ?.let { tracksByItemId[it] }
+                        ?: ReelsTracksSnapshot(),
+                    preferredAudioLanguage = state.audioPreferencesBySource[activeSlotSourceId]
+                        ?: screenModel.audioLanguageForSource(activeSlotSourceId),
+                    preferredSubtitleMode = state.subtitlePreferencesBySource[activeSlotSourceId]
+                        ?: screenModel.subtitleModeForSource(activeSlotSourceId),
+                    onOpenTracks = { tab ->
+                        val item = state.items.getOrNull(state.activeIndex)
+                        if (item != null) {
+                            portraitTracksItemId = item.id
+                            portraitTracksSourceId = activeSlotSourceId
+                            portraitTracksDialogTab = tab
+                        }
+                    },
                     dataSaverEnabled = state.dataSaverMetered,
                     preloadEnabled = state.preloadEnabled,
                     preloadWifiOnly = state.preloadWifiOnly,
@@ -2289,6 +2359,11 @@ data class ReelsFeedScreen(
                         isHdQuality = state.isHdQuality,
                         qualityModeEnabled = activeQualityModeEnabled,
                         qualityLabel = activeQualityLabel,
+                        tracks = activeItem?.id?.let { tracksByItemId[it] } ?: ReelsTracksSnapshot(),
+                        preferredAudioLanguage = state.audioPreferencesBySource[activeSlotSourceId]
+                            ?: screenModel.audioLanguageForSource(activeSlotSourceId),
+                        preferredSubtitleMode = state.subtitlePreferencesBySource[activeSlotSourceId]
+                            ?: screenModel.subtitleModeForSource(activeSlotSourceId),
                         playbackSpeed = playbackSpeed,
                         isCropMode = state.isCropMode,
                         isAutoAdvance = state.isAutoAdvance,
@@ -2359,6 +2434,14 @@ data class ReelsFeedScreen(
                                 portraitQualityDialogMode = ReelsQualityDialogMode.VIDEO
                             } else {
                                 screenModel.toggleQuality()
+                            }
+                        },
+                        onOpenTracks = activeItem?.let { item ->
+                            { tab ->
+                                apertureDeckOpen = false
+                                portraitTracksItemId = item.id
+                                portraitTracksSourceId = activeSlotSourceId
+                                portraitTracksDialogTab = tab
                             }
                         },
                         onSelectSpeed = { speed -> playbackSpeed = speed },
@@ -2586,6 +2669,73 @@ data class ReelsFeedScreen(
                         portraitQualityDialogMode = null
                     },
                     onDismiss = { portraitQualityDialogMode = null },
+                )
+            }
+
+            portraitTracksDialogTab?.let { initialTab ->
+                val targetItemId = portraitTracksItemId
+                val targetSourceId = portraitTracksSourceId ?: state.slotSourceId(state.activeIndex)
+                val targetTracks = targetItemId?.let { tracksByItemId[it] } ?: ReelsTracksSnapshot()
+                val audioPref = state.audioPreferencesBySource[targetSourceId]
+                    ?: screenModel.audioLanguageForSource(targetSourceId)
+                val subPref = state.subtitlePreferencesBySource[targetSourceId]
+                    ?: screenModel.subtitleModeForSource(targetSourceId)
+                ReelsTrackSelectionDialog(
+                    initialTab = initialTab,
+                    tracks = targetTracks,
+                    preferredAudioLanguage = audioPref,
+                    preferredSubtitleMode = subPref,
+                    onSelectAudioAuto = {
+                        screenModel.setAudioLanguageForSource(targetSourceId, SourcePreferences.REELS_TRACK_AUTO)
+                        if (targetItemId != null) {
+                            pendingTrackCommand = targetItemId to ReelsTrackSelectionCommand.SelectAudioAuto(
+                                ++trackCommandVersion,
+                            )
+                        }
+                    },
+                    onSelectAudioTrack = { track ->
+                        screenModel.setAudioLanguageForSource(
+                            targetSourceId,
+                            track.language ?: SourcePreferences.REELS_TRACK_AUTO,
+                        )
+                        if (targetItemId != null) {
+                            pendingTrackCommand = targetItemId to ReelsTrackSelectionCommand.SelectAudioTrack(
+                                ++trackCommandVersion,
+                                track.groupIndex,
+                                track.trackIndex,
+                            )
+                        }
+                    },
+                    onSelectSubtitleAuto = {
+                        screenModel.setSubtitleModeForSource(targetSourceId, SourcePreferences.REELS_TRACK_AUTO)
+                        if (targetItemId != null) {
+                            pendingTrackCommand = targetItemId to ReelsTrackSelectionCommand.SelectTextAuto(
+                                ++trackCommandVersion,
+                            )
+                        }
+                    },
+                    onDisableSubtitles = {
+                        screenModel.setSubtitleModeForSource(targetSourceId, SourcePreferences.REELS_TRACK_OFF)
+                        if (targetItemId != null) {
+                            pendingTrackCommand = targetItemId to ReelsTrackSelectionCommand.DisableText(
+                                ++trackCommandVersion,
+                            )
+                        }
+                    },
+                    onSelectSubtitleTrack = { track ->
+                        screenModel.setSubtitleModeForSource(
+                            targetSourceId,
+                            track.language ?: SourcePreferences.REELS_TRACK_AUTO,
+                        )
+                        if (targetItemId != null) {
+                            pendingTrackCommand = targetItemId to ReelsTrackSelectionCommand.SelectTextTrack(
+                                ++trackCommandVersion,
+                                track.groupIndex,
+                                track.trackIndex,
+                            )
+                        }
+                    },
+                    onDismiss = { portraitTracksDialogTab = null },
                 )
             }
 

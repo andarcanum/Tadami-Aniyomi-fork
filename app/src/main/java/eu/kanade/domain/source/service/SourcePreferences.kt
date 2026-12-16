@@ -195,6 +195,14 @@ class SourcePreferences(
         "pref_reels_video_quality_$sourceId",
         "source",
     )
+    fun reelsAudioLanguage(sourceId: Long) = preferenceStore.getString(
+        "pref_reels_audio_lang_$sourceId",
+        REELS_TRACK_AUTO,
+    )
+    fun reelsSubtitleMode(sourceId: Long) = preferenceStore.getString(
+        "pref_reels_subtitle_mode_$sourceId",
+        REELS_TRACK_AUTO,
+    )
     fun reelsDataSaverMetered() = preferenceStore.getBoolean("pref_reels_data_saver_metered", true)
     fun reelsPreloadEnabled() = preferenceStore.getBoolean("pref_reels_preload", true)
     fun reelsPreloadWifiOnly() = preferenceStore.getBoolean("pref_reels_preload_wifi_only", false)
@@ -401,5 +409,7 @@ class SourcePreferences(
     companion object {
         /** Virtual source id representing the unified multi-plugin shuffle mix feed. */
         const val REELS_ALL_SOURCES_ID = -2L
+        const val REELS_TRACK_AUTO = "auto"
+        const val REELS_TRACK_OFF = "off"
     }
 }

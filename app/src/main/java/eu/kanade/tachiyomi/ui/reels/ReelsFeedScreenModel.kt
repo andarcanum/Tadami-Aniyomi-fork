@@ -229,6 +229,16 @@ class ReelsFeedScreenModel(
         unseenOnly = sourcePreferences.reelsUnseenOnly().get(),
         mixUnseenOnly = sourcePreferences.reelsMixUnseenOnly().get(),
         showUnmuteHint = !sessionSound.decided && !sourcePreferences.reelsMuted().get(),
+        audioPreferencesBySource = if (initialSourceId >= 0L) {
+            persistentHashMapOf(initialSourceId to sourcePreferences.reelsAudioLanguage(initialSourceId).get())
+        } else {
+            persistentHashMapOf()
+        },
+        subtitlePreferencesBySource = if (initialSourceId >= 0L) {
+            persistentHashMapOf(initialSourceId to sourcePreferences.reelsSubtitleMode(initialSourceId).get())
+        } else {
+            persistentHashMapOf()
+        },
     ),
 ) {
     private val selectedAlbumSearchOrders = ConcurrentHashMap<Long, String>()
@@ -5000,6 +5010,44 @@ class ReelsFeedScreenModel(
 
     fun toggleLandscapePullUpSeek() = playbackSettingsController.toggleLandscapePullUpSeek()
 
+    fun audioLanguageForSource(sourceId: Long): String {
+        state.value.audioPreferencesBySource[sourceId]?.let { return it }
+        if (sourceId < 0L) return SourcePreferences.REELS_TRACK_AUTO
+        return sourcePreferences.reelsAudioLanguage(sourceId).get()
+    }
+
+    fun subtitleModeForSource(sourceId: Long): String {
+        state.value.subtitlePreferencesBySource[sourceId]?.let { return it }
+        if (sourceId < 0L) return SourcePreferences.REELS_TRACK_AUTO
+        return sourcePreferences.reelsSubtitleMode(sourceId).get()
+    }
+
+    fun setAudioLanguageForSource(sourceId: Long, language: String) {
+        val normalized = language.trim().ifBlank { SourcePreferences.REELS_TRACK_AUTO }
+        if (sourceId >= 0L) {
+            sourcePreferences.reelsAudioLanguage(sourceId).set(normalized)
+        }
+        mutableState.update { current ->
+            current.copy(
+                audioPreferencesBySource =
+                    (current.audioPreferencesBySource + (sourceId to normalized)).toImmutableMap(),
+            )
+        }
+    }
+
+    fun setSubtitleModeForSource(sourceId: Long, mode: String) {
+        val normalized = mode.trim().ifBlank { SourcePreferences.REELS_TRACK_AUTO }
+        if (sourceId >= 0L) {
+            sourcePreferences.reelsSubtitleMode(sourceId).set(normalized)
+        }
+        mutableState.update { current ->
+            current.copy(
+                subtitlePreferencesBySource =
+                    (current.subtitlePreferencesBySource + (sourceId to normalized)).toImmutableMap(),
+            )
+        }
+    }
+
     /**
      * Reels-only incognito (product decision): the global incognito switch, the NSFW auto
      * policy and the per-extension set do not apply inside the feed — this toggle is the
@@ -6365,6 +6413,8 @@ class ReelsFeedScreenModel(
         val landscapeVolumeGesture: Boolean = true,
         val landscapePullUpSeek: Boolean = true,
         val singleTapToPause: Boolean = false,
+        val audioPreferencesBySource: ImmutableMap<Long, String> = persistentHashMapOf(),
+        val subtitlePreferencesBySource: ImmutableMap<Long, String> = persistentHashMapOf(),
     ) {
         /** Resolves the owning plugin id for pager slot [itemIndex] (Mix / Offline / single-source). */
         fun slotSourceId(itemIndex: Int): Long =

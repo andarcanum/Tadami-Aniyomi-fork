@@ -2137,4 +2137,17 @@
     <string name="reels_speed_lock_hint">Вниз — зафиксировать</string>
     <string name="reels_speed_locked">Фикс. %1$s</string>
     <string name="reels_album_continue_from">Продолжить с #%1$d</string>
+    <string name="reels_tracks_dialog_title">Аудио и субтитры</string>
+    <string name="reels_audio_track">Аудиодорожка</string>
+    <string name="reels_audio_short">Аудио</string>
+    <string name="reels_subtitles">Субтитры</string>
+    <string name="reels_subtitles_short">Субт.</string>
+    <string name="reels_track_auto">Авто (по умолчанию)</string>
+    <string name="reels_track_accessibility_desc">Аудиодескрипция</string>
+    <string name="reels_track_sdh_desc">Субтитры для слабослышащих (SDH)</string>
+    <string name="reels_track_default_desc">Поток по умолчанию</string>
+    <string name="reels_track_lang_unavailable">Язык «%1$s» недоступен в этом потоке</string>
+    <string name="reels_track_fallback">Дорожка %1$d</string>
+    <string name="reels_audio_single_available">В этом потоке только одна аудиодорожка</string>
+    <string name="reels_subtitles_none_available">В этом потоке нет субтитров</string>
 </resources>

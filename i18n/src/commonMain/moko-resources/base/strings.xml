@@ -2337,4 +2337,17 @@
     <string name="reels_speed_lock_hint">Slide down to lock</string>
     <string name="reels_speed_locked">Locked %1$s</string>
     <string name="reels_album_continue_from">Continue from #%1$d</string>
+    <string name="reels_tracks_dialog_title">Audio &amp; Subtitles</string>
+    <string name="reels_audio_track">Audio track</string>
+    <string name="reels_audio_short">Audio</string>
+    <string name="reels_subtitles">Subtitles</string>
+    <string name="reels_subtitles_short">CC</string>
+    <string name="reels_track_auto">Auto (Source default)</string>
+    <string name="reels_track_accessibility_desc">Audio description</string>
+    <string name="reels_track_sdh_desc">Subtitles for hard of hearing (SDH)</string>
+    <string name="reels_track_default_desc">Source default stream</string>
+    <string name="reels_track_lang_unavailable">%1$s is unavailable in this stream</string>
+    <string name="reels_track_fallback">Track %1$d</string>
+    <string name="reels_audio_single_available">Only one audio track in this stream</string>
+    <string name="reels_subtitles_none_available">No subtitles in this stream</string>
 </resources>

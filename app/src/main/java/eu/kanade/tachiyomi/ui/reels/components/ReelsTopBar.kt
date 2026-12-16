@@ -57,8 +57,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -110,6 +112,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.browse.components.chromeAccentDetails
 import eu.kanade.presentation.components.AuroraFrostCancel
 import eu.kanade.presentation.components.AuroraFrostConfirm
@@ -118,6 +121,8 @@ import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.animesource.model.AlbumSearchOrder
 import eu.kanade.tachiyomi.animesource.model.SearchSuggestion
 import eu.kanade.tachiyomi.animesource.model.SearchSuggestions
+import eu.kanade.tachiyomi.ui.reels.player.ReelsTracksSnapshot
+import eu.kanade.tachiyomi.ui.reels.player.formatTrackLanguageName
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -135,6 +140,10 @@ fun ReelsTopBar(
     qualityLabel: String? = null,
     onOpenQualityVideo: () -> Unit = {},
     onOpenQualityDefault: () -> Unit = {},
+    tracks: ReelsTracksSnapshot = ReelsTracksSnapshot(),
+    preferredAudioLanguage: String = SourcePreferences.REELS_TRACK_AUTO,
+    preferredSubtitleMode: String = SourcePreferences.REELS_TRACK_AUTO,
+    onOpenTracks: ((ReelsTracksDialogTab) -> Unit)? = null,
     dataSaverEnabled: Boolean,
     preloadEnabled: Boolean,
     preloadWifiOnly: Boolean,
@@ -556,6 +565,15 @@ fun ReelsTopBar(
                                 qualityLabel = qualityLabel,
                                 onOpenQualityVideo = onOpenQualityVideo,
                                 onOpenQualityDefault = onOpenQualityDefault,
+                                tracks = tracks,
+                                preferredAudioLanguage = preferredAudioLanguage,
+                                preferredSubtitleMode = preferredSubtitleMode,
+                                onOpenTracks = onOpenTracks?.let { openTracks ->
+                                    { tab ->
+                                        openTracks(tab)
+                                        openHub = HubMenu.NONE
+                                    }
+                                },
                                 dataSaverEnabled = dataSaverEnabled,
                                 preloadEnabled = preloadEnabled,
                                 preloadWifiOnly = preloadWifiOnly,
@@ -1100,6 +1118,10 @@ private fun ReelsMoreMenu(
     qualityLabel: String? = null,
     onOpenQualityVideo: () -> Unit = {},
     onOpenQualityDefault: () -> Unit = {},
+    tracks: ReelsTracksSnapshot = ReelsTracksSnapshot(),
+    preferredAudioLanguage: String = SourcePreferences.REELS_TRACK_AUTO,
+    preferredSubtitleMode: String = SourcePreferences.REELS_TRACK_AUTO,
+    onOpenTracks: ((ReelsTracksDialogTab) -> Unit)? = null,
     dataSaverEnabled: Boolean,
     preloadEnabled: Boolean,
     preloadWifiOnly: Boolean,
@@ -1371,6 +1393,66 @@ private fun ReelsMoreMenu(
                 ),
                 checked = null,
                 onClick = onToggleQuality,
+            )
+        }
+        if (onOpenTracks != null &&
+            (tracks.hasMultipleAudio || preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO)
+        ) {
+            val audioValue = tracks.selectedAudio?.let { track ->
+                if (track.isFallbackLabel) {
+                    stringResource(MR.strings.reels_track_fallback, track.label.toIntOrNull() ?: track.fallbackIndex)
+                } else {
+                    track.label
+                }
+            }
+                ?: formatTrackLanguageName(preferredAudioLanguage)
+                    ?.takeIf { preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO }
+                ?: stringResource(MR.strings.reels_cc_auto_short)
+            MoreMenuRow(
+                icon = {
+                    Icon(
+                        Icons.Outlined.Audiotrack,
+                        null,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                label = stringResource(MR.strings.reels_audio_track),
+                value = audioValue,
+                checked = null,
+                onClick = { onOpenTracks(ReelsTracksDialogTab.AUDIO) },
+            )
+        }
+        if (onOpenTracks != null &&
+            (tracks.hasSubtitles || preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO)
+        ) {
+            val subValue = if (preferredSubtitleMode == SourcePreferences.REELS_TRACK_OFF || tracks.isTextDisabled) {
+                stringResource(MR.strings.reels_off_short)
+            } else {
+                tracks.selectedText?.let { track ->
+                    if (track.isFallbackLabel) {
+                        stringResource(MR.strings.reels_track_fallback, track.label.toIntOrNull() ?: track.fallbackIndex)
+                    } else {
+                        track.label
+                    }
+                }
+                    ?: formatTrackLanguageName(preferredSubtitleMode)
+                        ?.takeIf { preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO }
+                    ?: stringResource(MR.strings.reels_cc_auto_short)
+            }
+            MoreMenuRow(
+                icon = {
+                    Icon(
+                        Icons.Outlined.ClosedCaption,
+                        null,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                label = stringResource(MR.strings.reels_subtitles),
+                value = subValue,
+                checked = null,
+                onClick = { onOpenTracks(ReelsTracksDialogTab.SUBTITLES) },
             )
         }
         MoreMenuRow(

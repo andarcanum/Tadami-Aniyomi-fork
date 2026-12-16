@@ -5,9 +5,11 @@ import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import eu.kanade.tachiyomi.network.NetworkHelper
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
@@ -27,6 +29,7 @@ import java.util.concurrent.TimeUnit
 internal data class PooledReelsPlayer(
     val player: ExoPlayer,
     val loadControl: ReelsDynamicLoadControl,
+    val defaultTrackParameters: TrackSelectionParameters,
 )
 
 @OptIn(UnstableApi::class)
@@ -88,6 +91,7 @@ internal object ReelsPlayerPool {
                 repeatMode = Player.REPEAT_MODE_ONE
                 volume = if (isMuted) 0f else 1f
                 setAudioAttributes(reelsAudioAttributes(), /* handleAudioFocus = */ !isMuted)
+                trackSelectionParameters = reused.defaultTrackParameters
             }
             return reused
         }
@@ -102,10 +106,18 @@ internal object ReelsPlayerPool {
                 playWhenReady = false
                 volume = if (isMuted) 0f else 1f
             }
-        return PooledReelsPlayer(player = player, loadControl = loadControl)
+        return PooledReelsPlayer(
+            player = player,
+            loadControl = loadControl,
+            defaultTrackParameters = player.trackSelectionParameters,
+        )
     }
 
-    fun release(entry: PooledReelsPlayer, listener: Player.Listener?) {
+    fun release(
+        entry: PooledReelsPlayer,
+        listener: Player.Listener?,
+        analyticsListener: AnalyticsListener? = null,
+    ) {
         entry.loadControl.isActivePage = false
         entry.loadControl.isBackgrounded = false
         entry.loadControl.isMeteredNetwork = false
@@ -113,12 +125,16 @@ internal object ReelsPlayerPool {
         if (listener != null) {
             runCatching { p.removeListener(listener) }
         }
+        if (analyticsListener != null) {
+            runCatching { p.removeAnalyticsListener(analyticsListener) }
+        }
         runCatching {
             p.playWhenReady = false
             p.setVideoSurface(null)
             p.stop()
             p.clearMediaItems()
             p.setSeekParameters(SeekParameters.DEFAULT)
+            p.trackSelectionParameters = entry.defaultTrackParameters
         }
         if (activeScreens > 0 && idle.size < MAX_IDLE_PLAYERS) {
             idle.addLast(entry)

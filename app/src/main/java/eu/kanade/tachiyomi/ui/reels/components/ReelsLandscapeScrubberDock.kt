@@ -38,6 +38,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
@@ -117,6 +119,12 @@ fun ReelsLandscapeScrubberDock(
     onLockScreen: () -> Unit,
     qualityLabel: String? = null,
     onQualityClick: (() -> Unit)? = null,
+    audioLabel: String? = null,
+    audioActive: Boolean = false,
+    onAudioClick: (() -> Unit)? = null,
+    subtitleLabel: String? = null,
+    subtitleActive: Boolean = false,
+    onSubtitlesClick: (() -> Unit)? = null,
     isCropMode: Boolean = false,
     onToggleCropMode: (() -> Unit)? = null,
     playbackSpeed: Float = 1f,
@@ -422,6 +430,38 @@ fun ReelsLandscapeScrubberDock(
                         contentTint = cinema.textPrimary,
                         contentDescription = "${stringResource(MR.strings.reels_quality)}: $qualityLabel",
                         onClick = onQualityClick,
+                    )
+                }
+
+                if (audioLabel != null && onAudioClick != null) {
+                    DockUnifiedPill(
+                        label = audioLabel,
+                        icon = Icons.Outlined.Audiotrack,
+                        isActive = audioActive,
+                        activeColor = cinema.accent,
+                        contentTint = when {
+                            audioActive && cinema.isMonochromeEInk -> cinema.onAccent
+                            audioActive -> cinema.accent
+                            else -> cinema.textPrimary
+                        },
+                        contentDescription = "${stringResource(MR.strings.reels_audio_track)}: $audioLabel",
+                        onClick = onAudioClick,
+                    )
+                }
+
+                if (subtitleLabel != null && onSubtitlesClick != null) {
+                    DockUnifiedPill(
+                        label = subtitleLabel,
+                        icon = Icons.Outlined.ClosedCaption,
+                        isActive = subtitleActive,
+                        activeColor = cinema.accent,
+                        contentTint = when {
+                            subtitleActive && cinema.isMonochromeEInk -> cinema.onAccent
+                            subtitleActive -> cinema.accent
+                            else -> cinema.textPrimary
+                        },
+                        contentDescription = "${stringResource(MR.strings.reels_subtitles)}: $subtitleLabel",
+                        onClick = onSubtitlesClick,
                     )
                 }
             }

@@ -114,6 +114,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.components.AuroraFrostCancel
 import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.components.auroraMenuRimLightBrush
@@ -126,6 +127,8 @@ import eu.kanade.tachiyomi.ui.reels.ReelsQualityItemState
 import eu.kanade.tachiyomi.ui.reels.ReelsQualityPlayback
 import eu.kanade.tachiyomi.ui.reels.player.ReelsPlayerView
 import eu.kanade.tachiyomi.ui.reels.player.ReelsSeekRequest
+import eu.kanade.tachiyomi.ui.reels.player.ReelsTrackSelectionCommand
+import eu.kanade.tachiyomi.ui.reels.player.ReelsTracksSnapshot
 import eu.kanade.tachiyomi.ui.reels.player.ReelsZoom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -135,6 +138,7 @@ import tachiyomi.domain.reels.anime.model.ReelsQualityPreference
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -288,6 +292,12 @@ fun ReelsVideoPage(
     onToggleDataSaver: () -> Unit = {},
     playbackSpeed: Float = 1f,
     onPlaybackSpeedChange: ((Float) -> Unit)? = null,
+    preferredAudioLanguage: String = SourcePreferences.REELS_TRACK_AUTO,
+    preferredSubtitleMode: String = SourcePreferences.REELS_TRACK_AUTO,
+    trackSelectionCommand: ReelsTrackSelectionCommand? = null,
+    onTrackCommandConsumed: (Long) -> Unit = {},
+    onTracksChanged: (ReelsTracksSnapshot) -> Unit = {},
+    onOpenTracks: ((ReelsTracksDialogTab) -> Unit)? = null,
     sleepTimerValue: String = "Выкл",
     onCycleSleepTimer: () -> Unit = {},
     offlineUsedText: String = "",
@@ -333,6 +343,9 @@ fun ReelsVideoPage(
     val effectiveDrawerOpen = drawerOpen || isDeckOpen
     val currentEffectiveDrawerOpen by rememberUpdatedState(effectiveDrawerOpen)
     var qualityDialogMode by remember(item.id) { mutableStateOf<ReelsQualityDialogMode?>(null) }
+    var tracksSnapshot by remember(item.id) { mutableStateOf(ReelsTracksSnapshot()) }
+    var portraitMetaHeightPx by remember(item.id) { mutableIntStateOf(0) }
+    var landscapeMetaHeightPx by remember(item.id) { mutableIntStateOf(0) }
     // Persistent Pinch-to-Zoom state (1x..4x) + pan offset; kept across finger lifts like a
     // pro video player and reset when switching reels or toggling Fit/Fill aspect mode.
     val zoomScale = remember(item.id) { Animatable(1f) }
@@ -1406,6 +1419,43 @@ fun ReelsVideoPage(
                 headers = headers,
                 playbackHeadersProvider = playbackHeadersProvider,
                 webUrl = item.webUrl,
+                isLandscape = isLandscape,
+                preferredAudioLanguage = preferredAudioLanguage,
+                preferredSubtitleMode = preferredSubtitleMode,
+                trackSelectionCommand = trackSelectionCommand,
+                onTrackCommandConsumed = onTrackCommandConsumed,
+                onTracksChanged = { snapshot ->
+                    tracksSnapshot = snapshot
+                    onTracksChanged(snapshot)
+                },
+                subtitleBottomPadding = run {
+                    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val safeBottom = maxOf(navBottom, 26.dp)
+                    val densityLocal = LocalDensity.current
+                    val hudVisible = effectiveChromeVisible && !scrubMetaState.isActive && !effectiveDrawerOpen
+                    when {
+                        isInPictureInPicture -> 8.dp
+                        isLandscape && hudVisible -> {
+                            val metaDp = with(densityLocal) { landscapeMetaHeightPx.toDp() }
+                            if (metaDp > 0.dp) (86.dp + metaDp + 10.dp).coerceAtMost(168.dp) else 118.dp
+                        }
+                        isLandscape -> 24.dp
+                        hudVisible -> {
+                            val metaDp = with(densityLocal) { portraitMetaHeightPx.toDp() }
+                            safeBottom + 48.dp + metaDp + 12.dp
+                        }
+                        else -> safeBottom + 20.dp
+                    }
+                },
+                subtitleEndPadding = if (!isLandscape && effectiveChromeVisible && !scrubMetaState.isActive &&
+                    !effectiveDrawerOpen
+                ) {
+                    80.dp
+                } else if (isLandscape) {
+                    56.dp
+                } else {
+                    16.dp
+                },
                 modifier = Modifier.fillMaxSize(),
             )
         }
@@ -1665,6 +1715,11 @@ fun ReelsVideoPage(
                         },
                         onCloseDrawer = { drawerOpen = false },
                         onOpenQualityDialog = { mode -> qualityDialogMode = mode },
+                        tracks = tracksSnapshot,
+                        preferredAudioLanguage = preferredAudioLanguage,
+                        preferredSubtitleMode = preferredSubtitleMode,
+                        onOpenTracks = { tab -> onOpenTracks?.invoke(tab) },
+                        onLandscapeMetaHeightPxChanged = { landscapeMetaHeightPx = it },
                         onOpenHideDialog = {
                             drawerOpen = false
                             showHideDialog = true
@@ -1761,6 +1816,7 @@ fun ReelsVideoPage(
                         onCreatorClick = onCreatorClick,
                         onSourceBadgeClick = onSourceBadgeClick,
                         onRequestSeek = ::requestSeek,
+                        onBottomMetaHeightPxChanged = { portraitMetaHeightPx = it },
                         onScrubStart = onScrubStart,
                         onScrubStateChange = { state ->
                             scrubProgressState.floatValue = state.progress
@@ -2170,6 +2226,11 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
     onOpenDrawer: (Int) -> Unit,
     onCloseDrawer: () -> Unit,
     onOpenQualityDialog: (ReelsQualityDialogMode) -> Unit,
+    tracks: ReelsTracksSnapshot,
+    preferredAudioLanguage: String,
+    preferredSubtitleMode: String,
+    onOpenTracks: (ReelsTracksDialogTab) -> Unit,
+    onLandscapeMetaHeightPxChanged: (Int) -> Unit,
     onOpenHideDialog: () -> Unit,
     onBack: () -> Unit,
     onToggleChrome: () -> Unit,
@@ -2270,7 +2331,8 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
                 .padding(
                     start = 16.dp,
                     bottom = 86.dp,
-                ),
+                )
+                .onSizeChanged { onLandscapeMetaHeightPxChanged(it.height) },
         )
     }
 
@@ -2294,6 +2356,42 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
                     onOpenQualityDialog(ReelsQualityDialogMode.VIDEO)
                 }
             },
+            audioLabel = if (tracks.hasMultipleAudio || preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO) {
+                tracks.selectedAudio?.compactBadgeCode()
+                    ?: preferredAudioLanguage
+                        .takeIf { it != SourcePreferences.REELS_TRACK_AUTO }
+                        ?.substringBefore('-')
+                        ?.take(3)
+                        ?.uppercase(Locale.ROOT)
+                    ?: stringResource(MR.strings.reels_cc_auto_short)
+            } else {
+                null
+            },
+            audioActive = preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO ||
+                tracks.hasManualAudioOverride,
+            onAudioClick = { onOpenTracks(ReelsTracksDialogTab.AUDIO) },
+            subtitleLabel = if (tracks.hasSubtitles || preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO) {
+                if (preferredSubtitleMode == SourcePreferences.REELS_TRACK_OFF || tracks.isTextDisabled) {
+                    stringResource(MR.strings.reels_off_short)
+                } else {
+                    tracks.selectedText?.compactBadgeCode()
+                        ?: preferredSubtitleMode
+                            .takeIf { it != SourcePreferences.REELS_TRACK_AUTO }
+                            ?.substringBefore('-')
+                            ?.take(3)
+                            ?.uppercase(Locale.ROOT)
+                        ?: stringResource(MR.strings.reels_cc_auto_short)
+                }
+            } else {
+                null
+            },
+            subtitleActive = preferredSubtitleMode != SourcePreferences.REELS_TRACK_OFF &&
+                !tracks.isTextDisabled && (
+                    tracks.selectedText != null ||
+                        preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO ||
+                        tracks.hasManualTextOverride
+                    ),
+            onSubtitlesClick = { onOpenTracks(ReelsTracksDialogTab.SUBTITLES) },
             isCropMode = isCropMode,
             onToggleCropMode = {
                 onScrubStart()
@@ -2352,6 +2450,13 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
             qualityLabel = qualityEntryLabel,
             onOpenQualityVideo = { onOpenQualityDialog(ReelsQualityDialogMode.VIDEO) },
             onOpenQualityDefault = { onOpenQualityDialog(ReelsQualityDialogMode.GLOBAL) },
+            tracks = tracks,
+            preferredAudioLanguage = preferredAudioLanguage,
+            preferredSubtitleMode = preferredSubtitleMode,
+            onOpenTracks = { tab ->
+                onCloseDrawer()
+                onOpenTracks(tab)
+            },
             isCropMode = isCropMode,
             onToggleCropMode = {
                 onScrubStart()
@@ -2448,6 +2553,7 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
     onCreatorClick: ((String) -> Unit)?,
     onSourceBadgeClick: (() -> Unit)?,
     onRequestSeek: (Float, Boolean) -> Unit,
+    onBottomMetaHeightPxChanged: (Int) -> Unit = {},
     onScrubStart: () -> Unit,
     onScrubStateChange: (ReelsScrubUiState) -> Unit,
 ) {
@@ -2616,7 +2722,10 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
                 end = 80.dp,
                 bottom = controlsBottomPadding,
             )
-            .onSizeChanged { bottomMetaHeightPx = it.height },
+            .onSizeChanged {
+                bottomMetaHeightPx = it.height
+                onBottomMetaHeightPxChanged(it.height)
+            },
     ) {
         AnimatedVisibility(
             visible = effectiveChromeVisible && !scrubMetaState.isActive && !effectiveDrawerOpen,

@@ -79,9 +79,9 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.OfflinePin
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Share
@@ -89,7 +89,9 @@ import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.Download
@@ -148,11 +150,13 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.components.auroraMenuRimLightBrush
 import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.LocalAuroraColors
 import eu.kanade.tachiyomi.animesource.model.ShortVideoItem
+import eu.kanade.tachiyomi.ui.reels.player.ReelsTracksSnapshot
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
@@ -183,6 +187,9 @@ data class ReelsApertureDeckState(
     val isHdQuality: Boolean = true,
     val qualityModeEnabled: Boolean = false,
     val qualityLabel: String? = null,
+    val tracks: ReelsTracksSnapshot = ReelsTracksSnapshot(),
+    val preferredAudioLanguage: String = SourcePreferences.REELS_TRACK_AUTO,
+    val preferredSubtitleMode: String = SourcePreferences.REELS_TRACK_AUTO,
     val playbackSpeed: Float = 1.0f,
     val isCropMode: Boolean = false,
     val isAutoAdvance: Boolean = true,
@@ -230,6 +237,7 @@ data class ReelsApertureDeckState(
 class ReelsApertureDeckActions(
     val onDismiss: () -> Unit,
     val onQualityClick: () -> Unit = {},
+    val onOpenTracks: ((ReelsTracksDialogTab) -> Unit)? = null,
     val onSelectSpeed: (Float) -> Unit = {},
     val onToggleCrop: () -> Unit = {},
     val onToggleAutoAdvance: () -> Unit = {},
@@ -905,7 +913,13 @@ private fun SpatialPlayerBentoTab(
                                     if (!state.isLandscape) {
                                         Modifier.border(
                                             width = if (cinema.isEInk) 1.dp else 0.75.dp,
-                                            color = if (cinema.isEInk) cinema.sheetBorder else Color.White.copy(alpha = 0.14f),
+                                            color = if (cinema.isEInk) {
+                                                cinema.sheetBorder
+                                            } else {
+                                                Color.White.copy(
+                                                    alpha = 0.14f,
+                                                )
+                                            },
                                             shape = rotShape,
                                         )
                                     } else {
@@ -1036,6 +1050,76 @@ private fun SpatialPlayerBentoTab(
                 },
                 modifier = Modifier.weight(1f),
             )
+        }
+
+        // Audio & Subtitles pair (only surfaced when stream exposes multi-audio or subtitle tracks)
+        val openTracks = actions.onOpenTracks
+        val showAudioPill = openTracks != null && (
+            state.tracks.hasMultipleAudio ||
+                state.preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO
+            )
+        val showSubPill = openTracks != null && (
+            state.tracks.hasSubtitles ||
+                state.preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO
+            )
+        if (openTracks != null && (showAudioPill || showSubPill)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (showAudioPill) {
+                    val audioActive = state.preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO ||
+                        state.tracks.hasManualAudioOverride
+                    val audioCode = state.tracks.selectedAudio?.compactBadgeCode()
+                        ?: state.preferredAudioLanguage
+                            .takeIf { it != SourcePreferences.REELS_TRACK_AUTO }
+                            ?.substringBefore('-')
+                            ?.take(3)
+                            ?.uppercase(Locale.ROOT)
+                        ?: stringResource(MR.strings.reels_cc_auto_short)
+                    SpatialUtilPill(
+                        icon = Icons.Outlined.Audiotrack,
+                        label = "${stringResource(MR.strings.reels_audio_short)} · $audioCode",
+                        active = audioActive,
+                        cinema = cinema,
+                        onClick = {
+                            haptics.tap()
+                            openTracks(ReelsTracksDialogTab.AUDIO)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                if (showSubPill) {
+                    val isSubOff = state.preferredSubtitleMode == SourcePreferences.REELS_TRACK_OFF ||
+                        state.tracks.isTextDisabled
+                    val subActive = !isSubOff && (
+                        state.tracks.selectedText != null ||
+                            state.preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO ||
+                            state.tracks.hasManualTextOverride
+                        )
+                    val subCode = when {
+                        isSubOff -> stringResource(MR.strings.reels_off_short)
+                        else -> state.tracks.selectedText?.compactBadgeCode()
+                            ?: state.preferredSubtitleMode
+                                .takeIf { it != SourcePreferences.REELS_TRACK_AUTO }
+                                ?.substringBefore('-')
+                                ?.take(3)
+                                ?.uppercase(Locale.ROOT)
+                            ?: stringResource(MR.strings.reels_cc_auto_short)
+                    }
+                    SpatialUtilPill(
+                        icon = Icons.Outlined.ClosedCaption,
+                        label = "${stringResource(MR.strings.reels_subtitles_short)} · $subCode",
+                        active = subActive,
+                        cinema = cinema,
+                        onClick = {
+                            haptics.tap()
+                            openTracks(ReelsTracksDialogTab.SUBTITLES)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
         }
 
         // Bottom Thumb Action Dock: Download / Share / Hide
@@ -1202,7 +1286,7 @@ private fun SpatialHeroSpeedDeck(
                     ) {
                         Text(
                             text = formatVernierTickLabel(preset).let {
-                                if (it.endsWith("×")) it else "${it}×"
+                                if (it.endsWith("×")) it else "$it×"
                             },
                             color = if (selected) cinema.onAccent else cinema.textSecondary,
                             fontSize = 11.5.sp,
@@ -2093,58 +2177,58 @@ private fun SpeedVernierDial(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (showHeader) {
-        // Header row: label on left, pulsing tnum badge on right (tap to reset to 1.0x)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = stringResource(MR.strings.reels_drawer_section_playback_speed),
-                color = colors.textSecondary,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = 0.7.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Box(
+            // Header row: label on left, pulsing tnum badge on right (tap to reset to 1.0x)
+            Row(
                 modifier = Modifier
-                    .graphicsLayer {
-                        val s = badgeScale.value
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(badgeBg, RoundedCornerShape(8.dp))
-                    .eInkBorder(colors, RoundedCornerShape(8.dp))
-                    .clickable(role = Role.Button) {
-                        if (!isDefaultSpeed) {
-                            if (!isEInk) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            }
-                            onSelectSpeed(1.0f)
-                        } else {
-                            haptics.tap()
-                        }
-                    }
-                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                contentAlignment = Alignment.Center,
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = formatSpeedBadge(currentSpeed),
-                    color = badgeTextColor,
-                    fontSize = 11.5.sp,
+                    text = stringResource(MR.strings.reels_drawer_section_playback_speed),
+                    color = colors.textSecondary,
+                    fontSize = 10.sp,
                     fontWeight = FontWeight.Bold,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
+                    letterSpacing = 0.7.sp,
                     maxLines = 1,
-                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
                 )
+
+                Box(
+                    modifier = Modifier
+                        .graphicsLayer {
+                            val s = badgeScale.value
+                            scaleX = s
+                            scaleY = s
+                        }
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(badgeBg, RoundedCornerShape(8.dp))
+                        .eInkBorder(colors, RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button) {
+                            if (!isDefaultSpeed) {
+                                if (!isEInk) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                                onSelectSpeed(1.0f)
+                            } else {
+                                haptics.tap()
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = formatSpeedBadge(currentSpeed),
+                        color = badgeTextColor,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
             }
-        }
         }
 
         // Interactive Leica Vernier Ruler
