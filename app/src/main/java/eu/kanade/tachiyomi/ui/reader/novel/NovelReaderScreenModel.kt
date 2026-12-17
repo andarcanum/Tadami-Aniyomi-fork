@@ -1005,6 +1005,10 @@ class NovelReaderScreenModel(
     private var initialProgressIndex: Int = 0
     private var hasProgressChanged: Boolean = false
     private var nextChapterPrefetchJob: Job? = null
+    private var nextChapterImagePrefetchJob: Job? = null
+    private var nextChapterImagePrefetchTargetId: Long? = null
+    private val nextChapterImagePrefetchLock = Any()
+    private val completedImagePrefetchIds = java.util.concurrent.ConcurrentHashMap.newKeySet<Long>()
 
     /**
      * Chapter currently owned by this screen model. It starts as the chapter the screen was opened
@@ -1592,6 +1596,13 @@ class NovelReaderScreenModel(
                             )
                             if (!nowLocal) return@runCatching
                         }
+                        scheduleAdjacentChapterImagePrefetch(
+                            novel = novel,
+                            chapter = nextChapter,
+                            source = source,
+                            prefetchEnabled = settings.prefetchNextChapter,
+                            cacheReadChapters = cacheReadChapters,
+                        )
                         ttsChapterRepository.loadChapterSnapshot(nextChapter.id)
                     }
                     putSeamlessSnapshotCache(nextSnapshot)
@@ -1671,13 +1682,21 @@ class NovelReaderScreenModel(
                 // Polite delay to prevent burst request collisions on rate-sensitive hosts (e.g. NovelUpdates /extnu/)
                 kotlinx.coroutines.delay(2000L)
                 val state = mutableState.value as? State.Success ?: return@runCatching
+                val cacheReadChapters = novelReaderPreferences.cacheReadChapters().get()
                 val prefetched = contentPrefetchService.prefetchNovelChapterText(
                     prefetchEnabled = state.readerSettings.prefetchNextChapter,
                     novel = novel,
                     chapter = nextChapter,
                     source = source,
                     downloadManager = novelDownloadManager,
-                    cacheReadChapters = novelReaderPreferences.cacheReadChapters().get(),
+                    cacheReadChapters = cacheReadChapters,
+                )
+                scheduleAdjacentChapterImagePrefetch(
+                    novel = novel,
+                    chapter = nextChapter,
+                    source = source,
+                    prefetchEnabled = state.readerSettings.prefetchNextChapter,
+                    cacheReadChapters = cacheReadChapters,
                 )
                 if (prefetched && state.readerSettings.seamlessChapterTransition &&
                     !bookController.isBookRuntimeActive()
@@ -1692,6 +1711,88 @@ class NovelReaderScreenModel(
             }
         }
     }
+    private fun cancelNextChapterImagePrefetch() {
+        synchronized(nextChapterImagePrefetchLock) {
+            nextChapterImagePrefetchJob?.cancel()
+            nextChapterImagePrefetchJob = null
+            nextChapterImagePrefetchTargetId = null
+        }
+    }
+
+    private fun scheduleAdjacentChapterImagePrefetch(
+        novel: Novel,
+        chapter: NovelChapter,
+        source: eu.kanade.tachiyomi.novelsource.NovelSource,
+        prefetchEnabled: Boolean,
+        cacheReadChapters: Boolean,
+    ) {
+        if (!prefetchEnabled) return
+        if (!contentPrefetchService.canPrefetch()) return
+        if (completedImagePrefetchIds.contains(chapter.id)) return
+
+        synchronized(nextChapterImagePrefetchLock) {
+            if (nextChapterImagePrefetchTargetId == chapter.id && nextChapterImagePrefetchJob?.isActive == true) {
+                return
+            }
+            nextChapterImagePrefetchJob?.cancel()
+            nextChapterImagePrefetchTargetId = chapter.id
+            nextChapterImagePrefetchJob = screenModelScope.launch(Dispatchers.IO) {
+                val currentJob = kotlin.coroutines.coroutineContext[Job]
+                try {
+                    if (novelDownloadManager.isChapterDownloaded(novel, chapter.id)) {
+                        completedImagePrefetchIds.add(chapter.id)
+                        return@launch
+                    }
+                    val html = contentPrefetchService.getCachedNovelChapterText(
+                        chapter = chapter,
+                        cacheReadChapters = cacheReadChapters,
+                    ) ?: return@launch
+                    val pluginSite = (source as? eu.kanade.tachiyomi.source.novel.NovelSiteSource)?.siteUrl
+                    val chapterWebUrl = resolveNovelChapterWebUrlForSource(
+                        source = source,
+                        chapterUrl = chapter.url,
+                        novelUrl = novel.url,
+                        pluginSite = pluginSite,
+                    )
+                    val models = eu.kanade.tachiyomi.data.download.novel.extractChapterImageUrls(
+                        rawText = html,
+                        chapterWebUrl = chapterWebUrl,
+                        novelUrl = novel.url,
+                        pluginSite = pluginSite,
+                    )
+                        .asSequence()
+                        .filterNot {
+                            it.startsWith("file://", ignoreCase = true) ||
+                                it.startsWith("data:image/", ignoreCase = true)
+                        }
+                        .mapNotNull { url ->
+                            eu.kanade.presentation.reader.novel.resolveChapterImageModel(url, pluginSite)
+                        }
+                        .distinct()
+                        .toList()
+                    if (models.isNotEmpty()) {
+                        eu.kanade.presentation.reader.novel.NovelChapterImagePrefetcher.prefetchBackground(
+                            context = application,
+                            imageModels = models,
+                        )
+                    }
+                    completedImagePrefetchIds.add(chapter.id)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    logcat(LogPriority.DEBUG, e) { "Next chapter image prefetch skipped for chapter=${chapter.id}" }
+                } finally {
+                    synchronized(nextChapterImagePrefetchLock) {
+                        if (nextChapterImagePrefetchJob == currentJob) {
+                            nextChapterImagePrefetchJob = null
+                            nextChapterImagePrefetchTargetId = null
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun maybeAutoStartGeminiTranslation(settings: NovelReaderSettings) =
         translationController.maybeAutoStartGeminiTranslation(settings)
     private fun findNextChapter(currentChapter: NovelChapter): NovelChapter? {
@@ -2544,6 +2645,7 @@ class NovelReaderScreenModel(
         loadChapterJob?.cancel()
         settingsJob?.cancel()
         nextChapterPrefetchJob?.cancel()
+        cancelNextChapterImagePrefetch()
         seamlessAdjacentPreloadJob?.cancel()
         synchronized(seamlessSnapshotCache) { seamlessSnapshotCache.clear() }
         currentChapterSnapshot = null
@@ -2598,6 +2700,7 @@ class NovelReaderScreenModel(
         adjacentJaomixPageJob = null
         nextChapterPrefetchJob?.cancel()
         nextChapterPrefetchJob = null
+        cancelNextChapterImagePrefetch()
         seamlessAdjacentPreloadJob?.cancel()
         seamlessAdjacentPreloadJob = null
         previousChapterPreview = null

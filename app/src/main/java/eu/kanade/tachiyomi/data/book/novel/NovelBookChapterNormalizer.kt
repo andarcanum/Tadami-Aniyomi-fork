@@ -163,6 +163,7 @@ object NovelBookChapterNormalizer {
     ): NovelBookNormalizedSection {
         val document = Jsoup.parseBodyFragment(rawHtml.normalizeStructuredChapterPayload())
         document.outputSettings().prettyPrint(false)
+        convertSvgImagesToImg(document)
         document.select(REMOVED_SELECTOR).remove()
         // Sources that reference images by relative paths would break the merged book: a section can
         // span chapters (no single base URL for the WebView) and the native blocks are compiled
@@ -192,6 +193,45 @@ object NovelBookChapterNormalizer {
             charCount = charCount,
             blockCount = section.children().size,
         )
+    }
+
+    private fun convertSvgImagesToImg(document: Document) {
+        document.select("svg").forEach { svg ->
+            if (svg.root() !== document) return@forEach
+            val images = svg.select("image")
+            if (images.isEmpty()) return@forEach
+            val svgAlt = svg.attr("aria-label").trim()
+                .ifBlank { svg.selectFirst("title")?.text()?.trim().orEmpty() }
+            var insertedAny = false
+            images.forEach { image ->
+                val rawHref = pickSvgImageHref(image) ?: return@forEach
+                val img = Element("img").attr("src", rawHref)
+                val alt = image.attr("aria-label").trim().ifBlank { svgAlt }
+                if (alt.isNotEmpty()) {
+                    img.attr("alt", alt)
+                }
+                svg.before(img)
+                insertedAny = true
+            }
+            if (insertedAny) {
+                svg.remove()
+            }
+        }
+    }
+
+    private fun pickSvgImageHref(image: Element): String? {
+        val candidates = listOf(image.attr("href"), image.attr("xlink:href"))
+            .asSequence()
+            .map { it.trim() }
+            .filter { candidate ->
+                candidate.isNotEmpty() &&
+                    !candidate.startsWith("javascript:", ignoreCase = true) &&
+                    !candidate.startsWith("about:", ignoreCase = true) &&
+                    !candidate.startsWith("blob:", ignoreCase = true)
+            }
+            .toList()
+        candidates.firstOrNull { !it.startsWith("data:", ignoreCase = true) }?.let { return it }
+        return candidates.firstOrNull { it.startsWith("data:image/", ignoreCase = true) }
     }
 
     private fun appendBlock(section: Element, block: Element, offset: Int): Int {

@@ -451,6 +451,141 @@ class NovelChapterImageDownloaderTest {
         }
     }
 
+    @Test
+    fun `downloads single optimal srcset candidate and aliases variants with fallback`() {
+        runBlocking<Unit> {
+            val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val jpegMagic = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 9, 8)
+            val requested = java.util.Collections.synchronizedList(mutableListOf<String>())
+            val downloader = NovelChapterImageDownloader(
+                imageStore = store,
+                httpImageFetcher = { url, _ ->
+                    requested += url
+                    if (url.endsWith("fb2.jpg")) null else FetchedChapterImage(jpegMagic, "image/jpeg")
+                },
+            )
+            val html = """
+                <img src="https://cdn.example.com/w-small.jpg"
+                     srcset="https://cdn.example.com/w480.jpg 480w, https://cdn.example.com/w1280.jpg 1280w, https://cdn.example.com/w2400.jpg 2400w" />
+                <img srcset="https://cdn.example.com/x1.jpg 1x, https://cdn.example.com/x2.jpg 2x, https://cdn.example.com/x3.jpg 3x, https://cdn.example.com/x4.jpg 4x" />
+                <img srcset="https://cdn.example.com/fb1.jpg 1x, https://cdn.example.com/fb2.jpg 2x" />
+            """.trimIndent()
+
+            val result = downloader.downloadChapterImages(
+                novel = Novel.create().copy(id = 1L, source = 10L),
+                chapter = NovelChapter.create().copy(id = 20L, novelId = 1L, url = "/c20"),
+                rawText = html,
+            )
+
+            result.totalImages shouldBe 3
+            result.downloadedImages shouldBe 3
+            synchronized(requested) { requested.toSet() } shouldBe setOf(
+                "https://cdn.example.com/w1280.jpg",
+                "https://cdn.example.com/x3.jpg",
+                "https://cdn.example.com/fb2.jpg",
+                "https://cdn.example.com/fb1.jpg",
+            )
+            store.hasUrl("https://cdn.example.com/w-small.jpg") shouldBe true
+            store.hasUrl("https://cdn.example.com/w480.jpg") shouldBe true
+            store.hasUrl("https://cdn.example.com/w2400.jpg") shouldBe true
+            store.hasUrl("https://cdn.example.com/x1.jpg") shouldBe true
+            store.hasUrl("https://cdn.example.com/x3.jpg") shouldBe true
+            store.hasUrl("https://cdn.example.com/x4.jpg") shouldBe true
+            store.hasUrl("https://cdn.example.com/fb1.jpg") shouldBe true
+            store.hasUrl("https://cdn.example.com/fb2.jpg") shouldBe true
+            store.getTotalSize() shouldBe (jpegMagic.size * 3).toLong()
+        }
+    }
+
+    @Test
+    fun `extractChapterImageUrls skips video audio sources and preserves picture blob across chapters`() {
+        runBlocking<Unit> {
+            val html = """
+                <picture>
+                    <source srcset="https://cdn.example.com/art.webp" />
+                    <img src="https://cdn.example.com/art.jpg" />
+                </picture>
+                <video><source src="https://cdn.example.com/v.mp4" /></video>
+                <audio><source src="https://cdn.example.com/a.mp3" /></audio>
+            """.trimIndent()
+            extractChapterImageUrls(html, null, "", null) shouldBe listOf(
+                "https://cdn.example.com/art.webp",
+                "https://cdn.example.com/art.jpg",
+            )
+
+            val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val jpegMagic = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 5)
+            val downloader = NovelChapterImageDownloader(
+                imageStore = store,
+                httpImageFetcher = { _, _ -> FetchedChapterImage(jpegMagic, "image/jpeg") },
+            )
+            val novel = Novel.create().copy(id = 1L, source = 10L)
+            val ch1 = downloader.downloadChapterImages(novel, NovelChapter.create().copy(id = 30L, novelId = 1L), html)
+            val ch2 = downloader.downloadChapterImages(
+                novel,
+                NovelChapter.create().copy(id = 31L, novelId = 1L),
+                """<img src="https://cdn.example.com/art.jpg" />""",
+            )
+            ch1.totalImages shouldBe 1
+            ch1.downloadedImages shouldBe 1
+            ch2.totalImages shouldBe 1
+            ch2.downloadedImages shouldBe 1
+
+            store.deleteChapters(1L, listOf(30L))
+            store.hasUrl("https://cdn.example.com/art.jpg") shouldBe true
+        }
+    }
+
+    @Test
+    fun `prefers standard picture source over avif type and keeps avif as fallback`() {
+        runBlocking<Unit> {
+            val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val jpegMagic = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 4, 2)
+            val avifMagic = byteArrayOf(
+                0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70,
+                0x61, 0x76, 0x69, 0x66, 0x00, 0x00, 0x00, 0x00,
+            )
+            val requested = java.util.Collections.synchronizedList(mutableListOf<String>())
+            val downloader = NovelChapterImageDownloader(
+                imageStore = store,
+                httpImageFetcher = { url, _ ->
+                    requested += url
+                    when {
+                        url.endsWith("ok.jpg") -> FetchedChapterImage(jpegMagic, "image/jpeg")
+                        url.endsWith("only.avif") -> FetchedChapterImage(avifMagic, "image/avif")
+                        else -> null
+                    }
+                },
+            )
+            val html = """
+                <picture>
+                    <source type="image/avif" srcset="https://cdn.example.com/ok-noext" />
+                    <img src="https://cdn.example.com/ok.jpg" />
+                </picture>
+                <picture>
+                    <source type="image/avif" srcset="https://cdn.example.com/only.avif" />
+                    <img src="https://cdn.example.com/missing.jpg" />
+                </picture>
+            """.trimIndent()
+
+            val result = downloader.downloadChapterImages(
+                novel = Novel.create().copy(id = 1L, source = 10L),
+                chapter = NovelChapter.create().copy(id = 40L, novelId = 1L),
+                rawText = html,
+            )
+
+            result.totalImages shouldBe 2
+            result.downloadedImages shouldBe 2
+            synchronized(requested) { requested.toSet() } shouldBe setOf(
+                "https://cdn.example.com/ok.jpg",
+                "https://cdn.example.com/missing.jpg",
+                "https://cdn.example.com/only.avif",
+            )
+            store.findByUrl("https://cdn.example.com/ok-noext")?.mimeType shouldBe "image/jpeg"
+            store.findByUrl("https://cdn.example.com/missing.jpg")?.mimeType shouldBe "image/avif"
+        }
+    }
+
     private class FakeImageNovelSource(
         override val id: Long,
         override val siteUrl: String?,

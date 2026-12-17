@@ -141,6 +141,20 @@ internal class ContentPrefetchService(
             }
     }
 
+    fun canPrefetch(): Boolean = !environment.isPowerSaveMode() && environment.hasActiveNetwork()
+
+    suspend fun getCachedNovelChapterText(
+        chapter: NovelChapter,
+        cacheReadChapters: Boolean,
+    ): String? {
+        val prefetched = NovelReaderChapterPrefetchCache.get(chapter.id)
+            ?.takeIf { it.isNotBlank() && !CloudflareChallengeDetector.hasChallengeMarkers(it) }
+        if (prefetched != null) return prefetched
+        if (!cacheReadChapters) return null
+        return NovelReaderChapterDiskCacheStore.get(chapter.id)
+            ?.takeIf { it.isNotBlank() && !CloudflareChallengeDetector.hasChallengeMarkers(it) }
+    }
+
     suspend fun hasCachedNovelChapterText(
         novel: Novel,
         chapter: NovelChapter,

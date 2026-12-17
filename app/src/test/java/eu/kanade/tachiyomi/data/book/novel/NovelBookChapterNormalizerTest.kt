@@ -172,4 +172,37 @@ class NovelBookChapterNormalizerTest {
         val rootBlocks = root.children()
         rootBlocks[rootBlocks.size - 1].text() shouldBe "Safe"
     }
+
+    @Test
+    fun `converts svg image elements to img preserving order alt and absolutized urls`() {
+        val raw = """
+            <div>
+                <svg aria-label="Cover Art">
+                    <defs><rect width="10" height="10" /></defs>
+                    <image xlink:href="../images/01.jpg" /><image href="https://cdn.example.com/02.png" aria-label="Second" />
+                    <svg><image href="javascript:alert(1)" /></svg>
+                </svg>
+                <svg><title>Inline Title</title><image href="data:image/png;base64,AAAA" /></svg>
+                <svg><path d="M0 0 L10 10" /></svg>
+            </div>
+        """.trimIndent()
+
+        val section = NovelBookChapterNormalizer.normalize(
+            rawHtml = raw,
+            chapterId = 9L,
+            chapterName = "Illustrations",
+            startOffset = 0,
+            chapterWebUrl = "https://site.example.com/book/ch/1.html",
+        )
+
+        section.html.contains("<svg") shouldBe false
+        section.html.contains("javascript:") shouldBe false
+        val imgs = Jsoup.parseBodyFragment(section.html).select("img")
+        imgs.map { it.attr("src") } shouldBe listOf(
+            "https://site.example.com/book/images/01.jpg",
+            "https://cdn.example.com/02.png",
+            "data:image/png;base64,AAAA",
+        )
+        imgs.map { it.attr("alt") } shouldBe listOf("Cover Art", "Second", "Inline Title")
+    }
 }

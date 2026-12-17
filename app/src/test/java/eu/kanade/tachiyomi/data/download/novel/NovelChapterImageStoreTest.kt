@@ -137,4 +137,78 @@ class NovelChapterImageStoreTest {
         store.hasUrl(svgUrl) shouldBe true
         store.findByUrl(svgUrl)?.mimeType shouldBe "image/svg+xml"
     }
+
+    @Test
+    fun `putAlias resolves through target without doubling size and preserves gc refs`() {
+        val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+        val targetUrl = "https://cdn.example.com/art-2x.jpg"
+        val aliasUrl = "https://cdn.example.com/art-1x.jpg"
+        val bytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1, 2, 3, 4)
+
+        val targetHash = store.putImage(targetUrl, bytes, "image/jpeg")!!
+        val aliasHash = store.putAlias(aliasUrl, targetHash)!!
+        store.replaceChapterRefs(novelId = 1L, chapterId = 10L, hashes = setOf(targetHash, aliasHash))
+
+        store.hasUrl(aliasUrl) shouldBe true
+        store.findByUrl(aliasUrl)?.mimeType shouldBe "image/jpeg"
+        store.resolveStoredHashes(aliasUrl) shouldBe listOf(targetHash, aliasHash)
+        store.getNovelSize(1L) shouldBe bytes.size.toLong()
+        store.getTotalSize() shouldBe bytes.size.toLong()
+
+        // Chapter 2 also references both hashes from resolveStoredHashes; deleting chapter 1 keeps blob.
+        store.replaceChapterRefs(novelId = 1L, chapterId = 11L, hashes = store.resolveStoredHashes(aliasUrl)!!.toSet())
+        store.deleteChapters(novelId = 1L, chapterIds = listOf(10L))
+        store.findByUrl(aliasUrl)?.mimeType shouldBe "image/jpeg"
+
+        // Deleting chapter 2 prunes both blob and alias.
+        store.deleteChapters(novelId = 1L, chapterIds = listOf(11L))
+        store.hasUrl(targetUrl) shouldBe false
+        store.hasUrl(aliasUrl) shouldBe false
+        store.getTotalSize() shouldBe 0L
+    }
+
+    @Test
+    fun `alias self-heals when target blob is missing or corrupted`() {
+        val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+        val targetUrl = "https://cdn.example.com/corrupt-2x.jpg"
+        val aliasUrl = "https://cdn.example.com/corrupt-1x.jpg"
+
+        val targetHash = store.putImage(targetUrl, """{"error":"bad"}""".toByteArray(), "image/jpeg")!!
+        store.putAlias(aliasUrl, targetHash)
+
+        store.findByUrl(aliasUrl) shouldBe null
+        store.hasUrl(aliasUrl) shouldBe false
+        store.hasUrl(targetUrl) shouldBe false
+
+        // Missing target blob also cleans up alias.
+        store.putAlias("https://cdn.example.com/dangling.jpg", "deadbeef".repeat(8))
+        store.hasUrl("https://cdn.example.com/dangling.jpg") shouldBe false
+    }
+
+    @Test
+    fun `overwritten alias keeps new target alive for older chapter and prunes it once unreferenced`() {
+        val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+        val bytes2 = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 2, 2)
+        val bytes3 = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 3, 3, 3)
+
+        val h2x = store.putImage("https://cdn.example.com/img-2x.jpg", bytes2, "image/jpeg")!!
+        val h1x = store.putAlias("https://cdn.example.com/img-1x.jpg", h2x)!!
+        store.replaceChapterRefs(novelId = 1L, chapterId = 1L, hashes = setOf(h2x, h1x))
+
+        // Chapter 2 overwrites img-1x.jpg alias to point at img-3x.jpg.
+        val h3x = store.putImage("https://cdn.example.com/img-3x.jpg", bytes3, "image/jpeg")!!
+        store.putAlias("https://cdn.example.com/img-1x.jpg", h3x)
+        store.replaceChapterRefs(novelId = 1L, chapterId = 2L, hashes = setOf(h3x, h1x))
+
+        // Deleting chapter 2 must keep h3x alive because chapter 1's h1x.alias now targets h3x.
+        store.deleteChapters(novelId = 1L, chapterIds = listOf(2L))
+        store.findByUrl("https://cdn.example.com/img-1x.jpg")?.file?.readBytes()?.size shouldBe bytes3.size
+
+        // Deleting chapter 1 must prune h2x, h1x.alias, and the now-unreferenced h3x blob.
+        store.deleteChapters(novelId = 1L, chapterIds = listOf(1L))
+        store.hasUrl("https://cdn.example.com/img-1x.jpg") shouldBe false
+        store.hasUrl("https://cdn.example.com/img-2x.jpg") shouldBe false
+        store.hasUrl("https://cdn.example.com/img-3x.jpg") shouldBe false
+        store.getTotalSize() shouldBe 0L
+    }
 }

@@ -11,9 +11,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal object NovelChapterImagePrefetcher {
     private val limitedDispatcher by lazy { Dispatchers.IO.limitedParallelism(2) }
+    private val backgroundDispatcher by lazy { Dispatchers.IO.limitedParallelism(1) }
+    internal const val MAX_BACKGROUND_IMAGES = 8
+    internal const val BACKGROUND_PREFETCH_TIMEOUT_MS = 30_000L
 
     suspend fun prefetch(
         context: Context,
@@ -29,6 +33,26 @@ internal object NovelChapterImagePrefetcher {
                     prefetchSingleModel(context, model)
                 }
             }.awaitAll()
+        }
+    }
+
+    suspend fun prefetchBackground(
+        context: Context,
+        imageModels: List<Any>,
+        maxImages: Int = MAX_BACKGROUND_IMAGES,
+        timeoutMillis: Long = BACKGROUND_PREFETCH_TIMEOUT_MS,
+    ) {
+        val limit = maxImages.coerceAtLeast(0)
+        if (limit == 0 || imageModels.isEmpty()) return
+        val models = imageModels.distinct().take(limit)
+        if (models.isEmpty()) return
+
+        withTimeoutOrNull(timeoutMillis) {
+            withContext(backgroundDispatcher) {
+                models.forEach { model ->
+                    prefetchSingleModel(context, model)
+                }
+            }
         }
     }
 

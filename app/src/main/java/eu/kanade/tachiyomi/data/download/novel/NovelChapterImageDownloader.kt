@@ -40,6 +40,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.Collections
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.coroutineContext
 
 data class NovelChapterImageDownloadResult(
@@ -51,6 +52,7 @@ data class NovelChapterImageDownloadResult(
 internal data class ExtractedChapterImages(
     val urls: List<String>,
     val hasReadableText: Boolean,
+    val groups: List<List<String>> = urls.map { listOf(it) },
 )
 
 data class FetchedChapterImage(
@@ -71,14 +73,7 @@ class NovelChapterImageDownloader(
 
     private val downloadSemaphore = Semaphore(maxConcurrentImages.coerceAtLeast(1))
 
-    internal fun mightContainImages(rawText: String): Boolean {
-        if (rawText.isBlank()) return false
-        return rawText.contains("<img", ignoreCase = true) ||
-            rawText.contains("<picture", ignoreCase = true) ||
-            rawText.contains("<source", ignoreCase = true) ||
-            rawText.contains("<image", ignoreCase = true) ||
-            looksLikeStructuredPayload(rawText)
-    }
+    internal fun mightContainImages(rawText: String): Boolean = mightContainNovelImages(rawText)
 
     internal fun extractChapterImages(
         rawText: String,
@@ -89,30 +84,53 @@ class NovelChapterImageDownloader(
     ): ExtractedChapterImages {
         val normalizedHtml = rawText.normalizeStructuredChapterPayload()
         val doc = Jsoup.parse(normalizedHtml)
-        val urlsByCanonical = LinkedHashMap<String, String>()
+        val primaryUrls = mutableListOf<String>()
+        val groups = mutableListOf<List<String>>()
+        val seenPrimaryCanonicals = linkedSetOf<String>()
 
-        doc.select("img, source, image").forEach { element ->
-            if (element.tagName().equals("source", ignoreCase = true)) {
+        doc.select("picture, img, source, image").forEach { element ->
+            val tag = element.tagName().lowercase(Locale.US)
+            if ((tag == "img" || tag == "source") &&
+                element.parents().any { it.tagName().equals("picture", ignoreCase = true) }
+            ) {
+                return@forEach
+            }
+            if (tag == "source") {
                 val parentTag = element.parent()?.tagName()?.lowercase(Locale.US)
                 if (parentTag == "video" || parentTag == "audio") return@forEach
             }
-            val rawUrl = parseImageUrlFromElement(element) ?: return@forEach
-            val resolvedUrl = resolveContentResourceUrl(
-                rawUrl = rawUrl,
-                chapterWebUrl = chapterWebUrl,
-                novelUrl = novelUrl,
-                pluginSite = pluginSite,
-            ) ?: return@forEach
 
-            val isSupportedScheme = resolvedUrl.startsWith("http://", ignoreCase = true) ||
-                resolvedUrl.startsWith("https://", ignoreCase = true) ||
-                NovelPluginImage.isSupported(resolvedUrl)
-            if (isSupportedScheme) {
-                val canonical = imageStore.canonicalizeUrl(resolvedUrl)
-                if (canonical.isNotEmpty() && !urlsByCanonical.containsKey(canonical)) {
-                    urlsByCanonical[canonical] = resolvedUrl
+            val rawCandidates = if (tag == "picture") {
+                collectPictureCandidates(element)
+            } else {
+                collectElementImageCandidates(element)
+            }
+            val resolvedByCanonical = LinkedHashMap<String, ImageUrlCandidate>()
+            rawCandidates.forEach { candidate ->
+                val resolvedUrl = resolveContentResourceUrl(
+                    rawUrl = candidate.url,
+                    chapterWebUrl = chapterWebUrl,
+                    novelUrl = novelUrl,
+                    pluginSite = pluginSite,
+                ) ?: return@forEach
+                val isSupportedScheme = resolvedUrl.startsWith("http://", ignoreCase = true) ||
+                    resolvedUrl.startsWith("https://", ignoreCase = true) ||
+                    NovelPluginImage.isSupported(resolvedUrl)
+                if (!isSupportedScheme) return@forEach
+                val canonical = NovelChapterImageStore.canonicalizeImageUrl(resolvedUrl)
+                if (canonical.isEmpty()) return@forEach
+                val resolvedCandidate = candidate.copy(url = resolvedUrl)
+                val existing = resolvedByCanonical[canonical]
+                if (existing == null || (existing.width == null && existing.density == null && (candidate.width != null || candidate.density != null))) {
+                    resolvedByCanonical[canonical] = resolvedCandidate
                 }
             }
+            if (resolvedByCanonical.isEmpty()) return@forEach
+
+            val primaryCanonical = resolvedByCanonical.keys.first()
+            if (!seenPrimaryCanonicals.add(primaryCanonical)) return@forEach
+            primaryUrls += resolvedByCanonical.getValue(primaryCanonical).url
+            groups += orderGroupCandidatesForDownload(resolvedByCanonical.values.toList())
         }
 
         val cleanedText = stripInvisibleWhitespace(doc.body().text())
@@ -120,8 +138,9 @@ class NovelChapterImageDownloader(
         val hasReadableText = cleanedText.isNotEmpty() &&
             !(cleanedTitle.isNotEmpty() && cleanedText.equals(cleanedTitle, ignoreCase = true))
         return ExtractedChapterImages(
-            urls = urlsByCanonical.values.toList(),
+            urls = primaryUrls,
             hasReadableText = hasReadableText,
+            groups = groups,
         )
     }
 
@@ -163,7 +182,7 @@ class NovelChapterImageDownloader(
             pluginSite = pluginSite,
             chapterName = chapter.name,
         )
-        if (extracted.urls.isEmpty()) {
+        if (extracted.groups.isEmpty()) {
             imageStore.replaceChapterRefs(novel.id, chapter.id, emptySet())
             return NovelChapterImageDownloadResult(
                 totalImages = 0,
@@ -186,38 +205,67 @@ class NovelChapterImageDownloader(
             .orEmpty()
 
         val storedHashes = Collections.synchronizedSet(linkedSetOf<String>())
-        val pinnedHashes = Collections.synchronizedSet(linkedSetOf<String>())
+        val pinnedHashes = Collections.synchronizedList(mutableListOf<String>())
+        val downloadedGroupCount = AtomicInteger(0)
+        fun pinHash(hash: String) {
+            if (hash.isNotBlank()) {
+                imageStore.pinInFlight(hash)
+                pinnedHashes.add(hash)
+            }
+        }
+        fun recordGroupSuccess(group: List<String>, targetHash: String) {
+            pinHash(targetHash)
+            storedHashes.add(targetHash)
+            group.forEach { url ->
+                val urlHash = imageStore.hashForUrl(url)
+                if (urlHash != targetHash) {
+                    pinHash(urlHash)
+                    imageStore.putAlias(url, targetHash)?.let { storedHashes.add(it) }
+                }
+            }
+            downloadedGroupCount.incrementAndGet()
+        }
         try {
             val completed = withTimeoutOrNull(totalImagesTimeoutMillis) {
                 coroutineScope {
-                    extracted.urls.map { url ->
+                    extracted.groups.map { group ->
                         async {
                             downloadSemaphore.withPermit {
                                 coroutineContext.ensureActive()
-                                val preHash = imageStore.hashForUrl(url)
-                                imageStore.pinInFlight(preHash)
-                                pinnedHashes.add(preHash)
-                                downloadSingleImage(
-                                    url = url,
-                                    headers = mergedHeaders,
-                                    fallbackHeaders = siteRefererHeaders,
-                                )?.let { hash ->
-                                    if (hash != preHash) {
-                                        imageStore.pinInFlight(hash)
-                                        pinnedHashes.add(hash)
+                                val cachedHashes = group.firstNotNullOfOrNull { url ->
+                                    imageStore.pinStoredHashes(url)
+                                }
+                                if (cachedHashes != null) {
+                                    pinnedHashes.addAll(cachedHashes)
+                                    storedHashes.addAll(cachedHashes)
+                                    recordGroupSuccess(group, cachedHashes.first())
+                                    return@withPermit
+                                }
+                                for (url in group) {
+                                    coroutineContext.ensureActive()
+                                    pinHash(imageStore.hashForUrl(url))
+                                    val targetHash = downloadSingleImage(
+                                        url = url,
+                                        headers = mergedHeaders,
+                                        fallbackHeaders = siteRefererHeaders,
+                                        onPinned = { hashes -> pinnedHashes.addAll(hashes) },
+                                    )
+                                    if (targetHash != null) {
+                                        recordGroupSuccess(group, targetHash)
+                                        break
                                     }
-                                    storedHashes.add(hash)
                                 }
                             }
                         }
                     }.awaitAll()
                 }
             }
+            val downloadedImages = downloadedGroupCount.get()
             if (completed == null) {
                 logcat(LogPriority.WARN) {
                     "Novel chapter images timed out after ${totalImagesTimeoutMillis}ms: " +
                         "novel=${novel.id}, chapter=${chapter.id}, " +
-                        "downloaded=${storedHashes.size}/${extracted.urls.size}"
+                        "downloaded=$downloadedImages/${extracted.groups.size}"
                 }
             }
             coroutineContext.ensureActive()
@@ -225,12 +273,12 @@ class NovelChapterImageDownloader(
             val finalHashes = synchronized(storedHashes) { storedHashes.toSet() }
             imageStore.replaceChapterRefs(novel.id, chapter.id, finalHashes)
             return NovelChapterImageDownloadResult(
-                totalImages = extracted.urls.size,
-                downloadedImages = finalHashes.size,
+                totalImages = extracted.groups.size,
+                downloadedImages = downloadedImages,
                 hasReadableText = extracted.hasReadableText,
             )
         } finally {
-            imageStore.unpinInFlight(synchronized(pinnedHashes) { pinnedHashes.toSet() })
+            imageStore.unpinInFlight(synchronized(pinnedHashes) { pinnedHashes.toList() })
         }
     }
 
@@ -238,9 +286,11 @@ class NovelChapterImageDownloader(
         url: String,
         headers: Map<String, String>,
         fallbackHeaders: Map<String, String> = emptyMap(),
+        onPinned: (List<String>) -> Unit = {},
     ): String? {
-        if (imageStore.hasUrl(url)) {
-            return imageStore.hashForUrl(url)
+        imageStore.pinStoredHashes(url)?.let { hashes ->
+            onPinned(hashes)
+            return hashes.first()
         }
 
         return try {
@@ -439,8 +489,37 @@ class NovelChapterImageDownloader(
             .toString()
     }
 
-    private fun parseImageUrlFromElement(element: Element): String? {
-        val candidates = listOf(
+    private data class ImageUrlCandidate(
+        val url: String,
+        val width: Int? = null,
+        val density: Double? = null,
+        val exotic: Boolean = false,
+        val order: Int = 0,
+    )
+
+    private fun collectPictureCandidates(picture: Element): List<ImageUrlCandidate> {
+        val result = mutableListOf<ImageUrlCandidate>()
+        var order = 0
+        picture.select("source, img").forEach { child ->
+            if (child.tagName().equals("source", ignoreCase = true)) {
+                val parentTag = child.parent()?.tagName()?.lowercase(Locale.US)
+                if (parentTag == "video" || parentTag == "audio") return@forEach
+            }
+            collectElementImageCandidates(child, startOrder = order).forEach { candidate ->
+                result += candidate
+                order = candidate.order + 1
+            }
+        }
+        return result
+    }
+
+    private fun collectElementImageCandidates(
+        element: Element,
+        startOrder: Int = 0,
+    ): List<ImageUrlCandidate> {
+        val result = mutableListOf<ImageUrlCandidate>()
+        var order = startOrder
+        val directCandidates = listOf(
             element.attr("src"),
             element.attr("data-src"),
             element.attr("data-original"),
@@ -451,24 +530,102 @@ class NovelChapterImageDownloader(
         )
             .asSequence()
             .map { it.trim() }
-            .filter { it.isNotBlank() }
+            .filter { it.isNotBlank() && !isPlaceholderImageUrl(it) }
             .toList()
-
-        // Prefer real network/plugin URLs over inline lazy-load placeholders (e.g. data:image/gif
-        // paired with data-src="https://...").
-        candidates.firstOrNull { !isPlaceholderImageUrl(it) }?.let { return it }
+        val elementTypeExotic = element.tagName().equals("source", ignoreCase = true) &&
+            isExoticImageMimeType(element.attr("type"))
+        directCandidates.firstOrNull()?.let { url ->
+            result += ImageUrlCandidate(
+                url = url,
+                exotic = elementTypeExotic || isExoticImageUrl(url),
+                order = order++,
+            )
+        }
 
         val srcSet = element.attr("srcset")
             .ifBlank { element.attr("data-srcset") }
             .trim()
         if (srcSet.isNotBlank()) {
-            parseSrcSetCandidates(srcSet)
-                .asSequence()
-                .map { it.first }
-                .firstOrNull { it.isNotBlank() && !isPlaceholderImageUrl(it) }
-                ?.let { return it }
+            parseSrcSetCandidates(srcSet).forEach { (url, descriptor) ->
+                val trimmed = url.trim()
+                if (trimmed.isNotEmpty() && !isPlaceholderImageUrl(trimmed)) {
+                    val width = parseWidthDescriptor(descriptor)
+                    val density = if (width == null) parseDensityDescriptor(descriptor) else null
+                    result += ImageUrlCandidate(
+                        url = trimmed,
+                        width = width,
+                        density = density,
+                        exotic = elementTypeExotic || isExoticImageUrl(trimmed),
+                        order = order++,
+                    )
+                }
+            }
         }
-        return candidates.firstOrNull()
+        return result
+    }
+
+    private fun orderGroupCandidatesForDownload(candidates: List<ImageUrlCandidate>): List<String> {
+        if (candidates.size <= 1) return candidates.map { it.url }
+        val (exotic, standard) = candidates.partition { it.exotic }
+        val ordered = mutableListOf<ImageUrlCandidate>()
+        if (standard.isNotEmpty()) {
+            val withWidth = standard.filter { it.width != null }
+            val withDensity = standard.filter { it.density != null }
+            val optimal = when {
+                withWidth.isNotEmpty() -> {
+                    withWidth.filter { it.width!! >= TARGET_SRCSET_WIDTH_PX }
+                        .minByOrNull { it.width!! }
+                        ?: withWidth.maxByOrNull { it.width!! }
+                }
+                withDensity.isNotEmpty() -> {
+                    withDensity.filter { it.density!! <= MAX_PREFERRED_DENSITY }
+                        .maxByOrNull { it.density!! }
+                        ?: withDensity.maxByOrNull { it.density!! }
+                }
+                else -> standard.first()
+            }
+            if (optimal != null) ordered += optimal
+            val remaining = standard.filterNot { it === optimal }
+            val sortedDescriptors = remaining
+                .filter { it.width != null || it.density != null }
+                .sortedWith(
+                    compareByDescending<ImageUrlCandidate> { it.width ?: Int.MIN_VALUE }
+                        .thenByDescending { it.density ?: Double.NEGATIVE_INFINITY }
+                        .thenBy { it.order },
+                )
+            ordered += sortedDescriptors
+            ordered += remaining.filter { it.width == null && it.density == null }.sortedBy { it.order }
+        }
+        ordered += exotic.sortedBy { it.order }
+        return ordered.map { it.url }
+    }
+
+    private fun parseWidthDescriptor(descriptor: String): Int? {
+        val trimmed = descriptor.trim().lowercase(Locale.US)
+        if (!trimmed.endsWith("w")) return null
+        return trimmed.dropLast(1).toIntOrNull()?.takeIf { it > 0 }
+    }
+
+    private fun parseDensityDescriptor(descriptor: String): Double? {
+        val trimmed = descriptor.trim().lowercase(Locale.US)
+        if (!trimmed.endsWith("x")) return null
+        return trimmed.dropLast(1).toDoubleOrNull()?.takeIf { it > 0.0 && it.isFinite() }
+    }
+
+    private fun isExoticImageUrl(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.US)
+        return path.endsWith(".jxl") ||
+            path.endsWith(".avif") ||
+            path.endsWith(".heic") ||
+            path.endsWith(".heif")
+    }
+
+    private fun isExoticImageMimeType(type: String): Boolean {
+        val normalized = type.substringBefore(';').trim().lowercase(Locale.US)
+        return normalized == "image/avif" ||
+            normalized == "image/heic" ||
+            normalized == "image/heif" ||
+            normalized == "image/jxl"
     }
 
     private fun isPlaceholderImageUrl(url: String): Boolean {
@@ -650,8 +807,83 @@ class NovelChapterImageDownloader(
         private const val MAX_HTTP_ATTEMPTS = 3
         private const val HTTP_RETRY_DELAY_MS = 400L
         private const val DEFAULT_MIME_TYPE = "image/*"
+        private const val TARGET_SRCSET_WIDTH_PX = 1080
+        private const val MAX_PREFERRED_DENSITY = 3.0
         private val INVISIBLE_WHITESPACE_REGEX = Regex("[\\s\\u00A0\\u200B\\uFEFF]+")
     }
+}
+
+internal fun mightContainNovelImages(rawText: String): Boolean {
+    if (rawText.isBlank()) return false
+    return rawText.contains("<img", ignoreCase = true) ||
+        rawText.contains("<picture", ignoreCase = true) ||
+        rawText.contains("<source", ignoreCase = true) ||
+        rawText.contains("<image", ignoreCase = true) ||
+        looksLikeStructuredPayload(rawText)
+}
+
+internal fun extractChapterImageUrls(
+    rawText: String,
+    chapterWebUrl: String?,
+    novelUrl: String,
+    pluginSite: String?,
+): List<String> {
+    if (!mightContainNovelImages(rawText)) return emptyList()
+    val normalizedHtml = rawText.normalizeStructuredChapterPayload()
+    val doc = Jsoup.parse(normalizedHtml)
+    val urlsByCanonical = LinkedHashMap<String, String>()
+    doc.select("img, source, image").forEach { element ->
+        if (element.tagName().equals("source", ignoreCase = true)) {
+            val parentTag = element.parent()?.tagName()?.lowercase(Locale.US)
+            if (parentTag == "video" || parentTag == "audio") return@forEach
+        }
+        val direct = listOf(
+            element.attr("src"),
+            element.attr("data-src"),
+            element.attr("data-original"),
+            element.attr("data-lazy-src"),
+            element.attr("data-url"),
+            element.attr("href"),
+            element.attr("xlink:href"),
+        )
+            .asSequence()
+            .map { it.trim() }
+            .firstOrNull { it.isNotBlank() && !isPlaceholderNovelImageUrl(it) }
+        val rawUrl = direct ?: run {
+            val srcSet = element.attr("srcset").ifBlank { element.attr("data-srcset") }.trim()
+            if (srcSet.isBlank()) {
+                null
+            } else {
+                parseSrcSetCandidates(srcSet)
+                    .asSequence()
+                    .map { it.first.trim() }
+                    .firstOrNull { it.isNotEmpty() && !isPlaceholderNovelImageUrl(it) }
+            }
+        } ?: return@forEach
+        val resolvedUrl = resolveContentResourceUrl(
+            rawUrl = rawUrl,
+            chapterWebUrl = chapterWebUrl,
+            novelUrl = novelUrl,
+            pluginSite = pluginSite,
+        ) ?: return@forEach
+        val isSupported = resolvedUrl.startsWith("http://", ignoreCase = true) ||
+            resolvedUrl.startsWith("https://", ignoreCase = true) ||
+            NovelPluginImage.isSupported(resolvedUrl)
+        if (isSupported) {
+            val canonical = NovelChapterImageStore.canonicalizeImageUrl(resolvedUrl)
+            if (canonical.isNotEmpty() && !urlsByCanonical.containsKey(canonical)) {
+                urlsByCanonical[canonical] = resolvedUrl
+            }
+        }
+    }
+    return urlsByCanonical.values.toList()
+}
+
+private fun isPlaceholderNovelImageUrl(url: String): Boolean {
+    return url.startsWith("data:", ignoreCase = true) ||
+        url.startsWith("blob:", ignoreCase = true) ||
+        url.startsWith("about:", ignoreCase = true) ||
+        url.startsWith("javascript:", ignoreCase = true)
 }
 
 /**

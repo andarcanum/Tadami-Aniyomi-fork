@@ -16,6 +16,7 @@ data class StoredNovelChapterImage(
  * Layout under [rootDir]:
  * - `blobs/<sha256>.img` — raw image bytes
  * - `blobs/<sha256>.meta` — UTF-8 MIME type
+ * - `blobs/<sha256>.alias` — UTF-8 `<sha256>` target blob hash (1 hop, for `srcset`/`<picture>` variants)
  * - `chapters/<novelId>/<chapterId>.refs` — newline-separated `<sha256>` hashes referenced by that chapter
  * - `chapters/<novelId>/book.refs` — newline-separated `<sha256>` hashes pinned for a compiled book
  */
@@ -33,19 +34,7 @@ class NovelChapterImageStore internal constructor(
     private val refsLock = Any()
     private val inFlightPins = mutableMapOf<String, Int>()
 
-    fun canonicalizeUrl(url: String): String {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return ""
-        val isHttp = trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true)
-        if (!isHttp) return trimmed
-        return trimmed.toHttpUrlOrNull()
-            ?.newBuilder()
-            ?.fragment(null)
-            ?.build()
-            ?.toString()
-            ?: trimmed
-    }
+    fun canonicalizeUrl(url: String): String = canonicalizeImageUrl(url)
 
     fun hashForUrl(url: String): String {
         val canonical = canonicalizeUrl(url)
@@ -53,19 +42,36 @@ class NovelChapterImageStore internal constructor(
         return digest.joinToString("") { byte -> "%02x".format(byte) }
     }
 
+    fun resolveStoredHashes(url: String): List<String>? {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return null
+        val hash = hashForUrl(trimmed)
+        val resolvedHash = resolveBlobHash(hash) ?: return null
+        return if (resolvedHash == hash) listOf(hash) else listOf(resolvedHash, hash)
+    }
+
+    fun pinStoredHashes(url: String): List<String>? {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) return null
+        val hash = hashForUrl(trimmed)
+        synchronized(refsLock) {
+            val resolvedHash = resolveBlobHash(hash) ?: return null
+            val hashes = if (resolvedHash == hash) listOf(hash) else listOf(resolvedHash, hash)
+            hashes.forEach { h ->
+                inFlightPins[h] = (inFlightPins[h] ?: 0) + 1
+            }
+            return hashes
+        }
+    }
+
     fun findByUrl(url: String): StoredNovelChapterImage? {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return null
         val hash = hashForUrl(trimmed)
-        val blobFile = blobFile(hash)
-        if (!blobFile.isFile || blobFile.length() <= 0L) return null
-        if (isCorruptedTextBlob(blobFile)) {
-            blobFile.delete()
-            metaFile(hash).delete()
-            return null
-        }
+        val resolvedHash = resolveBlobHash(hash) ?: return null
+        val blobFile = blobFile(resolvedHash)
         val mimeType = runCatching {
-            metaFile(hash).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()
+            metaFile(resolvedHash).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()
         }.getOrNull()
             ?.takeIf { it.isNotBlank() }
             ?: DEFAULT_MIME_TYPE
@@ -83,7 +89,22 @@ class NovelChapterImageStore internal constructor(
         // Write metadata before the blob so concurrent readers never observe .img without .meta.
         writeTextAtomically(metaFile(hash), normalizedMime)
         writeBytesAtomically(blobFile(hash), bytes)
+        aliasFile(hash).delete()
         return hash
+    }
+
+    fun putAlias(aliasUrl: String, targetHash: String): String? {
+        val trimmed = aliasUrl.trim()
+        val cleanTarget = targetHash.trim()
+        if (trimmed.isEmpty() || cleanTarget.isEmpty()) return null
+        val aliasHash = hashForUrl(trimmed)
+        if (aliasHash == cleanTarget) return aliasHash
+        val existingBlob = blobFile(aliasHash)
+        if (existingBlob.isFile && existingBlob.length() > 0L && !isCorruptedTextBlob(existingBlob)) {
+            return aliasHash
+        }
+        writeTextAtomically(aliasFile(aliasHash), cleanTarget)
+        return aliasHash
     }
 
     fun pinInFlight(hash: String) {
@@ -224,6 +245,47 @@ class NovelChapterImageStore internal constructor(
 
     private fun metaFile(hash: String): File = File(blobsDir, "$hash$META_EXTENSION")
 
+    private fun aliasFile(hash: String): File = File(blobsDir, "$hash$ALIAS_EXTENSION")
+
+    private fun readAliasTarget(hash: String): String? {
+        val alias = aliasFile(hash)
+        if (!alias.isFile) return null
+        return runCatching { alias.readText(Charsets.UTF_8).trim() }
+            .getOrNull()
+            ?.takeIf { it.isNotEmpty() && it != hash }
+    }
+
+    private fun resolveBlobHash(hash: String): String? {
+        val directBlob = blobFile(hash)
+        if (directBlob.isFile && directBlob.length() > 0L) {
+            if (isCorruptedTextBlob(directBlob)) {
+                directBlob.delete()
+                metaFile(hash).delete()
+                return null
+            }
+            return hash
+        }
+        val alias = aliasFile(hash)
+        if (!alias.isFile) return null
+        val targetHash = runCatching { alias.readText(Charsets.UTF_8).trim() }.getOrNull()
+        if (targetHash.isNullOrEmpty() || targetHash == hash) {
+            alias.delete()
+            return null
+        }
+        val targetBlob = blobFile(targetHash)
+        if (!targetBlob.isFile || targetBlob.length() <= 0L) {
+            alias.delete()
+            return null
+        }
+        if (isCorruptedTextBlob(targetBlob)) {
+            targetBlob.delete()
+            metaFile(targetHash).delete()
+            alias.delete()
+            return null
+        }
+        return targetHash
+    }
+
     private fun novelRefsDir(novelId: Long): File = File(chaptersDir, novelId.toString())
 
     private fun chapterRefsFile(novelId: Long, chapterId: Long): File =
@@ -252,10 +314,19 @@ class NovelChapterImageStore internal constructor(
     private fun pruneUnreferencedBlobsLocked(candidates: Set<String>) {
         if (candidates.isEmpty()) return
         val referenced = collectAllReferencedHashesLocked()
+        val extraTargets = mutableSetOf<String>()
         candidates.forEach { hash ->
             if (hash !in referenced) {
+                readAliasTarget(hash)?.let { extraTargets += it }
                 blobFile(hash).delete()
                 metaFile(hash).delete()
+                aliasFile(hash).delete()
+            }
+        }
+        extraTargets.forEach { target ->
+            if (target !in referenced && target !in candidates) {
+                blobFile(target).delete()
+                metaFile(target).delete()
             }
         }
     }
@@ -264,14 +335,19 @@ class NovelChapterImageStore internal constructor(
         val referenced = mutableSetOf<String>()
         referenced += inFlightPins.keys
         val root = chaptersDir
-        if (!root.exists()) return referenced
-        root.listFiles()?.forEach { novelDir ->
-            if (!novelDir.isDirectory) return@forEach
-            novelDir.listFiles()?.forEach { refsFile ->
-                if (refsFile.isFile && refsFile.name.endsWith(REFS_EXTENSION)) {
-                    referenced += readRefsFile(refsFile)
+        if (root.exists()) {
+            root.listFiles()?.forEach { novelDir ->
+                if (!novelDir.isDirectory) return@forEach
+                novelDir.listFiles()?.forEach { refsFile ->
+                    if (refsFile.isFile && refsFile.name.endsWith(REFS_EXTENSION)) {
+                        referenced += readRefsFile(refsFile)
+                    }
                 }
             }
+        }
+        val directSnapshot = referenced.toList()
+        directSnapshot.forEach { hash ->
+            readAliasTarget(hash)?.let { referenced += it }
         }
         return referenced
     }
@@ -319,14 +395,29 @@ class NovelChapterImageStore internal constructor(
             prefix.startsWith("[")
     }
 
-    private companion object {
-        const val ROOT_DIR_NAME = "novel_chapter_images"
-        const val BLOBS_DIR_NAME = "blobs"
-        const val CHAPTERS_DIR_NAME = "chapters"
-        const val IMG_EXTENSION = ".img"
-        const val META_EXTENSION = ".meta"
-        const val REFS_EXTENSION = ".refs"
-        const val BOOK_REFS_FILE_NAME = "book.refs"
-        const val DEFAULT_MIME_TYPE = "image/*"
+    companion object {
+        private const val ROOT_DIR_NAME = "novel_chapter_images"
+        private const val BLOBS_DIR_NAME = "blobs"
+        private const val CHAPTERS_DIR_NAME = "chapters"
+        private const val IMG_EXTENSION = ".img"
+        private const val META_EXTENSION = ".meta"
+        private const val ALIAS_EXTENSION = ".alias"
+        private const val REFS_EXTENSION = ".refs"
+        private const val BOOK_REFS_FILE_NAME = "book.refs"
+        private const val DEFAULT_MIME_TYPE = "image/*"
+
+        internal fun canonicalizeImageUrl(url: String): String {
+            val trimmed = url.trim()
+            if (trimmed.isEmpty()) return ""
+            val isHttp = trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true)
+            if (!isHttp) return trimmed
+            return trimmed.toHttpUrlOrNull()
+                ?.newBuilder()
+                ?.fragment(null)
+                ?.build()
+                ?.toString()
+                ?: trimmed
+        }
     }
 }
