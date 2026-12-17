@@ -1144,6 +1144,7 @@ class NovelReaderScreenModel(
     private suspend fun loadChapter(
         targetChapterId: Long = currentSessionChapterId,
         seamless: Boolean = false,
+        preserveTtsPlayback: Boolean = false,
     ) {
         currentSessionChapterId = targetChapterId
         val cachedSnapshot = if (seamless) {
@@ -1179,7 +1180,7 @@ class NovelReaderScreenModel(
         val novel = snapshot.novel
         val source = sourceManager.getOrStub(novel.source)
         translationBatchExecutor.onChapterBecomingActive(snapshot.chapter.id)
-        clearChapterTransientState()
+        clearChapterTransientState(preserveTtsPlayback = preserveTtsPlayback)
         currentChapterSnapshot = snapshot
         currentNovel = novel
         observeIncognitoForNovel(novel)
@@ -1323,11 +1324,15 @@ class NovelReaderScreenModel(
         if (initialSettings.seamlessChapterTransition && !bookController.isBookRuntimeActive()) {
             scheduleSeamlessAdjacentPreload(novel, chapter, initialSettings)
         }
-        ttsController.initializeTtsRuntimePublic()
-        ttsController.restoreTtsAfterChapterHandoff(
-            chapterId = chapter.id,
-            settings = initialSettings,
-        )
+        if (preserveTtsPlayback && ttsController.hasActiveSession()) {
+            ttsController.acknowledgeChapterHandoff(chapter.id)
+        } else {
+            ttsController.initializeTtsRuntimePublic()
+            ttsController.restoreTtsAfterChapterHandoff(
+                chapterId = chapter.id,
+                settings = initialSettings,
+            )
+        }
         maybeAutoStartGeminiTranslation(initialSettings)
         maybeAutoStartGoogleTranslation()
         // Profile discovery is explicit in the centre; neither an inactive nor a broken profile
@@ -1381,6 +1386,56 @@ class NovelReaderScreenModel(
      * back to the classic screen replacement.
      */
     fun isSeamlessChapterSwitchInProgress(): Boolean = seamlessChapterSwitchJob?.isActive == true
+
+    private var pendingTtsInPlaceChapterId: Long? = null
+
+    /**
+     * Switches to a chapter already being spoken or paused by TTS without replacing the reader
+     * screen, even when [NovelReaderPreferences.seamlessChapterTransition] is disabled or TTS
+     * auto-advanced past the currently buffered [chapterOrderList] window.
+     */
+    fun openChapterInPlaceForTts(targetChapterId: Long): Boolean {
+        val successState = mutableState.value as? State.Success ?: return false
+        if (successState.bookMode.isEnabled) return false
+        if (targetChapterId == currentChapter?.id) {
+            pendingTtsInPlaceChapterId = null
+            ttsController.acknowledgeChapterHandoff(targetChapterId)
+            return true
+        }
+        if (seamlessChapterSwitchJob?.isActive == true) {
+            pendingTtsInPlaceChapterId = targetChapterId
+            return true
+        }
+        pendingTtsInPlaceChapterId = null
+        cacheOutgoingChapterForSeamlessBacktrack(successState)
+        seamlessChapterSwitchJob = screenModelScope.launch {
+            var nextTargetId: Long? = targetChapterId
+            while (nextTargetId != null) {
+                val chapterIdToLoad = nextTargetId
+                kotlinx.coroutines.yield()
+                persistCurrentChapterExitState()
+                seamlessChapterSwitchToken += 1L
+                eu.kanade.presentation.reader.novel.NovelReaderChapterHandoffPolicy
+                    .markInternalChapterHandoff(
+                        eu.kanade.presentation.reader.novel.NovelReaderPageReaderHandoffTarget.START,
+                    )
+                loadChapter(
+                    targetChapterId = chapterIdToLoad,
+                    seamless = true,
+                    preserveTtsPlayback = true,
+                )
+                val queued = pendingTtsInPlaceChapterId
+                pendingTtsInPlaceChapterId = null
+                nextTargetId = queued?.takeIf { it != currentChapter?.id }
+            }
+        }
+        return true
+    }
+
+    fun clearPendingTtsChapterHandoff() {
+        pendingTtsInPlaceChapterId = null
+        ttsController.clearPendingChapterHandoff()
+    }
 
     fun openChapterInPlace(targetChapterId: Long): Boolean {
         val successState = mutableState.value as? State.Success ?: return false
@@ -2521,7 +2576,7 @@ class NovelReaderScreenModel(
         }
     }
 
-    private fun clearChapterTransientState() {
+    private fun clearChapterTransientState(preserveTtsPlayback: Boolean = false) {
         incognitoObservationJob?.cancel()
         incognitoObservationJob = null
         NovelReaderIncognitoState.set(false)
@@ -2555,7 +2610,7 @@ class NovelReaderScreenModel(
         translationHolder.clear("google")
         translationHolderChapterId = null
         aiProviderController.resetTransientState()
-        ttsController.resetTransientState()
+        ttsController.resetTransientState(preserveActivePlayback = preserveTtsPlayback)
         seriesInterstitialState = null
         seriesInterstitialShownForChapterId = null
         progressPersistenceController.resetSessionReadTimer()

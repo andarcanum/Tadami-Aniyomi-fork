@@ -156,6 +156,15 @@ class NovelTtsPlaybackServiceTest {
         }
     }
 
+    @Test
+    fun `isActiveTtsPlaybackState treats playing and paused as active`() {
+        isActiveTtsPlaybackState(NovelTtsPlaybackState.PLAYING) shouldBe true
+        isActiveTtsPlaybackState(NovelTtsPlaybackState.PAUSED) shouldBe true
+        isActiveTtsPlaybackState(NovelTtsPlaybackState.IDLE) shouldBe false
+        isActiveTtsPlaybackState(NovelTtsPlaybackState.COMPLETED) shouldBe false
+        isActiveTtsPlaybackState(null) shouldBe false
+    }
+
     private fun session(): NovelTtsSession {
         val utterance = NovelTtsUtterance(
             id = "utterance-0",

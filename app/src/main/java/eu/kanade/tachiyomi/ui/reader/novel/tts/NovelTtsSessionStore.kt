@@ -6,6 +6,8 @@ interface NovelTtsSessionStore {
     suspend fun loadCheckpoint(): NovelTtsSessionCheckpoint?
 
     suspend fun clearCheckpoint()
+
+    fun clearCheckpointSync() = Unit
 }
 
 class InMemoryNovelTtsSessionStore : NovelTtsSessionStore {
@@ -18,6 +20,10 @@ class InMemoryNovelTtsSessionStore : NovelTtsSessionStore {
     override suspend fun loadCheckpoint(): NovelTtsSessionCheckpoint? = checkpoint
 
     override suspend fun clearCheckpoint() {
+        checkpoint = null
+    }
+
+    override fun clearCheckpointSync() {
         checkpoint = null
     }
 }
@@ -33,6 +39,10 @@ object SharedNovelTtsSessionStore : NovelTtsSessionStore {
     override suspend fun loadCheckpoint(): NovelTtsSessionCheckpoint? = checkpoint
 
     override suspend fun clearCheckpoint() {
+        checkpoint = null
+    }
+
+    override fun clearCheckpointSync() {
         checkpoint = null
     }
 }

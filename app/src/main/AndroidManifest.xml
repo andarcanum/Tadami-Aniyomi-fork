@@ -51,7 +51,7 @@
 
         <activity
             android:name="eu.kanade.tachiyomi.ui.main.MainActivity"
-            android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize"
+            android:configChanges="orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
             android:exported="true"
             android:launchMode="singleTop"
             android:supportsPictureInPicture="true"

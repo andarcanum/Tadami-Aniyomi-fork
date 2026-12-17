@@ -37,4 +37,18 @@ class NovelReaderTtsChapterHandoffPolicyTest {
         NovelReaderTtsChapterHandoffPolicy.hasPendingRestore(42L, nowMs = requestedAt + 1_000L)
             .shouldBeFalse()
     }
+
+    @Test
+    fun `hasAnyPendingRestore reflects active mark and clears expired mark`() {
+        val requestedAt = 2_000_000L
+        NovelReaderTtsChapterHandoffPolicy.hasAnyPendingRestore(nowMs = requestedAt).shouldBeFalse()
+
+        NovelReaderTtsChapterHandoffPolicy.markPendingRestore(99L, requestedAtMs = requestedAt)
+        NovelReaderTtsChapterHandoffPolicy.hasAnyPendingRestore(nowMs = requestedAt + 1_000L)
+            .shouldBeTrue()
+        NovelReaderTtsChapterHandoffPolicy.hasAnyPendingRestore(nowMs = requestedAt + 301_000L)
+            .shouldBeFalse()
+        NovelReaderTtsChapterHandoffPolicy.hasPendingRestore(99L, nowMs = requestedAt + 1_000L)
+            .shouldBeFalse()
+    }
 }

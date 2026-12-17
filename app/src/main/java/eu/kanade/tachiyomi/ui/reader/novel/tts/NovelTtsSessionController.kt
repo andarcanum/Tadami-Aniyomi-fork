@@ -155,6 +155,11 @@ class NovelTtsSessionController(
         mutableState.value = NovelTtsSessionUiState()
     }
 
+    fun stopSyncWithoutSpeaker() {
+        sessionStore.clearCheckpointSync()
+        mutableState.value = NovelTtsSessionUiState()
+    }
+
     override suspend fun skipNext() {
         val session = mutableState.value.session ?: return
         speaker.stop()
@@ -192,6 +197,7 @@ class NovelTtsSessionController(
         if (endOfChapterSleepGate?.invoke() == true) return
 
         if (session.autoAdvanceChapter && session.nextChapterId != null) {
+            val previousPendingChapterHandoffId = mutableState.value.pendingChapterHandoffId
             persistChapterHandoffCheckpoint(session)
             mutableState.value = mutableState.value.copy(
                 playbackState = NovelTtsPlaybackState.PLAYING,
@@ -205,7 +211,15 @@ class NovelTtsSessionController(
             // the auto-advance instead of being overwritten by the resurrected session below.
             val stateAfterLoad = mutableState.value
             if (stateAfterLoad.session == null || stateAfterLoad.playbackState != NovelTtsPlaybackState.PLAYING) {
-                clearPendingChapterHandoff()
+                if (stateAfterLoad.session == null || previousPendingChapterHandoffId == null) {
+                    clearPendingChapterHandoff()
+                } else {
+                    // Restore the prior unacknowledged chapter handoff so a pause during a later
+                    // prefetch does not strand a backgrounded reader on an earlier chapter.
+                    mutableState.value = stateAfterLoad.copy(
+                        pendingChapterHandoffId = previousPendingChapterHandoffId,
+                    )
+                }
                 return
             }
             val nextSession = buildSession(
@@ -236,7 +250,10 @@ class NovelTtsSessionController(
         }
         val updatedSession = session.copy(wordIndex = safeWordIndex)
         updateState(updatedSession, mutableState.value.playbackState)
-        persistCheckpoint(updatedSession)
+        persistCheckpoint(
+            updatedSession,
+            paused = mutableState.value.playbackState == NovelTtsPlaybackState.PAUSED,
+        )
     }
 
     suspend fun restoreFromCheckpoint() {
@@ -271,7 +288,10 @@ class NovelTtsSessionController(
         if (session.autoAdvanceChapter == autoAdvanceChapter) return
         val updatedSession = session.copy(autoAdvanceChapter = autoAdvanceChapter)
         updateState(updatedSession, mutableState.value.playbackState)
-        persistCheckpoint(updatedSession)
+        persistCheckpoint(
+            updatedSession,
+            paused = mutableState.value.playbackState == NovelTtsPlaybackState.PAUSED,
+        )
     }
 
     suspend fun switchToPreferredTextSource(preferTranslatedText: Boolean) {
@@ -343,7 +363,13 @@ class NovelTtsSessionController(
         )
     }
 
-    private fun clearPendingChapterHandoff() {
+    fun acknowledgeChapterHandoff(chapterId: Long) {
+        val state = mutableState.value
+        if (state.pendingChapterHandoffId != chapterId) return
+        mutableState.value = state.copy(pendingChapterHandoffId = null)
+    }
+
+    fun clearPendingChapterHandoff() {
         val state = mutableState.value
         if (state.pendingChapterHandoffId == null) return
         mutableState.value = state.copy(pendingChapterHandoffId = null)

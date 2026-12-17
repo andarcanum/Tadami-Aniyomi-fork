@@ -14,8 +14,8 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderSettings
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelTtsHighlightMode
 import eu.kanade.tachiyomi.ui.reader.novel.translation.NovelReaderTranslationCacheResolver
 import eu.kanade.tachiyomi.ui.reader.novel.translation.NovelReaderTranslationDiskCacheStore
-import eu.kanade.tachiyomi.ui.reader.novel.translation.toTranslationCacheRequirements
 import eu.kanade.tachiyomi.ui.reader.novel.translation.isPartialTranslationArtifactForSource
+import eu.kanade.tachiyomi.ui.reader.novel.translation.toTranslationCacheRequirements
 import eu.kanade.tachiyomi.ui.reader.novel.translation.translationArtifactForSource
 import eu.kanade.tachiyomi.ui.reader.novel.tts.AndroidNovelTtsAudioFocusBridge
 import eu.kanade.tachiyomi.ui.reader.novel.tts.AndroidNovelTtsEngineInfoSource
@@ -47,7 +47,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -432,8 +431,16 @@ internal class NovelTtsController(
         // Only a controller without a live session may be resurrected from the checkpoint: the
         // seamless-switch path already speaks the new chapter itself (restoring here would flush
         // and re-speak it), and a pause issued during the handoff must survive the switch.
-        if (ttsSessionController.state.value.session != null) return
-        if (!ttsAudioFocusManager.requestPlaybackFocus()) return
+        if (ttsSessionController.state.value.session != null) {
+            NovelReaderTtsChapterHandoffPolicy.consumePendingRestore(chapterId)
+            return
+        }
+        val checkpoint = ttsSessionStore.loadCheckpoint()
+        if (checkpoint == null) {
+            NovelReaderTtsChapterHandoffPolicy.consumePendingRestore(chapterId)
+            return
+        }
+        if (shouldRequestAudioFocusForTtsRestore(checkpoint) && !ttsAudioFocusManager.requestPlaybackFocus()) return
         if (!NovelReaderTtsChapterHandoffPolicy.consumePendingRestore(chapterId)) return
         ttsSessionController.restoreFromCheckpoint()
     }
@@ -776,6 +783,7 @@ internal class NovelTtsController(
         ttsWordProgressJob?.cancel()
         ttsWordProgressJob = null
         cancelTtsSleepTimer()
+        NovelReaderTtsChapterHandoffPolicy.clear()
         ttsAudioFocusManager.abandonPlaybackFocus()
         ttsSessionController.stop()
     }
@@ -1156,7 +1164,9 @@ internal class NovelTtsController(
     }
 
     /** Tears the TTS runtime down on reader disposal. */
-    fun shutdown() {
+    fun shutdown(
+        preserveHandoffSession: Boolean = NovelReaderTtsChapterHandoffPolicy.hasAnyPendingRestore(),
+    ) {
         ttsPlaybackRequestJob?.cancel()
         ttsPlaybackRequestJob = null
         ttsWordProgressJob?.cancel()
@@ -1164,21 +1174,34 @@ internal class NovelTtsController(
         pendingTtsStartRequest = null
         cancelTtsSleepTimer()
         ttsAudioFocusManager.abandonPlaybackFocus()
+        ttsEngine.stop()
         ttsEngine.shutdown()
         initializedTtsEnginePackage = null
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            runCatching { ttsSessionController.stop() }
+        if (shouldClearTtsSessionOnShutdown(preserveHandoffSession)) {
+            // Clear the shared checkpoint and emit IDLE synchronously so a subsequent screen
+            // cannot race against a background IO stop, while an active chapter handoff keeps
+            // its checkpoint and foreground service alive for the incoming screen.
+            ttsSessionController.stopSyncWithoutSpeaker()
         }
     }
 
     /** Resets TTS state that must not survive a chapter switch. */
-    fun resetTransientState() {
+    fun resetTransientState(preserveActivePlayback: Boolean = false) {
         ttsPlaybackRequestJob?.cancel()
         ttsPlaybackRequestJob = null
-        ttsWordProgressJob?.cancel()
-        ttsWordProgressJob = null
+        if (!preserveActivePlayback) {
+            ttsWordProgressJob?.cancel()
+            ttsWordProgressJob = null
+        }
         pendingTtsStartRequest = null
     }
+
+    fun hasActiveSession(): Boolean = ttsSessionController.state.value.session != null
+
+    fun acknowledgeChapterHandoff(chapterId: Long) =
+        ttsSessionController.acknowledgeChapterHandoff(chapterId)
+
+    fun clearPendingChapterHandoff() = ttsSessionController.clearPendingChapterHandoff()
 
     companion object {
         private const val TTS_BASE_MILLIS_PER_WORD = 360f
@@ -1212,6 +1235,13 @@ internal fun shouldPauseAndAnnounceSleepTimerExpiry(playbackState: NovelTtsPlayb
  * in progress or the user is viewing a partial/incomplete translation. When no translation exists
  * at all (untranslated chapter, AI disabled, invalidated cache), allow safe fallback to original.
  */
+internal fun shouldRequestAudioFocusForTtsRestore(
+    checkpoint: eu.kanade.tachiyomi.ui.reader.novel.tts.NovelTtsSessionCheckpoint?,
+): Boolean = checkpoint != null && !checkpoint.paused
+
+internal fun shouldClearTtsSessionOnShutdown(preserveHandoffSession: Boolean): Boolean =
+    !preserveHandoffSession
+
 internal fun shouldBlockTtsForMissingTranslation(
     preferTranslated: Boolean,
     hasTranslatedModel: Boolean,

@@ -251,6 +251,7 @@ internal fun NovelReaderContentHost(
     val onPauseTtsForManualNavigation = actions.onPauseTtsForManualNavigation
     val onOpenPreviousChapter = actions.onOpenPreviousChapter
     val onOpenNextChapter = actions.onOpenNextChapter
+    val onSyncTtsChapter = actions.onSyncTtsChapter ?: actions.onOpenNextChapter
     val onPrepareAutoScrollHandoff = actions.onPrepareAutoScrollHandoff
     val onConsumeAutoScrollHandoff = actions.onConsumeAutoScrollHandoff
     val onCancelAutoScrollHandoff = actions.onCancelAutoScrollHandoff
@@ -691,7 +692,7 @@ internal fun NovelReaderContentHost(
         appearance = appearance,
         layout = layout,
         position = position,
-        onOpenNextChapter = onOpenNextChapter,
+        onSyncTtsChapter = onSyncTtsChapter,
         onPauseTtsForManualNavigation = onPauseTtsForManualNavigation,
     )
     val minVerticalChapterSwipeDistancePx = with(layout.density) { 120.dp.toPx() }
@@ -2713,7 +2714,7 @@ private fun rememberNovelReaderTtsAndProgressState(
     appearance: NovelReaderAppearanceState,
     layout: NovelReaderLayoutState,
     position: NovelReaderPositionState,
-    onOpenNextChapter: ((Long) -> Unit)?,
+    onSyncTtsChapter: ((Long) -> Unit)?,
     onPauseTtsForManualNavigation: (NovelTtsPlaybackStartRequest) -> Unit,
 ): NovelReaderTtsAndProgressState {
     val latestWebView by rememberUpdatedState(webViewInstance)
@@ -2931,9 +2932,8 @@ private fun rememberNovelReaderTtsAndProgressState(
         if (requestedTtsChapterSyncTarget == targetChapterId) return@LaunchedEffect
         requestedTtsChapterSyncTarget = targetChapterId
         if (isBookMode) return@LaunchedEffect
-        NovelReaderTtsChapterHandoffPolicy.markPendingRestore(targetChapterId)
         latestWebView?.clearFocus()
-        onOpenNextChapter?.invoke(targetChapterId)
+        onSyncTtsChapter?.invoke(targetChapterId)
     }
 
     val activePageReaderTtsAnchors = remember(
@@ -2954,6 +2954,8 @@ private fun rememberNovelReaderTtsAndProgressState(
         }
     }
     LaunchedEffect(
+        state.chapter.id,
+        state.ttsUiState.activeSession?.chapterId,
         state.ttsUiState.activeSession?.utterance?.id,
         state.ttsUiState.activeSourceBlockIndex,
         state.readerSettings.ttsFollowAlong,
@@ -2966,6 +2968,7 @@ private fun rememberNovelReaderTtsAndProgressState(
     ) {
         if (!state.readerSettings.ttsFollowAlong) return@LaunchedEffect
         val session = state.ttsUiState.activeSession ?: return@LaunchedEffect
+        if (!isBookMode && session.chapterId != state.chapter.id) return@LaunchedEffect
         val segment = session.model.findSegmentForUtterance(session.utterance.id) ?: return@LaunchedEffect
         pendingProgrammaticTtsBlockIndex = segment.sourceBlockIndex
         suppressManualTtsPauseUntilMs = SystemClock.elapsedRealtime() + 1_500L
