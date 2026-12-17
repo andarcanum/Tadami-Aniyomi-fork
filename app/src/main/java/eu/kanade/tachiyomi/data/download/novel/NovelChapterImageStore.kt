@@ -31,6 +31,7 @@ class NovelChapterImageStore internal constructor(
         get() = File(rootDir, CHAPTERS_DIR_NAME)
 
     private val refsLock = Any()
+    private val inFlightPins = mutableMapOf<String, Int>()
 
     fun canonicalizeUrl(url: String): String {
         val trimmed = url.trim()
@@ -58,6 +59,11 @@ class NovelChapterImageStore internal constructor(
         val hash = hashForUrl(trimmed)
         val blobFile = blobFile(hash)
         if (!blobFile.isFile || blobFile.length() <= 0L) return null
+        if (isCorruptedTextBlob(blobFile)) {
+            blobFile.delete()
+            metaFile(hash).delete()
+            return null
+        }
         val mimeType = runCatching {
             metaFile(hash).takeIf { it.isFile }?.readText(Charsets.UTF_8)?.trim()
         }.getOrNull()
@@ -66,12 +72,7 @@ class NovelChapterImageStore internal constructor(
         return StoredNovelChapterImage(file = blobFile, mimeType = mimeType)
     }
 
-    fun hasUrl(url: String): Boolean {
-        val trimmed = url.trim()
-        if (trimmed.isEmpty()) return false
-        val blobFile = blobFile(hashForUrl(trimmed))
-        return blobFile.isFile && blobFile.length() > 0L
-    }
+    fun hasUrl(url: String): Boolean = findByUrl(url) != null
 
     fun putImage(url: String, bytes: ByteArray, mimeType: String): String? {
         if (bytes.isEmpty()) return null
@@ -79,9 +80,31 @@ class NovelChapterImageStore internal constructor(
         if (trimmed.isEmpty()) return null
         val hash = hashForUrl(trimmed)
         val normalizedMime = mimeType.substringBefore(';').trim().ifBlank { DEFAULT_MIME_TYPE }
-        writeBytesAtomically(blobFile(hash), bytes)
+        // Write metadata before the blob so concurrent readers never observe .img without .meta.
         writeTextAtomically(metaFile(hash), normalizedMime)
+        writeBytesAtomically(blobFile(hash), bytes)
         return hash
+    }
+
+    fun pinInFlight(hash: String) {
+        if (hash.isBlank()) return
+        synchronized(refsLock) {
+            inFlightPins[hash] = (inFlightPins[hash] ?: 0) + 1
+        }
+    }
+
+    fun unpinInFlight(hashes: Collection<String>) {
+        if (hashes.isEmpty()) return
+        synchronized(refsLock) {
+            hashes.forEach { hash ->
+                val count = (inFlightPins[hash] ?: 0) - 1
+                if (count <= 0) {
+                    inFlightPins.remove(hash)
+                } else {
+                    inFlightPins[hash] = count
+                }
+            }
+        }
     }
 
     fun replaceChapterRefs(novelId: Long, chapterId: Long, hashes: Set<String>) {
@@ -238,9 +261,10 @@ class NovelChapterImageStore internal constructor(
     }
 
     private fun collectAllReferencedHashesLocked(): Set<String> {
-        val root = chaptersDir
-        if (!root.exists()) return emptySet()
         val referenced = mutableSetOf<String>()
+        referenced += inFlightPins.keys
+        val root = chaptersDir
+        if (!root.exists()) return referenced
         root.listFiles()?.forEach { novelDir ->
             if (!novelDir.isDirectory) return@forEach
             novelDir.listFiles()?.forEach { refsFile ->
@@ -253,13 +277,11 @@ class NovelChapterImageStore internal constructor(
     }
 
     private fun writeBytesAtomically(target: File, bytes: ByteArray) {
-        target.parentFile?.mkdirs()
-        val temp = File(target.parentFile, "${target.name}.tmp")
+        val parent = target.parentFile
+        parent?.mkdirs()
+        val temp = File.createTempFile("${target.name}.", ".tmp", parent)
         try {
             temp.writeBytes(bytes)
-            if (target.exists()) {
-                target.delete()
-            }
             if (!temp.renameTo(target)) {
                 temp.copyTo(target, overwrite = true)
                 temp.delete()
@@ -272,6 +294,29 @@ class NovelChapterImageStore internal constructor(
 
     private fun writeTextAtomically(target: File, text: String) {
         writeBytesAtomically(target, text.toByteArray(Charsets.UTF_8))
+    }
+
+    private fun isCorruptedTextBlob(file: File): Boolean {
+        val prefix = runCatching {
+            val buffer = ByteArray(512)
+            val read = file.inputStream().use { it.read(buffer) }
+            if (read <= 0) return true
+            String(buffer, 0, read, Charsets.UTF_8)
+                .removePrefix("\uFEFF")
+                .trimStart()
+                .lowercase(java.util.Locale.US)
+        }.getOrNull() ?: return false
+        if (prefix.startsWith("<svg") ||
+            prefix.contains("<!doctype svg") ||
+            (prefix.startsWith("<?xml") && prefix.contains("<svg"))
+        ) {
+            return false
+        }
+        return prefix.startsWith("<!doctype") ||
+            prefix.startsWith("<html") ||
+            prefix.startsWith("<?xml") ||
+            prefix.startsWith("{") ||
+            prefix.startsWith("[")
     }
 
     private companion object {

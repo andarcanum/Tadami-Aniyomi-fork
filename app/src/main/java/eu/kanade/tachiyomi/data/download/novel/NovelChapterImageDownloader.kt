@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.data.download.novel
 
+import eu.kanade.tachiyomi.data.coil.resolveNovelPluginImagePayload
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.await
 import eu.kanade.tachiyomi.source.novel.NovelImageRequestSource
@@ -23,6 +24,8 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import logcat.LogPriority
+import logcat.logcat
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.jsoup.Jsoup
@@ -66,11 +69,14 @@ class NovelChapterImageDownloader(
     private val totalImagesTimeoutMillis: Long = DEFAULT_TOTAL_IMAGES_TIMEOUT_MS,
 ) {
 
+    private val downloadSemaphore = Semaphore(maxConcurrentImages.coerceAtLeast(1))
+
     internal fun mightContainImages(rawText: String): Boolean {
         if (rawText.isBlank()) return false
         return rawText.contains("<img", ignoreCase = true) ||
             rawText.contains("<picture", ignoreCase = true) ||
             rawText.contains("<source", ignoreCase = true) ||
+            rawText.contains("<image", ignoreCase = true) ||
             looksLikeStructuredPayload(rawText)
     }
 
@@ -79,26 +85,18 @@ class NovelChapterImageDownloader(
         chapterWebUrl: String?,
         novelUrl: String,
         pluginSite: String?,
+        chapterName: String? = null,
     ): ExtractedChapterImages {
         val normalizedHtml = rawText.normalizeStructuredChapterPayload()
         val doc = Jsoup.parse(normalizedHtml)
-        val urls = LinkedHashSet<String>()
+        val urlsByCanonical = LinkedHashMap<String, String>()
 
-        doc.select("img, picture, source").forEach { element ->
-            val tag = element.tagName().lowercase(Locale.US)
-            val targetElement = when (tag) {
-                "picture" -> element.selectFirst("img") ?: element.selectFirst("source")
-                "source" -> if (element.parent()?.tagName()?.equals("picture", ignoreCase = true) ==
-                    true
-                ) {
-                    null
-                } else {
-                    element
-                }
-                else -> element
-            } ?: return@forEach
-
-            val rawUrl = parseImageUrlFromElement(targetElement) ?: return@forEach
+        doc.select("img, source, image").forEach { element ->
+            if (element.tagName().equals("source", ignoreCase = true)) {
+                val parentTag = element.parent()?.tagName()?.lowercase(Locale.US)
+                if (parentTag == "video" || parentTag == "audio") return@forEach
+            }
+            val rawUrl = parseImageUrlFromElement(element) ?: return@forEach
             val resolvedUrl = resolveContentResourceUrl(
                 rawUrl = rawUrl,
                 chapterWebUrl = chapterWebUrl,
@@ -110,13 +108,19 @@ class NovelChapterImageDownloader(
                 resolvedUrl.startsWith("https://", ignoreCase = true) ||
                 NovelPluginImage.isSupported(resolvedUrl)
             if (isSupportedScheme) {
-                urls.add(resolvedUrl)
+                val canonical = imageStore.canonicalizeUrl(resolvedUrl)
+                if (canonical.isNotEmpty() && !urlsByCanonical.containsKey(canonical)) {
+                    urlsByCanonical[canonical] = resolvedUrl
+                }
             }
         }
 
-        val hasReadableText = doc.body().text().isNotBlank()
+        val cleanedText = stripInvisibleWhitespace(doc.body().text())
+        val cleanedTitle = chapterName?.let(::stripInvisibleWhitespace).orEmpty()
+        val hasReadableText = cleanedText.isNotEmpty() &&
+            !(cleanedTitle.isNotEmpty() && cleanedText.equals(cleanedTitle, ignoreCase = true))
         return ExtractedChapterImages(
-            urls = urls.toList(),
+            urls = urlsByCanonical.values.toList(),
             hasReadableText = hasReadableText,
         )
     }
@@ -157,6 +161,7 @@ class NovelChapterImageDownloader(
             chapterWebUrl = chapterWebUrl,
             novelUrl = novel.url,
             pluginSite = pluginSite,
+            chapterName = chapter.name,
         )
         if (extracted.urls.isEmpty()) {
             imageStore.replaceChapterRefs(novel.id, chapter.id, emptySet())
@@ -175,41 +180,64 @@ class NovelChapterImageDownloader(
             ?: pluginSite?.takeIf { it.isNotBlank() }
             ?: novel.url.takeIf { it.isNotBlank() }
         val mergedHeaders = buildMergedHeaders(sourceHeaders, fallbackReferer)
+        val siteRefererHeaders = pluginSite
+            ?.let(::originRefererValue)
+            ?.let { mapOf("Referer" to it) }
+            .orEmpty()
 
         val storedHashes = Collections.synchronizedSet(linkedSetOf<String>())
-        val semaphore = Semaphore(maxConcurrentImages.coerceAtLeast(1))
-
-        withTimeoutOrNull(totalImagesTimeoutMillis) {
-            coroutineScope {
-                extracted.urls.map { url ->
-                    async {
-                        semaphore.withPermit {
-                            coroutineContext.ensureActive()
-                            downloadSingleImage(
-                                url = url,
-                                headers = mergedHeaders,
-                            )?.let { hash ->
-                                storedHashes.add(hash)
+        val pinnedHashes = Collections.synchronizedSet(linkedSetOf<String>())
+        try {
+            val completed = withTimeoutOrNull(totalImagesTimeoutMillis) {
+                coroutineScope {
+                    extracted.urls.map { url ->
+                        async {
+                            downloadSemaphore.withPermit {
+                                coroutineContext.ensureActive()
+                                val preHash = imageStore.hashForUrl(url)
+                                imageStore.pinInFlight(preHash)
+                                pinnedHashes.add(preHash)
+                                downloadSingleImage(
+                                    url = url,
+                                    headers = mergedHeaders,
+                                    fallbackHeaders = siteRefererHeaders,
+                                )?.let { hash ->
+                                    if (hash != preHash) {
+                                        imageStore.pinInFlight(hash)
+                                        pinnedHashes.add(hash)
+                                    }
+                                    storedHashes.add(hash)
+                                }
                             }
                         }
-                    }
-                }.awaitAll()
+                    }.awaitAll()
+                }
             }
-        }
-        coroutineContext.ensureActive()
+            if (completed == null) {
+                logcat(LogPriority.WARN) {
+                    "Novel chapter images timed out after ${totalImagesTimeoutMillis}ms: " +
+                        "novel=${novel.id}, chapter=${chapter.id}, " +
+                        "downloaded=${storedHashes.size}/${extracted.urls.size}"
+                }
+            }
+            coroutineContext.ensureActive()
 
-        val finalHashes = synchronized(storedHashes) { storedHashes.toSet() }
-        imageStore.replaceChapterRefs(novel.id, chapter.id, finalHashes)
-        return NovelChapterImageDownloadResult(
-            totalImages = extracted.urls.size,
-            downloadedImages = finalHashes.size,
-            hasReadableText = extracted.hasReadableText,
-        )
+            val finalHashes = synchronized(storedHashes) { storedHashes.toSet() }
+            imageStore.replaceChapterRefs(novel.id, chapter.id, finalHashes)
+            return NovelChapterImageDownloadResult(
+                totalImages = extracted.urls.size,
+                downloadedImages = finalHashes.size,
+                hasReadableText = extracted.hasReadableText,
+            )
+        } finally {
+            imageStore.unpinInFlight(synchronized(pinnedHashes) { pinnedHashes.toSet() })
+        }
     }
 
     private suspend fun downloadSingleImage(
         url: String,
         headers: Map<String, String>,
+        fallbackHeaders: Map<String, String> = emptyMap(),
     ): String? {
         if (imageStore.hasUrl(url)) {
             return imageStore.hashForUrl(url)
@@ -218,9 +246,17 @@ class NovelChapterImageDownloader(
         return try {
             if (NovelPluginImage.isSupported(url)) {
                 val payload = withTimeout(perImageTimeoutMillis) {
-                    pluginImageResolver(url)
-                } ?: return null
-                if (payload.bytes.isEmpty() || looksLikeHtmlPayload(payload.bytes, payload.mimeType)) {
+                    resolveNovelPluginImagePayload(
+                        url = url,
+                        resolver = pluginImageResolver,
+                    )
+                }
+                if (payload == null) {
+                    logcat(LogPriority.WARN) { "Novel plugin image resolve returned null: $url" }
+                    return null
+                }
+                if (payload.bytes.isEmpty() || !isValidImagePayload(payload.bytes, payload.mimeType)) {
+                    logcat(LogPriority.WARN) { "Novel plugin image returned invalid payload: $url" }
                     return null
                 }
                 val mimeType = resolveImageMimeType(
@@ -230,10 +266,29 @@ class NovelChapterImageDownloader(
                 )
                 imageStore.putImage(url = url, bytes = payload.bytes, mimeType = mimeType)
             } else {
+                val headerAttempts = linkedSetOf(headers)
+                if (fallbackHeaders.isNotEmpty() || headers.isNotEmpty()) {
+                    headerAttempts.add(fallbackHeaders)
+                }
+                if (headers.isNotEmpty() && fallbackHeaders.isNotEmpty()) {
+                    headerAttempts.add(emptyMap())
+                }
                 val fetched = withTimeout(perImageTimeoutMillis) {
-                    fetchHttpImageWithRetry(url = url, headers = headers)
-                } ?: return null
-                if (fetched.bytes.isEmpty() || looksLikeHtmlPayload(fetched.bytes, fetched.mimeType)) {
+                    var resolved: FetchedChapterImage? = null
+                    for (attemptHeaders in headerAttempts) {
+                        when (val outcome = fetchHttpImageWithRetry(url = url, headers = attemptHeaders)) {
+                            is HttpFetchOutcome.Success -> {
+                                resolved = outcome.image
+                                break
+                            }
+                            HttpFetchOutcome.TryFallbackHeaders -> continue
+                            HttpFetchOutcome.GiveUp -> break
+                        }
+                    }
+                    resolved
+                }
+                if (fetched == null) {
+                    logcat(LogPriority.WARN) { "Novel chapter image download failed: $url" }
                     return null
                 }
                 val mimeType = resolveImageMimeType(
@@ -245,8 +300,10 @@ class NovelChapterImageDownloader(
             }
         } catch (e: CancellationException) {
             if (e !is TimeoutCancellationException) throw e
+            logcat(LogPriority.WARN) { "Novel chapter image download timed out: $url" }
             null
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
+            logcat(LogPriority.WARN) { "Novel chapter image download threw for $url: $e" }
             null
         }
     }
@@ -254,68 +311,82 @@ class NovelChapterImageDownloader(
     private suspend fun fetchHttpImageWithRetry(
         url: String,
         headers: Map<String, String>,
-    ): FetchedChapterImage? {
+    ): HttpFetchOutcome {
         repeat(MAX_HTTP_ATTEMPTS) { attempt ->
             coroutineContext.ensureActive()
             try {
-                val fetched = if (httpImageFetcher != null) {
-                    httpImageFetcher.invoke(url, headers)
-                } else {
-                    fetchHttpImageDefault(url, headers)
+                if (httpImageFetcher != null) {
+                    val fetched = httpImageFetcher.invoke(url, headers)
+                    return if (fetched != null && isValidImagePayload(fetched.bytes, fetched.mimeType)) {
+                        HttpFetchOutcome.Success(fetched)
+                    } else {
+                        HttpFetchOutcome.TryFallbackHeaders
+                    }
                 }
-                if (fetched != null) return fetched
-                return null
+                return fetchHttpImageDefault(url, headers)
             } catch (e: RetryableHttpStatusException) {
                 if (attempt < MAX_HTTP_ATTEMPTS - 1) {
-                    delay(HTTP_RETRY_DELAY_MS)
+                    delay(HTTP_RETRY_DELAY_MS * (attempt + 1) * (attempt + 1))
                 } else {
-                    return null
+                    return HttpFetchOutcome.GiveUp
                 }
             } catch (e: IOException) {
                 if (attempt < MAX_HTTP_ATTEMPTS - 1) {
-                    delay(HTTP_RETRY_DELAY_MS)
+                    delay(HTTP_RETRY_DELAY_MS * (attempt + 1) * (attempt + 1))
                 } else {
-                    return null
+                    return HttpFetchOutcome.GiveUp
                 }
             }
         }
-        return null
+        return HttpFetchOutcome.GiveUp
     }
 
     private suspend fun fetchHttpImageDefault(
         url: String,
         headers: Map<String, String>,
-    ): FetchedChapterImage? {
-        val client = networkHelper?.client ?: return null
-        val httpUrl = url.toHttpUrlOrNull() ?: return null
+    ): HttpFetchOutcome {
+        val client = networkHelper?.client ?: return HttpFetchOutcome.GiveUp
+        val httpUrl = url.toHttpUrlOrNull() ?: return HttpFetchOutcome.GiveUp
         val request = Request.Builder()
             .url(httpUrl)
             .apply {
                 headers.forEach { (key, value) ->
-                    header(key, value)
+                    runCatching { header(key, value) }
                 }
             }
             .build()
 
         client.newCall(request).await().use { response ->
             if (!response.isSuccessful) {
+                logcat(LogPriority.DEBUG) { "Novel image HTTP ${response.code} for $url" }
                 if (response.code == 429 || response.code in 500..599) {
                     throw RetryableHttpStatusException(response.code)
                 }
-                return null
+                return if (response.code == 401 || response.code == 403) {
+                    HttpFetchOutcome.TryFallbackHeaders
+                } else {
+                    HttpFetchOutcome.GiveUp
+                }
             }
             val body = response.body
             val contentLength = body.contentLength()
-            if (contentLength > MAX_IMAGE_BYTES) return null
+            if (contentLength > MAX_IMAGE_BYTES) return HttpFetchOutcome.GiveUp
             val bytes = body.byteStream().use { stream ->
                 stream.readBytesWithLimit(MAX_IMAGE_BYTES)
-            } ?: return null
-            if (bytes.isEmpty()) return null
+            } ?: return HttpFetchOutcome.GiveUp
+            if (bytes.isEmpty()) return HttpFetchOutcome.TryFallbackHeaders
             val headerMime = body.contentType()?.toString().orEmpty()
-            if (looksLikeHtmlPayload(bytes, headerMime)) return null
-            return FetchedChapterImage(
-                bytes = bytes,
-                mimeType = headerMime,
+            if (!isValidImagePayload(bytes, headerMime)) {
+                logcat(LogPriority.WARN) {
+                    "Novel image rejected non-image payload (contentType=$headerMime): $url"
+                }
+                return HttpFetchOutcome.TryFallbackHeaders
+            }
+            return HttpFetchOutcome.Success(
+                FetchedChapterImage(
+                    bytes = bytes,
+                    mimeType = headerMime,
+                ),
             )
         }
     }
@@ -329,23 +400,43 @@ class NovelChapterImageDownloader(
             val normalizedKey = key.trim()
             val normalizedValue = value.trim()
             if (normalizedKey.isNotEmpty() && normalizedValue.isNotEmpty()) {
-                merged[normalizedKey] = normalizedValue
+                val safeValue = if (normalizedKey.equals("Referer", ignoreCase = true)) {
+                    pageRefererValue(normalizedValue) ?: return@forEach
+                } else {
+                    normalizedValue
+                }
+                merged[normalizedKey] = safeValue
             }
         }
         val hasReferer = merged.keys.any { it.equals("Referer", ignoreCase = true) }
         if (!hasReferer && !fallbackReferer.isNullOrBlank()) {
-            refererHeaderValue(fallbackReferer)?.let { safeReferer ->
+            pageRefererValue(fallbackReferer)?.let { safeReferer ->
                 merged["Referer"] = safeReferer
             }
         }
         return merged
     }
 
-    private fun refererHeaderValue(referer: String): String? {
+    private fun pageRefererValue(referer: String): String? {
+        val trimmed = referer.trim()
+        if (trimmed.isBlank()) return null
+        return trimmed.toHttpUrlOrNull()
+            ?.newBuilder()
+            ?.fragment(null)
+            ?.build()
+            ?.toString()
+    }
+
+    private fun originRefererValue(referer: String): String? {
         val trimmed = referer.trim().trimEnd('/')
         if (trimmed.isBlank()) return null
-        val ascii = trimmed.toHttpUrlOrNull()?.toString()?.trimEnd('/') ?: return null
-        return "$ascii/"
+        val parsed = trimmed.toHttpUrlOrNull() ?: return null
+        return parsed.newBuilder()
+            .encodedPath("/")
+            .query(null)
+            .fragment(null)
+            .build()
+            .toString()
     }
 
     private fun parseImageUrlFromElement(element: Element): String? {
@@ -355,24 +446,36 @@ class NovelChapterImageDownloader(
             element.attr("data-original"),
             element.attr("data-lazy-src"),
             element.attr("data-url"),
+            element.attr("href"),
+            element.attr("xlink:href"),
         )
-        candidates
             .asSequence()
             .map { it.trim() }
-            .firstOrNull { it.isNotBlank() }
-            ?.let { return it }
+            .filter { it.isNotBlank() }
+            .toList()
+
+        // Prefer real network/plugin URLs over inline lazy-load placeholders (e.g. data:image/gif
+        // paired with data-src="https://...").
+        candidates.firstOrNull { !isPlaceholderImageUrl(it) }?.let { return it }
 
         val srcSet = element.attr("srcset")
             .ifBlank { element.attr("data-srcset") }
             .trim()
-        if (srcSet.isBlank()) return null
-        return srcSet
-            .split(',')
-            .asSequence()
-            .map { it.trim() }
-            .firstOrNull { it.isNotBlank() }
-            ?.substringBefore(' ')
-            ?.trim()
+        if (srcSet.isNotBlank()) {
+            parseSrcSetCandidates(srcSet)
+                .asSequence()
+                .map { it.first }
+                .firstOrNull { it.isNotBlank() && !isPlaceholderImageUrl(it) }
+                ?.let { return it }
+        }
+        return candidates.firstOrNull()
+    }
+
+    private fun isPlaceholderImageUrl(url: String): Boolean {
+        return url.startsWith("data:", ignoreCase = true) ||
+            url.startsWith("blob:", ignoreCase = true) ||
+            url.startsWith("about:", ignoreCase = true) ||
+            url.startsWith("javascript:", ignoreCase = true)
     }
 
     private fun InputStream.readBytesWithLimit(limit: Long): ByteArray? {
@@ -389,17 +492,29 @@ class NovelChapterImageDownloader(
         return output.toByteArray()
     }
 
-    private fun looksLikeHtmlPayload(bytes: ByteArray, contentType: String?): Boolean {
+    private fun stripInvisibleWhitespace(text: String): String {
+        return text.replace(INVISIBLE_WHITESPACE_REGEX, " ").trim()
+    }
+
+    private fun isValidImagePayload(bytes: ByteArray, contentType: String?): Boolean {
+        if (bytes.isEmpty()) return false
+        if (detectMagicMimeType(bytes) != null) return true
         val normalizedType = contentType?.substringBefore(';')?.trim()?.lowercase(Locale.US).orEmpty()
-        if (normalizedType == "text/html" || normalizedType == "application/xhtml+xml") {
-            return true
-        }
+        if (!normalizedType.startsWith("image/")) return false
+        return !looksLikeTextErrorPayload(bytes)
+    }
+
+    private fun looksLikeTextErrorPayload(bytes: ByteArray): Boolean {
         val prefixBytes = bytes.copyOfRange(0, bytes.size.coerceAtMost(256))
         val prefix = String(prefixBytes, Charsets.UTF_8)
             .removePrefix("\uFEFF")
             .trimStart()
             .lowercase(Locale.US)
-        return prefix.startsWith("<!doctype") || prefix.startsWith("<html")
+        return prefix.startsWith("<!doctype") ||
+            prefix.startsWith("<html") ||
+            prefix.startsWith("<?xml") ||
+            prefix.startsWith("{") ||
+            prefix.startsWith("[")
     }
 
     private fun resolveImageMimeType(
@@ -467,6 +582,28 @@ class NovelChapterImageDownloader(
         ) {
             return "image/avif"
         }
+        if (bytes.size >= 4 &&
+            bytes[0] == 0x00.toByte() &&
+            bytes[1] == 0x00.toByte() &&
+            bytes[2] == 0x01.toByte() &&
+            bytes[3] == 0x00.toByte()
+        ) {
+            return "image/x-icon"
+        }
+        if (bytes.size >= 12 &&
+            bytes[4] == 0x66.toByte() &&
+            bytes[5] == 0x74.toByte() &&
+            bytes[6] == 0x79.toByte() &&
+            bytes[7] == 0x70.toByte()
+        ) {
+            val brand = String(bytes.copyOfRange(8, 12), Charsets.US_ASCII)
+            if (brand == "heic" || brand == "heix" || brand == "mif1" || brand == "msf1") {
+                return "image/heic"
+            }
+        }
+        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0x0A.toByte()) {
+            return "image/jxl"
+        }
         if (bytes.size >= 2 && bytes[0] == 0x42.toByte() && bytes[1] == 0x4D.toByte()) {
             return "image/bmp"
         }
@@ -497,6 +634,12 @@ class NovelChapterImageDownloader(
         }
     }
 
+    private sealed interface HttpFetchOutcome {
+        data class Success(val image: FetchedChapterImage) : HttpFetchOutcome
+        data object TryFallbackHeaders : HttpFetchOutcome
+        data object GiveUp : HttpFetchOutcome
+    }
+
     private class RetryableHttpStatusException(val code: Int) : IOException("HTTP $code")
 
     companion object {
@@ -504,8 +647,53 @@ class NovelChapterImageDownloader(
         const val DEFAULT_IMAGE_TIMEOUT_MS = 20_000L
         const val DEFAULT_TOTAL_IMAGES_TIMEOUT_MS = 180_000L
         private const val MAX_IMAGE_BYTES = 20L * 1024L * 1024L
-        private const val MAX_HTTP_ATTEMPTS = 2
+        private const val MAX_HTTP_ATTEMPTS = 3
         private const val HTTP_RETRY_DELAY_MS = 400L
         private const val DEFAULT_MIME_TYPE = "image/*"
+        private val INVISIBLE_WHITESPACE_REGEX = Regex("[\\s\\u00A0\\u200B\\uFEFF]+")
     }
+}
+
+/**
+ * Splits an HTML `srcset` attribute into `(url, descriptor)` pairs without breaking URLs that
+ * contain commas in their path or query (e.g. Cloudinary/imgix `w_800,q_auto`).
+ */
+internal fun parseSrcSetCandidates(raw: String): List<Pair<String, String>> {
+    val result = mutableListOf<Pair<String, String>>()
+    var i = 0
+    val n = raw.length
+    while (i < n) {
+        while (i < n && (raw[i].isWhitespace() || raw[i] == ',')) i++
+        if (i >= n) break
+        val urlStart = i
+        while (i < n && !raw[i].isWhitespace()) i++
+        var url = raw.substring(urlStart, i)
+        while (url.endsWith(',')) {
+            url = url.dropLast(1)
+            i--
+        }
+        if (url.isEmpty()) continue
+        if (i < n && raw[i] == ',') {
+            i++
+            result.add(url to "")
+            continue
+        }
+        val descStart = i
+        var inParens = false
+        while (i < n) {
+            val c = raw[i]
+            if (c == '(') {
+                inParens = true
+            } else if (c == ')') {
+                inParens = false
+            } else if (c == ',' && !inParens) {
+                break
+            }
+            i++
+        }
+        val descriptor = raw.substring(descStart, i).trim()
+        result.add(url to descriptor)
+        if (i < n && raw[i] == ',') i++
+    }
+    return result
 }

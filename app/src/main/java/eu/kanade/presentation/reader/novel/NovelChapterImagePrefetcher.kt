@@ -2,10 +2,11 @@ package eu.kanade.presentation.reader.novel
 
 import android.content.Context
 import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import eu.kanade.tachiyomi.data.coil.NovelReaderRefererImage
 import eu.kanade.tachiyomi.source.novel.NovelPluginImage
-import eu.kanade.tachiyomi.source.novel.NovelPluginImageResolver
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -35,30 +36,25 @@ internal object NovelChapterImagePrefetcher {
         context: Context,
         model: Any,
     ) {
-        runCatching {
-            when (model) {
-                is NovelPluginImage -> {
-                    NovelPluginImageResolver.resolve(model.url)
-                }
-                is NovelReaderRefererImage -> {
-                    val imageLoader = SingletonImageLoader.get(context)
-                    val request = ImageRequest.Builder(context)
-                        .data(model)
-                        .build()
-                    imageLoader.enqueue(request)
-                }
-                is String -> {
-                    if (NovelPluginImage.isSupported(model)) {
-                        NovelPluginImageResolver.resolve(model)
-                    } else {
-                        val imageLoader = SingletonImageLoader.get(context)
-                        val request = ImageRequest.Builder(context)
-                            .data(model)
-                            .build()
-                        imageLoader.enqueue(request)
-                    }
-                }
+        try {
+            val data: Any? = when (model) {
+                is NovelPluginImage -> model
+                is NovelReaderRefererImage -> model
+                is String -> if (NovelPluginImage.isSupported(model)) NovelPluginImage(model) else model
+                else -> null
             }
+            if (data != null) {
+                val imageLoader = SingletonImageLoader.get(context)
+                val request = ImageRequest.Builder(context)
+                    .data(data)
+                    .memoryCachePolicy(CachePolicy.DISABLED)
+                    .build()
+                imageLoader.execute(request)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Best-effort prefetch must not fail the reader composition.
         }
     }
 }

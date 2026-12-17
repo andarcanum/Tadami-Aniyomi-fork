@@ -3912,25 +3912,37 @@ private fun collectImageContentBlock(
 }
 
 private fun parseReaderImageUrl(element: Element): String? {
-    val directUrl = element.attr("src")
-        .ifBlank { element.attr("data-src") }
-        .ifBlank { element.attr("data-original") }
-        .ifBlank { element.attr("data-lazy-src") }
-        .ifBlank { element.attr("data-url") }
-        .trim()
-    if (directUrl.isNotBlank()) return directUrl
+    val candidates = listOf(
+        element.attr("src"),
+        element.attr("data-src"),
+        element.attr("data-original"),
+        element.attr("data-lazy-src"),
+        element.attr("data-url"),
+    )
+        .asSequence()
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .toList()
+    candidates.firstOrNull { !isPlaceholderReaderImageUrl(it) }?.let { return it }
 
     val srcSet = element.attr("srcset")
         .ifBlank { element.attr("data-srcset") }
         .trim()
-    if (srcSet.isBlank()) return null
-    return srcSet
-        .split(',')
-        .asSequence()
-        .map { it.trim() }
-        .firstOrNull { it.isNotBlank() }
-        ?.substringBefore(' ')
-        ?.trim()
+    if (srcSet.isNotBlank()) {
+        eu.kanade.tachiyomi.data.download.novel.parseSrcSetCandidates(srcSet)
+            .asSequence()
+            .map { it.first }
+            .firstOrNull { it.isNotBlank() && !isPlaceholderReaderImageUrl(it) }
+            ?.let { return it }
+    }
+    return candidates.firstOrNull()
+}
+
+private fun isPlaceholderReaderImageUrl(url: String): Boolean {
+    return url.startsWith("data:", ignoreCase = true) ||
+        url.startsWith("blob:", ignoreCase = true) ||
+        url.startsWith("about:", ignoreCase = true) ||
+        url.startsWith("javascript:", ignoreCase = true)
 }
 
 internal fun parseStructuredFragmentToBlocks(

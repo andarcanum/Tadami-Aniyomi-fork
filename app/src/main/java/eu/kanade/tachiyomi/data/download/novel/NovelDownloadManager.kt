@@ -169,7 +169,14 @@ class NovelDownloadManager(
             return false
         } ?: return false
         coroutineContext.ensureActive()
-        val imageResult = resolvedImageDownloader?.downloadChapterImages(novel, chapter, text)
+        val imageDownloader = resolvedImageDownloader
+        if (imageDownloader == null) {
+            logcat(LogPriority.WARN) {
+                "Novel download has no NovelChapterImageDownloader (imageStore unavailable): " +
+                    "novel=${novel.id}, chapter=${chapter.id}"
+            }
+        }
+        val imageResult = imageDownloader?.downloadChapterImages(novel, chapter, text)
         if (imageResult != null && !imageResult.hasReadableText && imageResult.totalImages > 0 &&
             imageResult.downloadedImages == 0
         ) {
@@ -178,14 +185,26 @@ class NovelDownloadManager(
             }
             return false
         }
-        val novelDir = novelDirectory(novel, create = true) ?: return false
+        if (imageResult != null && imageResult.downloadedImages < imageResult.totalImages) {
+            logcat(LogPriority.WARN) {
+                "Novel download saved partial images (${imageResult.downloadedImages}/${imageResult.totalImages}): " +
+                    "novel=${novel.id}, chapter=${chapter.id}"
+            }
+        }
+        val novelDir = novelDirectory(novel, create = true) ?: run {
+            imageStore?.deleteChapters(novel.id, setOf(chapter.id))
+            return false
+        }
         resolvedNovelDirCache[novel.id] = novelDir
         var writeElapsed = 0L
         writeElapsed = measureTimeMillis {
             val finalName = "${chapter.id}.html"
             val tempFile = novelDir.findFile("${chapter.id}.html.tmp")
                 ?: novelDir.createFile("${chapter.id}.html.tmp")
-                ?: throw IOException("Failed to create temp file for chapter=${chapter.id}")
+                ?: run {
+                    imageStore?.deleteChapters(novel.id, setOf(chapter.id))
+                    throw IOException("Failed to create temp file for chapter=${chapter.id}")
+                }
             try {
                 tempFile.openOutputStream().use { output ->
                     output.bufferedWriter(Charsets.UTF_8).use { writer ->
@@ -196,6 +215,7 @@ class NovelDownloadManager(
                 tempFile.renameToOrCopy(finalName)
             } catch (e: Throwable) {
                 tempFile.delete()
+                imageStore?.deleteChapters(novel.id, setOf(chapter.id))
                 throw e
             }
         }

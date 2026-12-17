@@ -102,4 +102,39 @@ class NovelChapterImageStoreTest {
         store.getNovelSize(20L) shouldBe 50L
         store.getTotalSize() shouldBe 400L
     }
+
+    @Test
+    fun `deleteChapters does not prune an in-flight pinned blob of another chapter`() {
+        val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+        val url = "https://cdn.example.com/shared.jpg"
+        val hash = store.putImage(url, byteArrayOf(1, 2, 3, 4), "image/jpeg")!!
+        store.replaceChapterRefs(novelId = 1L, chapterId = 2L, hashes = setOf(hash))
+
+        store.pinInFlight(hash)
+        store.deleteChapters(novelId = 1L, chapterIds = listOf(2L))
+        store.hasUrl(url) shouldBe true
+
+        store.replaceChapterRefs(novelId = 1L, chapterId = 1L, hashes = setOf(hash))
+        store.unpinInFlight(listOf(hash))
+        store.hasUrl(url) shouldBe true
+    }
+
+    @Test
+    fun `findByUrl and hasUrl self-heal corrupted blob and keep valid svg with doctype`() {
+        val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+        val badUrl = "https://cdn.example.com/poisoned.jpg"
+        store.putImage(badUrl, """{"error":"forbidden"}""".toByteArray(), "image/jpeg")
+        store.hasUrl(badUrl) shouldBe false
+        store.findByUrl(badUrl) shouldBe null
+
+        val svgWithDoctype = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">
+            <svg xmlns="http://www.w3.org/2000/svg"></svg>
+        """.trimIndent()
+        val svgUrl = "https://cdn.example.com/ok.svg"
+        store.putImage(svgUrl, svgWithDoctype.toByteArray(), "image/svg+xml")
+        store.hasUrl(svgUrl) shouldBe true
+        store.findByUrl(svgUrl)?.mimeType shouldBe "image/svg+xml"
+    }
 }

@@ -1,5 +1,8 @@
 package eu.kanade.tachiyomi.data.book.novel
 
+import eu.kanade.tachiyomi.data.download.novel.parseSrcSetCandidates
+import eu.kanade.tachiyomi.source.novel.NovelPluginImage
+import eu.kanade.tachiyomi.ui.reader.novel.normalizeStructuredChapterPayload
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.jsoup.Jsoup
@@ -73,7 +76,7 @@ object NovelBookChapterNormalizer {
             IMAGE_URL_ATTRIBUTES.forEach { attribute ->
                 if (!element.hasAttr(attribute)) return@forEach
                 val raw = element.attr(attribute)
-                val resolved = if (attribute == "srcset") {
+                val resolved = if (attribute == "srcset" || attribute == "data-srcset") {
                     rewriteSrcSet(base, raw)
                 } else {
                     resolveImageUrl(base, raw)
@@ -86,26 +89,25 @@ object NovelBookChapterNormalizer {
     }
 
     private fun rewriteSrcSet(base: HttpUrl, raw: String): String? {
-        val candidates = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val candidates = parseSrcSetCandidates(raw)
         if (candidates.isEmpty()) return null
-        val rewritten = candidates.map { candidate ->
-            val url = candidate.substringBefore(' ')
-            val descriptor = candidate.substring(url.length).trim()
-            val absolute = resolveImageUrl(base, url) ?: return null
+        val rewritten = candidates.mapNotNull { (url, descriptor) ->
+            val absolute = resolveImageUrl(base, url) ?: return@mapNotNull null
             if (descriptor.isEmpty()) absolute else "$absolute $descriptor"
         }
-        return rewritten.joinToString(", ")
+        return rewritten.takeIf { it.isNotEmpty() }?.joinToString(", ")
     }
 
     private fun resolveImageUrl(base: HttpUrl, raw: String): String? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
         if (
-            trimmed.startsWith("http://") ||
-            trimmed.startsWith("https://") ||
-            trimmed.startsWith("data:") ||
-            trimmed.startsWith("file:") ||
-            trimmed.startsWith("blob:")
+            trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("data:", ignoreCase = true) ||
+            trimmed.startsWith("file:", ignoreCase = true) ||
+            trimmed.startsWith("blob:", ignoreCase = true) ||
+            NovelPluginImage.isSupported(trimmed)
         ) {
             return trimmed
         }
@@ -128,6 +130,7 @@ object NovelBookChapterNormalizer {
         "dl",
         "table",
         "figure",
+        "picture",
         "hr",
         "img",
     )
@@ -158,7 +161,7 @@ object NovelBookChapterNormalizer {
         startOffset: Int,
         chapterWebUrl: String? = null,
     ): NovelBookNormalizedSection {
-        val document = Jsoup.parseBodyFragment(rawHtml)
+        val document = Jsoup.parseBodyFragment(rawHtml.normalizeStructuredChapterPayload())
         document.outputSettings().prettyPrint(false)
         document.select(REMOVED_SELECTOR).remove()
         // Sources that reference images by relative paths would break the merged book: a section can
@@ -247,8 +250,12 @@ object NovelBookChapterNormalizer {
         if (element.tagName().equals("hr", ignoreCase = true)) return false
         // A bare <img> is a block of its own: `select("img")` below only finds descendants, so an
         // image at the top level of a chapter would otherwise be dropped as "blank".
-        if (element.tagName().equals("img", ignoreCase = true)) return false
-        if (element.select("img").isNotEmpty()) return false
+        if (element.tagName().equals("img", ignoreCase = true) ||
+            element.tagName().equals("picture", ignoreCase = true)
+        ) {
+            return false
+        }
+        if (element.select("img, picture, source").isNotEmpty()) return false
         return element.text().isBlank()
     }
 

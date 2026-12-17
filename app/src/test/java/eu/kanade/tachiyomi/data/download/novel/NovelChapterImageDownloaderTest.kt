@@ -128,7 +128,7 @@ class NovelChapterImageDownloaderTest {
             result.downloadedImages shouldBe 1
             result.hasReadableText shouldBe false
             store.hasUrl("https://img.ranobelib.me/illustrations/ch1_01.jpg") shouldBe true
-            capturedHeaders.first()["Referer"] shouldBe "https://ranobelib.me/ru/book/1/read/v1/c1/"
+            capturedHeaders.first()["Referer"] shouldBe "https://ranobelib.me/ru/book/1/read/v1/c1"
         }
     }
 
@@ -218,6 +218,236 @@ class NovelChapterImageDownloaderTest {
             textOnlyResult.downloadedImages shouldBe 0
             textOnlyResult.hasReadableText shouldBe true
             fetchCalls shouldBe 0
+        }
+    }
+
+    @Test
+    fun `prefers real data-src over data-uri lazy-load placeholder in src`() {
+        runBlocking<Unit> {
+            val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val jpegMagic = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1)
+            val realUrl = "https://cdn.example.com/lazy-illus.jpg"
+            val downloader = NovelChapterImageDownloader(
+                imageStore = store,
+                httpImageFetcher = { url, _ ->
+                    if (url == realUrl) FetchedChapterImage(jpegMagic, "image/jpeg") else null
+                },
+            )
+            val html = """<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="$realUrl" />"""
+
+            val result = downloader.downloadChapterImages(
+                novel = Novel.create().copy(id = 1L, source = 10L),
+                chapter = NovelChapter.create().copy(id = 8L, novelId = 1L, url = "/c8"),
+                rawText = html,
+            )
+
+            result.totalImages shouldBe 1
+            result.downloadedImages shouldBe 1
+            store.hasUrl(realUrl) shouldBe true
+        }
+    }
+
+    @Test
+    fun `falls back to plain site referer when plugin headers are rejected`() {
+        runBlocking<Unit> {
+            val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val source = FakeImageNovelSource(
+                id = 10L,
+                siteUrl = "https://ranobelib.me",
+                headers = mapOf("Referer" to "https://ranobelib.me/ru/book/1/c1", "X-Custom" to "bad"),
+            )
+            val sourceManager = mockk<NovelSourceManager>()
+            every { sourceManager.get(10L) } returns source
+
+            val jpegMagic = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 2)
+            val seenHeaders = mutableListOf<Map<String, String>>()
+            val downloader = NovelChapterImageDownloader(
+                imageStore = store,
+                sourceManager = sourceManager,
+                httpImageFetcher = { _, headers ->
+                    seenHeaders += headers
+                    if (headers == mapOf("Referer" to "https://ranobelib.me/")) {
+                        FetchedChapterImage(jpegMagic, "image/jpeg")
+                    } else {
+                        null
+                    }
+                },
+            )
+
+            val result = downloader.downloadChapterImages(
+                novel = Novel.create().copy(id = 1L, source = 10L),
+                chapter = NovelChapter.create().copy(id = 9L, novelId = 1L, url = "/c9"),
+                rawText = """<img src="https://cdn.ranobelib.me/illus.jpg" />""",
+            )
+
+            result.totalImages shouldBe 1
+            result.downloadedImages shouldBe 1
+            seenHeaders.size shouldBe 2
+            seenHeaders[1] shouldBe mapOf("Referer" to "https://ranobelib.me/")
+            store.hasUrl("https://cdn.ranobelib.me/illus.jpg") shouldBe true
+        }
+    }
+
+    @Test
+    fun `retries transient null when resolving plugin image`() {
+        runBlocking<Unit> {
+            val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val pluginUrl = "novelimg://hexnovels?ref=retry123"
+            val pngMagic = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 5)
+            var attempts = 0
+            val downloader = NovelChapterImageDownloader(
+                imageStore = store,
+                pluginImageResolver = {
+                    attempts += 1
+                    if (attempts == 2) NovelPluginImagePayload(pngMagic, "image/png") else null
+                },
+            )
+
+            val result = downloader.downloadChapterImages(
+                novel = Novel.create().copy(id = 1L, source = 10L),
+                chapter = NovelChapter.create().copy(id = 10L, novelId = 1L, url = "/c10"),
+                rawText = """<img src="$pluginUrl" />""",
+            )
+
+            attempts shouldBe 2
+            result.totalImages shouldBe 1
+            result.downloadedImages shouldBe 1
+            store.hasUrl(pluginUrl) shouldBe true
+        }
+    }
+
+    @Test
+    fun `extracts picture source, svg image, and srcset with commas in url`() {
+        runBlocking<Unit> {
+            val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val downloader = NovelChapterImageDownloader(imageStore = store)
+            val html = """
+                <picture>
+                    <source srcset="https://cdn.example.com/w_800,q_auto/1.webp 1x, https://cdn.example.com/2.webp 2x" />
+                    <img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" />
+                </picture>
+                <svg><image xlink:href="/illus/01.jpg" /></svg>
+                <video><source src="https://cdn.example.com/clip.mp4" /></video>
+                <audio><source src="https://cdn.example.com/track.mp3" /></audio>
+            """.trimIndent()
+
+            downloader.mightContainImages("""<svg><image href="/a.jpg" /></svg>""") shouldBe true
+            val extracted = downloader.extractChapterImages(
+                rawText = html,
+                chapterWebUrl = "https://site.example.com/book/1/ch1",
+                novelUrl = "https://site.example.com/book/1",
+                pluginSite = "https://site.example.com",
+            )
+
+            extracted.urls shouldBe listOf(
+                "https://cdn.example.com/w_800,q_auto/1.webp",
+                "https://site.example.com/illus/01.jpg",
+            )
+            extracted.hasReadableText shouldBe false
+        }
+    }
+
+    @Test
+    fun `rejects http 200 json, xml, and plain text error payloads`() {
+        runBlocking<Unit> {
+            val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val downloader = NovelChapterImageDownloader(
+                imageStore = store,
+                httpImageFetcher = { url, _ ->
+                    when {
+                        url.endsWith("json.jpg") -> FetchedChapterImage(
+                            """{"error":"forbidden"}""".toByteArray(),
+                            "application/json",
+                        )
+                        url.endsWith("txt.jpg") -> FetchedChapterImage(
+                            "Hotlink denied".toByteArray(),
+                            "text/plain",
+                        )
+                        else -> FetchedChapterImage(
+                            "<?xml version=\"1.0\"?><Error/>".toByteArray(),
+                            "application/xml",
+                        )
+                    }
+                },
+            )
+            val html = """
+                <img src="https://cdn.example.com/json.jpg" />
+                <img src="https://cdn.example.com/txt.jpg" />
+                <img src="https://cdn.example.com/xml.jpg" />
+            """.trimIndent()
+
+            val result = downloader.downloadChapterImages(
+                novel = Novel.create().copy(id = 1L, source = 10L),
+                chapter = NovelChapter.create().copy(id = 11L, novelId = 1L, url = "/c11"),
+                rawText = html,
+            )
+
+            result.totalImages shouldBe 3
+            result.downloadedImages shouldBe 0
+            store.hasUrl("https://cdn.example.com/json.jpg") shouldBe false
+            store.hasUrl("https://cdn.example.com/txt.jpg") shouldBe false
+            store.hasUrl("https://cdn.example.com/xml.jpg") shouldBe false
+        }
+    }
+
+    @Test
+    fun `deduplicates fragment variants and ignores nbsp or duplicate chapter title`() {
+        runBlocking<Unit> {
+            val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val downloader = NovelChapterImageDownloader(imageStore = store)
+            val html = """
+                <h2>Иллюстрации</h2>
+                <p>&nbsp;</p>
+                <img src="https://cdn.example.com/a.jpg#1" />
+                <img src="https://cdn.example.com/a.jpg#2" />
+            """.trimIndent()
+
+            val extracted = downloader.extractChapterImages(
+                rawText = html,
+                chapterWebUrl = null,
+                novelUrl = "",
+                pluginSite = null,
+                chapterName = "Иллюстрации",
+            )
+
+            extracted.urls.size shouldBe 1
+            extracted.hasReadableText shouldBe false
+        }
+    }
+
+    @Test
+    fun `does not append trailing slash to chapter page referer query`() {
+        runBlocking<Unit> {
+            val store = NovelChapterImageStore(tempDir.resolve("images").toFile())
+            val source = FakeImageNovelSource(
+                id = 10L,
+                siteUrl = "https://site.example.com",
+                headers = emptyMap(),
+            )
+            val sourceManager = mockk<NovelSourceManager>()
+            every { sourceManager.get(10L) } returns source
+            val jpegMagic = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 7)
+            val seenReferers = mutableListOf<String?>()
+            val downloader = NovelChapterImageDownloader(
+                imageStore = store,
+                sourceManager = sourceManager,
+                httpImageFetcher = { _, headers ->
+                    seenReferers += headers["Referer"]
+                    FetchedChapterImage(jpegMagic, "image/jpeg")
+                },
+            )
+
+            downloader.downloadChapterImages(
+                novel = Novel.create().copy(id = 1L, source = 10L, url = "https://site.example.com/b/1"),
+                chapter = NovelChapter.create().copy(
+                    id = 12L,
+                    novelId = 1L,
+                    url = "https://site.example.com/b/1/ch1.html?p=2",
+                ),
+                rawText = """<img src="https://cdn.example.com/p.jpg" />""",
+            )
+
+            seenReferers shouldBe listOf("https://site.example.com/b/1/ch1.html?p=2")
         }
     }
 

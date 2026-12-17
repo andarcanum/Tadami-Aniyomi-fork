@@ -100,7 +100,6 @@ internal class ContentPrefetchService(
                     false
                 } else {
                     cacheNovelChapterText(chapter = chapter, html = html, cacheReadChapters = cacheReadChapters)
-                    NovelReaderChapterPrefetchCache.put(chapter.id, html)
                     true
                 }
             }
