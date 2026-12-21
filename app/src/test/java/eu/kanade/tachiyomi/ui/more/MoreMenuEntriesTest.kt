@@ -30,11 +30,12 @@ class MoreMenuEntriesTest {
         available shouldNotContain MoreEntryId.LATTICE_GRID
         available shouldNotContain MoreEntryId.DEBUG_APP_UPDATE
         available shouldNotContain MoreEntryId.DEBUG_CRYSTAL
+        available shouldNotContain MoreEntryId.DEBUG_WINTER_EVENT
         available.size shouldBe availableMoreEntryIds(
             showReelsEntry = true,
             latticeGridAvailable = true,
             isDebugBuild = true,
-        ).size - 8
+        ).size - 9
     }
 
     @Test

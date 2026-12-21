@@ -103,6 +103,14 @@ import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.entries.components.AuroraEntryDropdownMenu
 import eu.kanade.presentation.entries.components.AuroraEntryDropdownMenuItem
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterAct
+import eu.kanade.presentation.seasonal.winter.WinterRenderTier
+import eu.kanade.presentation.seasonal.winter.WinterThermalProfile
+import eu.kanade.presentation.seasonal.winter.drawWinterPillGlint
+import eu.kanade.presentation.seasonal.winter.winterFrostedCapsule
+import eu.kanade.presentation.seasonal.winter.winterSnowCap
+import eu.kanade.presentation.seasonal.winter.winterTabSwitchWake
 import eu.kanade.presentation.more.settings.AuroraTopBarIconButton
 import eu.kanade.presentation.more.settings.AuroraTopBarTitleText
 import eu.kanade.presentation.more.settings.auroraCardStyle
@@ -727,6 +735,31 @@ internal fun AuroraTabRow(
         )
     }
     val selectedTabBorderColor = remember(colors) { resolveAuroraTabSelectionBorderColor(colors) }
+    val winterState = LocalWinterSeasonState.current
+    val winterTabEffectsActive = winterState.seasonalEnabled &&
+        winterState.act != WinterAct.OFF &&
+        !colors.isEInk &&
+        !winterState.suppressCapsuleFrost
+    val winterPillGlintActive = winterTabEffectsActive &&
+        winterState.renderTier == WinterRenderTier.FULL_ANIMATED
+    val winterGlintPath = remember { Path() }
+    val winterPillGlintAnim = remember { androidx.compose.animation.core.Animatable(1f) }
+    var winterPrevTabIdx by remember { mutableIntStateOf(selectedIndex) }
+    LaunchedEffect(selectedIndex, winterPillGlintActive) {
+        if (!winterPillGlintActive) {
+            winterPillGlintAnim.snapTo(1f)
+            winterPrevTabIdx = selectedIndex
+            return@LaunchedEffect
+        }
+        if (selectedIndex != winterPrevTabIdx) {
+            winterPrevTabIdx = selectedIndex
+            winterPillGlintAnim.snapTo(0f)
+            winterPillGlintAnim.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(durationMillis = 560, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+            )
+        }
+    }
 
     val activeWidth = tabWidths[selectedIndex] ?: 0f
     val activeHeight = tabHeights[selectedIndex] ?: 0f
@@ -811,10 +844,30 @@ internal fun AuroraTabRow(
         )
     }
 
-    Card(
+    Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding)
+            .zIndex(if (winterTabEffectsActive) 2f else 0f)
+            .winterTabSwitchWake(
+                selectedIndex = selectedIndex,
+                tabCount = tabs.size,
+                winterState = winterState,
+                colors = colors,
+                suppress = !winterTabEffectsActive,
+                drawGlint = false,
+            )
+            .winterSnowCap(
+                winterState = winterState,
+                colors = colors,
+                horizontalInset = 24.dp,
+                capHeight = 6.dp,
+                suppress = !winterTabEffectsActive,
+            ),
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
             .then(
                 if (showTabGlow && !colors.isEInk) {
                     val glowColor = colors.accent
@@ -927,6 +980,17 @@ internal fun AuroraTabRow(
                 } else {
                     Modifier
                 },
+            )
+            .then(
+                if (winterTabEffectsActive) {
+                    Modifier.winterFrostedCapsule(
+                        winterState = winterState,
+                        colors = colors,
+                        shape = tabShape,
+                    )
+                } else {
+                    Modifier
+                },
             ),
         shape = tabShape,
         colors = CardDefaults.cardColors(
@@ -980,6 +1044,19 @@ internal fun AuroraTabRow(
                             cornerRadius = CornerRadius(radiusPx, radiusPx),
                             style = Stroke(width = 1.dp.toPx()),
                         )
+                        if (winterPillGlintActive) {
+                            drawWinterPillGlint(
+                                left = drawX,
+                                top = animatedY,
+                                width = drawWidth,
+                                height = animatedHeight,
+                                cornerRadiusPx = radiusPx,
+                                progress = winterPillGlintAnim.value,
+                                warm = winterState.thermalProfile == WinterThermalProfile.WARM_HEARTH,
+                                isDark = colors.isDark,
+                                clipPathCache = winterGlintPath,
+                            )
+                        }
                     }
                 },
             horizontalArrangement = if (scrollable) Arrangement.spacedBy(8.dp) else Arrangement.SpaceEvenly,
@@ -1030,6 +1107,7 @@ internal fun AuroraTabRow(
                         },
                 )
             }
+        }
         }
     }
 } // close AuroraTabRow

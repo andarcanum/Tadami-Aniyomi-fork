@@ -65,4 +65,30 @@
         <item quantity="many">Обновление %1$d выбранных тайтлов</item>
         <item quantity="other">Обновление %1$d выбранных тайтлов</item>
     </plurals>
+
+    <!-- Winter season statistics -->
+    <plurals name="winter_stat_titles">
+        <item quantity="one">%d тайтл</item>
+        <item quantity="few">%d тайтла</item>
+        <item quantity="many">%d тайтлов</item>
+        <item quantity="other">%d тайтла</item>
+    </plurals>
+    <plurals name="winter_stat_chapters_episodes">
+        <item quantity="one">%d глава или серия</item>
+        <item quantity="few">%d главы или серии</item>
+        <item quantity="many">%d глав и серий</item>
+        <item quantity="other">%d главы или серии</item>
+    </plurals>
+    <plurals name="winter_stat_streak_days">
+        <item quantity="one">%d день подряд</item>
+        <item quantity="few">%d дня подряд</item>
+        <item quantity="many">%d дней подряд</item>
+        <item quantity="other">%d дня подряд</item>
+    </plurals>
+    <plurals name="winter_days_until_new_year">
+        <item quantity="one">%d день до Нового года</item>
+        <item quantity="few">%d дня до Нового года</item>
+        <item quantity="many">%d дней до Нового года</item>
+        <item quantity="other">%d дня до Нового года</item>
+    </plurals>
 </resources>

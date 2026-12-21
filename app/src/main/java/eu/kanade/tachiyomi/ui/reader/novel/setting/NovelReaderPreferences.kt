@@ -223,6 +223,9 @@ enum class NovelReaderBackgroundTexture {
     PAPER_GRAIN,
     LINEN,
     PARCHMENT,
+
+    /** Winter «Зимний очаг» washi paper with a static warm desk-lamp glow. */
+    WINTER_PAPER,
 }
 
 enum class NovelReaderAppearanceMode {

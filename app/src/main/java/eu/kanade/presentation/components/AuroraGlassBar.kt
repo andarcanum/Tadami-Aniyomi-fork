@@ -3,6 +3,8 @@ package eu.kanade.presentation.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -15,6 +17,8 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.blur.HazeBlurStyle
 import dev.chrisbanes.haze.blur.HazeColorEffect
 import dev.chrisbanes.haze.blur.hazeBlur
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.winterFrostedCapsule
 import eu.kanade.presentation.theme.AuroraColors
 
 /**
@@ -23,12 +27,20 @@ import eu.kanade.presentation.theme.AuroraColors
  *
  * Used by both the Aurora floating bottom navigation / rail in `HomeScreen` and
  * the floating multi-selection action bar (`LibraryBottomActionMenu`).
+ *
+ * @param orientation orientation of the bar; vertical rails receive the frost rotated 90°.
+ * @param suppressWinterFrost disables the winter frosted-capsule overlay for this bar
+ *   (e.g. when a celestial/circuit navbar decoration already owns the surface).
  */
+@Composable
 internal fun Modifier.auroraGlassBar(
     colors: AuroraColors,
     shape: Shape,
     hazeState: HazeState?,
+    orientation: Orientation = Orientation.Horizontal,
+    suppressWinterFrost: Boolean = false,
 ): Modifier {
+    val winterState = LocalWinterSeasonState.current
     if (colors.isEInk) {
         return this
             .clip(shape)
@@ -79,6 +91,13 @@ internal fun Modifier.auroraGlassBar(
                 BorderStroke(width = 1.dp, brush = auroraMenuRimLightBrush(colors)),
                 shape = shape,
             )
+            .winterFrostedCapsule(
+                winterState = winterState,
+                colors = colors,
+                shape = shape,
+                orientation = orientation,
+                suppress = suppressWinterFrost,
+            )
     } else {
         this
             .shadow(elevation = 8.dp, shape = shape)
@@ -97,6 +116,13 @@ internal fun Modifier.auroraGlassBar(
                     ),
                 ),
                 shape = shape,
+            )
+            .winterFrostedCapsule(
+                winterState = winterState,
+                colors = colors,
+                shape = shape,
+                orientation = orientation,
+                suppress = suppressWinterFrost,
             )
     }
 }

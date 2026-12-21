@@ -158,6 +158,55 @@ class UiPreferences(
 
     fun specialBackgroundStyle() = preferenceStore.getString("special_background_style", "none")
 
+    fun seasonalWinterEnabled() = preferenceStore.getBoolean("seasonal_winter_enabled", true)
+
+    fun winterEnvelopeUnsealedYear() = preferenceStore.getInt("winter_envelope_unsealed_year", 0)
+
+    fun winterOmikujiYearRevealed() = preferenceStore.getInt("winter_omikuji_year_revealed", 0)
+
+    fun winterOmikujiScratchMask() = preferenceStore.getString("winter_omikuji_scratch_mask", "")
+
+    fun winterRelicRingEnabled() = preferenceStore.getBoolean("winter_relic_ring_enabled", true)
+
+    fun winterNovelLampEnabled() = preferenceStore.getBoolean("winter_novel_lamp_enabled", true)
+
+    fun winterHatsuyomiTitle() = preferenceStore.getString("winter_hatsuyomi_title", "")
+
+    fun winterHatsuyomiDate() = preferenceStore.getString("winter_hatsuyomi_date", "")
+
+    fun winterHatsuyomiEpochDay() = preferenceStore.getLong("winter_hatsuyomi_epoch_day", 0L)
+
+    fun winterHatsuyomiYear() = preferenceStore.getInt("winter_hatsuyomi_year", 0)
+
+    fun winterPinnedEditionSeed() = preferenceStore.getInt("winter_pinned_edition_seed", 0)
+
+    fun winterOwnedRelics() = preferenceStore.getString("winter_owned_relics", "")
+
+    fun winterPreviousAppTheme() = preferenceStore.getString("winter_previous_app_theme", "")
+
+    fun winterPreviousThemeMode() = preferenceStore.getString("winter_previous_theme_mode", "")
+
+    fun winterPreviousAmoled() = preferenceStore.getBoolean("winter_previous_amoled", false)
+
+    fun winterPreviousNovelTexture() = preferenceStore.getString("winter_previous_novel_texture", "")
+
+    fun winterTrustedUtcMs() = preferenceStore.getLong("winter_trusted_utc_ms", 0L)
+
+    fun winterTrustedElapsedMs() = preferenceStore.getLong("winter_trusted_elapsed_ms", 0L)
+
+    fun winterTrustedBootCount() = preferenceStore.getInt("winter_trusted_boot_count", -1)
+
+    fun winterLastTrustedDateEpochDay() = preferenceStore.getLong("winter_last_trusted_date_epoch_day", 0L)
+
+    // Debug lab overrides. AUTO means "use real data"; values are parsed by WinterSeasonPolicy.
+    fun winterDebugActOverride() = preferenceStore.getString("winter_debug_act_override", "AUTO")
+
+    fun winterDebugProfileOverride() = preferenceStore.getString("winter_debug_profile_override", "AUTO")
+
+    fun winterDebugEditionOverride() = preferenceStore.getString("winter_debug_edition_override", "AUTO")
+
+    fun winterDebugRarityOverride() = preferenceStore.getString("winter_debug_rarity_override", "AUTO")
+
     fun eInkProfile() = preferenceStore.getEnum("e_ink_profile", EInkProfile.OFF)
 
     fun eInkThemeMode() = preferenceStore.getEnum("e_ink_theme_mode", EInkThemeMode.SYSTEM)

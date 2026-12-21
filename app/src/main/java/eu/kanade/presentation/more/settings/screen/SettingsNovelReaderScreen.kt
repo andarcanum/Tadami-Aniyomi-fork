@@ -53,12 +53,17 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AuroraFrostCancel
 import eu.kanade.presentation.components.AuroraFrostConfirm
 import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.more.settings.LocalSettingsUiStyle
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.SettingsUiStyle
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterEventPhase
+import eu.kanade.presentation.seasonal.winter.WinterRelicKey
+import eu.kanade.presentation.seasonal.winter.addOwnedWinterRelics
 import eu.kanade.presentation.more.settings.translation.AiTranslationSettingsScreen
 import eu.kanade.presentation.more.settings.widget.BasePreferenceWidget
 import eu.kanade.presentation.more.settings.widget.PrefsHorizontalPadding
@@ -553,6 +558,12 @@ object SettingsNovelReaderScreen : SearchableSettings {
         val customBackgroundId by customBackgroundIdPref.collectAsState()
         val nativeTextureStrengthPref = prefs.nativeTextureStrengthPercent()
         val nativeTextureStrength by nativeTextureStrengthPref.collectAsState()
+        val backgroundTexturePref = prefs.backgroundTexture()
+        val backgroundTexture by backgroundTexturePref.collectAsState()
+        val uiPreferences = remember { Injekt.get<UiPreferences>() }
+        val winterState = LocalWinterSeasonState.current
+        val allowWinterPaper = winterState.isWashiAvailable() ||
+            backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER
         val pageEdgeShadowPref = prefs.pageEdgeShadow()
         val pageEdgeShadow by pageEdgeShadowPref.collectAsState()
         val pageEdgeShadowAlphaPref = prefs.pageEdgeShadowAlpha()
@@ -657,18 +668,41 @@ object SettingsNovelReaderScreen : SearchableSettings {
                     title = stringResource(AYMR.strings.novel_reader_theme),
                 ),
                 Preference.PreferenceItem.ListPreference(
-                    preference = prefs.backgroundTexture(),
-                    entries = persistentMapOf(
-                        NovelReaderBackgroundTexture.NONE to
+                    preference = backgroundTexturePref,
+                    entries = buildMap {
+                        put(
+                            NovelReaderBackgroundTexture.NONE,
                             stringResource(AYMR.strings.novel_reader_background_texture_none),
-                        NovelReaderBackgroundTexture.PAPER_GRAIN to
+                        )
+                        put(
+                            NovelReaderBackgroundTexture.PAPER_GRAIN,
                             stringResource(AYMR.strings.novel_reader_background_texture_paper_grain),
-                        NovelReaderBackgroundTexture.LINEN to
+                        )
+                        put(
+                            NovelReaderBackgroundTexture.LINEN,
                             stringResource(AYMR.strings.novel_reader_background_texture_linen),
-                        NovelReaderBackgroundTexture.PARCHMENT to
+                        )
+                        put(
+                            NovelReaderBackgroundTexture.PARCHMENT,
                             stringResource(AYMR.strings.novel_reader_background_texture_parchment),
-                    ),
+                        )
+                        if (allowWinterPaper) {
+                            put(
+                                NovelReaderBackgroundTexture.WINTER_PAPER,
+                                stringResource(AYMR.strings.novel_reader_background_texture_winter_paper),
+                            )
+                        }
+                    }.toImmutableMap(),
                     title = stringResource(AYMR.strings.novel_reader_background_texture),
+                    onValueChanged = { selected ->
+                        if (
+                            selected == NovelReaderBackgroundTexture.WINTER_PAPER &&
+                            winterState.eventPhase == WinterEventPhase.IN_SEASON
+                        ) {
+                            addOwnedWinterRelics(uiPreferences, WinterRelicKey.WASHI)
+                        }
+                        true
+                    },
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = prefs.oledEdgeGradient(),
@@ -719,6 +753,14 @@ object SettingsNovelReaderScreen : SearchableSettings {
                     validate = ::isValidColorOrBlank,
                 ),
             )
+
+            if (backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER) {
+                items += Preference.PreferenceItem.SwitchPreference(
+                    preference = uiPreferences.winterNovelLampEnabled(),
+                    title = stringResource(AYMR.strings.winter_novel_lamp_label),
+                    subtitle = stringResource(AYMR.strings.winter_novel_lamp_summary),
+                )
+            }
 
             if (currentTheme != null && !isPreset && !isCustom) {
                 items += Preference.PreferenceItem.TextPreference(

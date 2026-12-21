@@ -143,6 +143,7 @@ data object MoreTab : Tab {
                 showReelsEntry = showReelsEntry,
                 latticeGridAvailable = latticeGridAvailable,
                 isDebugBuild = BuildConfig.DEBUG,
+                isWinterLabEnabled = BuildConfig.WINTER_LAB_ENABLED,
             )
         }
         val moreMenuVisibleIds = remember(moreEntryAvailability, moreMenuOrder, moreMenuHidden) {
@@ -179,6 +180,9 @@ data object MoreTab : Tab {
                 onHelpClick = { navigator.push(HelpScreen) },
                 onDebugCrystalClick = {
                     navigator.push(eu.kanade.presentation.easteregg.crystal.CrystalMemorialDebugScreen())
+                },
+                onDebugWinterEventClick = {
+                    navigator.push(eu.kanade.presentation.seasonal.winter.WinterSeasonalDebugScreen())
                 },
                 onDebugAppUpdatePreviewClick = { navigator.push(DebugAppUpdatePreviewScreen()) },
                 onDebugUpdatedChangelogPreviewClick = { navigator.push(DebugUpdatedChangelogPreviewScreen()) },
@@ -253,6 +257,9 @@ data object MoreTab : Tab {
                 onClickHelp = { navigator.push(HelpScreen) },
                 onClickDebugCrystal = {
                     navigator.push(eu.kanade.presentation.easteregg.crystal.CrystalMemorialDebugScreen())
+                },
+                onClickDebugWinterEvent = {
+                    navigator.push(eu.kanade.presentation.seasonal.winter.WinterSeasonalDebugScreen())
                 },
                 onClickDebugAppUpdatePreview = { navigator.push(DebugAppUpdatePreviewScreen()) },
                 onClickDebugUpdatedChangelogPreview = { navigator.push(DebugUpdatedChangelogPreviewScreen()) },

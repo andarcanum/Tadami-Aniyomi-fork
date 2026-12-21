@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.QueryStats
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.Hub
@@ -64,6 +65,7 @@ internal fun MoreEntryTitle(
         MoreEntryId.DEBUG_RESET_LATTICE -> stringResource(AYMR.strings.debug_reset_lattice_resonance)
         MoreEntryId.DEBUG_FORCE_BREACH -> stringResource(AYMR.strings.debug_force_lattice_breach)
         MoreEntryId.DEBUG_CRYSTAL -> stringResource(AYMR.strings.crystal_debug_title)
+        MoreEntryId.DEBUG_WINTER_EVENT -> stringResource(AYMR.strings.winter_debug_title)
         MoreEntryId.HELP -> stringResource(AYMR.strings.aurora_help)
     }
 }
@@ -98,6 +100,7 @@ internal fun moreEntryIcon(
         MoreEntryId.DEBUG_RESET_LATTICE -> Icons.Outlined.ReportProblem
         MoreEntryId.DEBUG_FORCE_BREACH -> Icons.Outlined.NewReleases
         MoreEntryId.DEBUG_CRYSTAL -> Icons.Outlined.NewReleases
+        MoreEntryId.DEBUG_WINTER_EVENT -> Icons.Outlined.AcUnit
         MoreEntryId.HELP -> Icons.AutoMirrored.Filled.Help
     }
 }

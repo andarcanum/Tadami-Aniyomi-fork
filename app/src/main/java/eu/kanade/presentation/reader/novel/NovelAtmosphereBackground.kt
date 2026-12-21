@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -22,7 +23,12 @@ import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.tadami.aurora.R
+import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.presentation.theme.LocalIsEInkMode
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderBackgroundTexture
+import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 internal enum class NovelSpreadBackgroundHalf {
     FULL,
@@ -42,16 +48,40 @@ internal fun NovelAtmosphereBackground(
     backgroundImageModel: Any?,
     spreadHalf: NovelSpreadBackgroundHalf = NovelSpreadBackgroundHalf.FULL,
 ) {
+    val isEInkMode = LocalIsEInkMode.current
+    val uiPreferences = remember { Injekt.get<UiPreferences>() }
+    val winterNovelLampEnabled by uiPreferences.winterNovelLampEnabled().collectAsState()
+    val effectiveBackgroundTexture = if (isEInkMode) {
+        NovelReaderBackgroundTexture.NONE
+    } else {
+        backgroundTexture
+    }
+    val effectiveOledEdgeGradient = if (isEInkMode) false else oledEdgeGradient
+    val isPureBlackBackground = backgroundColor == Color.Black
     val textureIntensityFactor = remember(nativeTextureStrengthPercent) {
         resolveNativeTextureIntensityFactor(nativeTextureStrengthPercent)
     }
-    val radialLayers = remember(backgroundTexture, oledEdgeGradient, isDarkTheme, textureIntensityFactor) {
-        buildReaderAtmosphereRadialLayers(
-            backgroundTexture = backgroundTexture,
-            oledEdgeGradient = oledEdgeGradient,
-            isDarkTheme = isDarkTheme,
-            intensityFactor = textureIntensityFactor,
-        )
+    val radialLayers = remember(
+        effectiveBackgroundTexture,
+        effectiveOledEdgeGradient,
+        isDarkTheme,
+        textureIntensityFactor,
+        winterNovelLampEnabled,
+        isPureBlackBackground,
+        isEInkMode,
+    ) {
+        if (isEInkMode) {
+            emptyList<ReaderAtmosphereRadialLayer>()
+        } else {
+            buildReaderAtmosphereRadialLayers(
+                backgroundTexture = effectiveBackgroundTexture,
+                oledEdgeGradient = effectiveOledEdgeGradient,
+                isDarkTheme = isDarkTheme,
+                intensityFactor = textureIntensityFactor,
+                winterNovelLampEnabled = winterNovelLampEnabled,
+                isPureBlackBackground = isPureBlackBackground,
+            )
+        }
     }
 
     val containerModifier = if (spreadHalf == NovelSpreadBackgroundHalf.FULL) {
@@ -85,7 +115,7 @@ internal fun NovelAtmosphereBackground(
                 .fillMaxSize()
                 .background(backgroundColor),
         ) {
-            if (backgroundImageModel != null) {
+            if (!isEInkMode && backgroundImageModel != null) {
                 AsyncImage(
                     model = backgroundImageModel,
                     contentDescription = null,
@@ -94,11 +124,14 @@ internal fun NovelAtmosphereBackground(
                 )
             }
 
-            if (backgroundTexture == NovelReaderBackgroundTexture.PAPER_GRAIN ||
-                backgroundTexture == NovelReaderBackgroundTexture.LINEN ||
-                backgroundTexture == NovelReaderBackgroundTexture.PARCHMENT
-            ) {
-                val imageRes = when (backgroundTexture) {
+            val isWinterPaper = effectiveBackgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER
+            val hasPaperTexture = effectiveBackgroundTexture == NovelReaderBackgroundTexture.PAPER_GRAIN ||
+                effectiveBackgroundTexture == NovelReaderBackgroundTexture.LINEN ||
+                effectiveBackgroundTexture == NovelReaderBackgroundTexture.PARCHMENT ||
+                (isWinterPaper && !isPureBlackBackground)
+            if (!isEInkMode && hasPaperTexture) {
+                val imageRes = when (effectiveBackgroundTexture) {
+                    NovelReaderBackgroundTexture.WINTER_PAPER -> R.drawable.winter_washi_paper_texture
                     NovelReaderBackgroundTexture.PAPER_GRAIN,
                     NovelReaderBackgroundTexture.PARCHMENT,
                     -> R.drawable.texture_paper
@@ -115,8 +148,17 @@ internal fun NovelAtmosphereBackground(
                         ),
                     )
                 }
-                val baseTextureAlpha = textureIntensityFactor.coerceIn(0f, 1f)
-                val boostTextureAlpha = ((textureIntensityFactor - 1f) / 3f).coerceIn(0f, 1f) * 0.45f
+                // Winter washi uses subtle handmade kozo fibers; other textures keep their existing strength.
+                val baseTextureAlpha = if (isWinterPaper) {
+                    (textureIntensityFactor * 0.55f).coerceIn(0f, 0.70f)
+                } else {
+                    textureIntensityFactor.coerceIn(0f, 1f)
+                }
+                val boostTextureAlpha = if (isWinterPaper) {
+                    ((textureIntensityFactor - 1f) / 3f).coerceIn(0f, 1f) * 0.2f
+                } else {
+                    ((textureIntensityFactor - 1f) / 3f).coerceIn(0f, 1f) * 0.45f
+                }
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     if (baseTextureAlpha > 0f) {
                         drawRect(brush = brush, alpha = baseTextureAlpha)
@@ -131,7 +173,7 @@ internal fun NovelAtmosphereBackground(
                 }
             }
 
-            if (radialLayers.isNotEmpty()) {
+            if (!isEInkMode && radialLayers.isNotEmpty()) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     radialLayers.forEach { layer ->
                         val center = Offset(
@@ -153,7 +195,7 @@ internal fun NovelAtmosphereBackground(
                 }
             }
 
-            if (pageEdgeShadow) {
+            if (!isEInkMode && pageEdgeShadow) {
                 val edgeColor = resolvePageEdgeShadowColor(
                     pageEdgeShadowAlpha = pageEdgeShadowAlpha,
                     backgroundColor = backgroundColor,

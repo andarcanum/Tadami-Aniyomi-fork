@@ -1,10 +1,12 @@
 package tachiyomi.presentation.core.components.material
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshState
 import androidx.compose.material3.pulltorefresh.pullToRefresh
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
@@ -17,6 +19,9 @@ import androidx.compose.ui.unit.dp
  * @param onRefresh Lambda which is invoked when a swipe to refresh gesture is completed.
  * @param enabled Whether the the layout should react to swipe gestures or not.
  * @param indicatorPadding Content padding for the indicator, to inset the indicator in if required.
+ * @param indicator Optional custom indicator rendered inside the pull-refresh [BoxScope].
+ *   It receives the current [PullToRefreshState] and the refreshing flag. When null, the
+ *   default Material 3 [PullToRefreshDefaults.Indicator] is used.
  * @param content The content containing a vertically scrollable composable.
  */
 @Composable
@@ -26,6 +31,7 @@ fun PullRefresh(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
     indicatorPadding: PaddingValues = PaddingValues(0.dp),
+    indicator: (@Composable BoxScope.(PullToRefreshState, Boolean) -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val state = rememberPullToRefreshState()
@@ -40,14 +46,19 @@ fun PullRefresh(
     ) {
         content()
 
-        PullToRefreshDefaults.Indicator(
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(indicatorPadding),
-            isRefreshing = refreshing,
-            state = state,
-            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        val customIndicator = indicator
+        if (customIndicator != null) {
+            customIndicator(state, refreshing)
+        } else {
+            PullToRefreshDefaults.Indicator(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(indicatorPadding),
+                isRefreshing = refreshing,
+                state = state,
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

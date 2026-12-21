@@ -749,6 +749,8 @@ internal fun buildWebReaderCssText(
     textShadowCss: String?,
     forceBoldText: Boolean,
     forceItalicText: Boolean,
+    winterNovelLampEnabled: Boolean = resolveWinterNovelLampEnabled(),
+    isEInkMode: Boolean = resolveWebReaderEInkEnabled(),
 ): String {
     val escapedFontFamily = fontFamilyName
         ?.replace("\\", "\\\\")
@@ -907,6 +909,9 @@ internal fun buildWebReaderCssText(
                 backgroundTexture = backgroundTexture,
                 oledEdgeGradient = oledEdgeGradient,
                 backgroundImageUrl = backgroundImageUrl,
+                backgroundHex = backgroundHex,
+                winterNovelLampEnabled = winterNovelLampEnabled,
+                isEInkMode = isEInkMode,
             ),
         )
         append(customCss)
@@ -918,7 +923,11 @@ internal fun buildWebReaderAtmosphereCss(
     backgroundTexture: NovelReaderBackgroundTexture,
     oledEdgeGradient: Boolean,
     backgroundImageUrl: String?,
+    backgroundHex: String = "",
+    winterNovelLampEnabled: Boolean = resolveWinterNovelLampEnabled(),
+    isEInkMode: Boolean = resolveWebReaderEInkEnabled(),
 ): String {
+    if (isEInkMode) return ""
     if (appearanceMode == NovelReaderAppearanceMode.BACKGROUND) {
         if (backgroundImageUrl.isNullOrBlank()) return ""
         return buildString {
@@ -936,6 +945,47 @@ internal fun buildWebReaderAtmosphereCss(
         }
     }
 
+    if (backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER) {
+        val isPureBlack = backgroundHex.equals("#000000", ignoreCase = true) ||
+            backgroundHex.equals("#000", ignoreCase = true)
+        if (isPureBlack) return ""
+        // Static winter washi + optional desk-lamp vignette. Layers list top -> bottom.
+        val winterOledLayer = if (oledEdgeGradient) {
+            "radial-gradient(circle at center, rgba(0,0,0,0.0) 38%, rgba(0,0,0,0.36) 100%)"
+        } else {
+            null
+        }
+        val lampGlowLayer = if (winterNovelLampEnabled) {
+            "radial-gradient(circle at 50% 10%, rgba(255,217,160,0.16), transparent 48%)"
+        } else {
+            null
+        }
+        val lampVignetteLayer = if (winterNovelLampEnabled) {
+            "radial-gradient(circle at 50% 50%, transparent 56%, rgba(28,18,8,0.14) 100%)"
+        } else {
+            null
+        }
+        val paperLayer = "url('file:///android_asset/textures/winter_washi_paper_texture.webp')"
+        return buildString {
+            val layers = listOfNotNull(winterOledLayer, lampGlowLayer, lampVignetteLayer, paperLayer)
+            val repeatValues = buildList {
+                if (winterOledLayer != null) add("no-repeat")
+                if (lampGlowLayer != null) add("no-repeat")
+                if (lampVignetteLayer != null) add("no-repeat")
+                add("repeat")
+            }.joinToString(", ")
+            append("html {\n")
+            append("  background-color: var(--an-reader-bg) !important;\n")
+            append("  background-image: ${layers.joinToString(", ")} !important;\n")
+            append("  background-repeat: $repeatValues !important;\n")
+            append("  background-attachment: fixed !important;\n")
+            append("}\n")
+            append("body {\n")
+            append("  background: transparent !important;\n")
+            append("}\n")
+        }
+    }
+
     val textureLayers = when (backgroundTexture) {
         NovelReaderBackgroundTexture.NONE -> null
         NovelReaderBackgroundTexture.PAPER_GRAIN ->
@@ -945,6 +995,8 @@ internal fun buildWebReaderAtmosphereCss(
         NovelReaderBackgroundTexture.PARCHMENT ->
             "radial-gradient(circle at 20% 20%, rgba(255,255,255,0.14), transparent 45%), " +
                 "radial-gradient(circle at 80% 75%, rgba(0,0,0,0.12), transparent 42%)"
+        NovelReaderBackgroundTexture.WINTER_PAPER ->
+            "url('file:///android_asset/textures/winter_washi_paper_texture.webp')"
     }
     val oledLayer = if (oledEdgeGradient) {
         "radial-gradient(circle at center, rgba(0,0,0,0.0) 38%, rgba(0,0,0,0.36) 100%)"
@@ -1392,6 +1444,10 @@ internal fun buildWebReaderCssFingerprint(
         append('|').append(appearanceMode.name)
         append('|').append(backgroundTexture.name)
         append('|').append(oledEdgeGradient)
+        if (backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER) {
+            append("|wl=").append(resolveWinterNovelLampEnabled())
+        }
+        append('|').append(resolveWebReaderEInkEnabled())
         append('|').append(backgroundImageIdentity ?: "<none>")
         append('|').append(fontFamilyName.orEmpty())
         append('|').append(customCss)
@@ -1525,3 +1581,11 @@ internal fun parseReaderColor(value: String?): Color? {
 }
 
 internal fun parseReaderColorForTest(value: String?): Color? = parseReaderColor(value)
+
+private fun resolveWinterNovelLampEnabled(): Boolean = runCatching {
+    uy.kohesive.injekt.Injekt.get<eu.kanade.domain.ui.UiPreferences>().winterNovelLampEnabled().get()
+}.getOrDefault(true)
+
+private fun resolveWebReaderEInkEnabled(): Boolean = runCatching {
+    uy.kohesive.injekt.Injekt.get<eu.kanade.domain.ui.UiPreferences>().eInkProfile().get().isEnabled
+}.getOrDefault(false)

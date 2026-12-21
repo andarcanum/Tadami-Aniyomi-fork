@@ -104,4 +104,22 @@
         <item quantity="one">Updating %1$d selected title</item>
         <item quantity="other">Updating %1$d selected titles</item>
     </plurals>
+
+    <!-- Winter season statistics -->
+    <plurals name="winter_stat_titles">
+        <item quantity="one">%d title</item>
+        <item quantity="other">%d titles</item>
+    </plurals>
+    <plurals name="winter_stat_chapters_episodes">
+        <item quantity="one">%d chapter or episode</item>
+        <item quantity="other">%d chapters and episodes</item>
+    </plurals>
+    <plurals name="winter_stat_streak_days">
+        <item quantity="one">%d day in a row</item>
+        <item quantity="other">%d days in a row</item>
+    </plurals>
+    <plurals name="winter_days_until_new_year">
+        <item quantity="one">%d day until the new year</item>
+        <item quantity="other">%d days until the new year</item>
+    </plurals>
 </resources>

@@ -10,6 +10,7 @@ import eu.kanade.domain.entries.shouldRecordNovelCompletion
 import eu.kanade.domain.items.novelchapter.interactor.SyncNovelChaptersWithSource
 import eu.kanade.domain.source.interactor.NovelReaderIncognitoState
 import eu.kanade.domain.source.novel.interactor.GetNovelIncognitoState
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.reader.novel.NovelAutoScrollHandoffState
 import eu.kanade.presentation.reader.novel.NovelReaderAutoScrollHandoffPolicy
 import eu.kanade.presentation.reader.novel.NovelReaderChapterHandoffPolicy
@@ -17,6 +18,11 @@ import eu.kanade.presentation.reader.novel.NovelReaderPageReaderHandoffTarget
 import eu.kanade.presentation.reader.novel.NovelReaderTtsChapterHandoffPolicy
 import eu.kanade.presentation.reader.novel.SeriesInterstitialState
 import eu.kanade.presentation.reader.novel.resolveReaderProgressToPersist
+import eu.kanade.presentation.seasonal.winter.isDeviceAutoTimeEnabled
+import eu.kanade.presentation.seasonal.winter.readDeviceBootCount
+import eu.kanade.presentation.seasonal.winter.recordWinterHatsuyomiIfNeeded
+import eu.kanade.presentation.seasonal.winter.resolveTrustedWinterDate
+import eu.kanade.presentation.seasonal.winter.resolveWinterAct
 import eu.kanade.tachiyomi.data.download.novel.NovelDownloadManager
 import eu.kanade.tachiyomi.data.prefetch.AllowAllContentPrefetchEnvironment
 import eu.kanade.tachiyomi.data.prefetch.AndroidContentPrefetchEnvironment
@@ -171,6 +177,7 @@ import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.text.DateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.LinkedHashMap
 import java.util.Locale
@@ -487,6 +494,8 @@ class NovelReaderScreenModel(
     override fun bookFullChapterOrderList(): List<NovelChapter> = fullChapterOrderList
 
     override fun bookMarkChapterReadInMemory(chapterId: Long) {
+        val wasRead = chapterOrderList.firstOrNull { it.id == chapterId }?.read == true ||
+            fullChapterOrderList.firstOrNull { it.id == chapterId }?.read == true
         val chapterIndex = chapterOrderList.indexOfFirst { it.id == chapterId }
         if (chapterIndex >= 0 && !chapterOrderList[chapterIndex].read) {
             chapterOrderList[chapterIndex] = chapterOrderList[chapterIndex].copy(read = true)
@@ -497,6 +506,13 @@ class NovelReaderScreenModel(
         if (fullChapterIndex >= 0 && !fullChapterOrderList[fullChapterIndex].read) {
             fullChapterOrderList = fullChapterOrderList.toMutableList().also { list ->
                 list[fullChapterIndex] = list[fullChapterIndex].copy(read = true)
+            }
+        }
+        if (!wasRead) {
+            val chapter = chapterOrderList.firstOrNull { it.id == chapterId }
+                ?: fullChapterOrderList.firstOrNull { it.id == chapterId }
+            if (chapter != null) {
+                maybeRecordWinterHatsuyomi(chapter)
             }
         }
     }
@@ -2273,6 +2289,46 @@ class NovelReaderScreenModel(
             bookMode = bookController.bookModeUiState(),
         )
     }
+
+    /**
+     * Records the season's Hatsuyomi (初読) once, the first time a chapter is marked read during
+     * the winter window. The recorder never overwrites an already stored first read, so repeated
+     * chapter completions are harmless.
+     */
+    private fun maybeRecordWinterHatsuyomi(chapter: NovelChapter) {
+        val uiPreferences = runCatching { Injekt.get<UiPreferences>() }.getOrNull() ?: return
+        val novelTitle = currentNovel?.displayTitle?.takeIf { it.isNotBlank() } ?: return
+        val chapterLabel = chapter.name.takeIf { it.isNotBlank() }
+        val title = if (chapterLabel != null) "$novelTitle · $chapterLabel" else novelTitle
+        val rawToday = LocalDate.now()
+        val debugOverride = eu.kanade.presentation.seasonal.winter.sanitizeWinterDebugOverride(
+            uiPreferences.winterDebugActOverride().get(),
+        )
+        val trustedDate = if (debugOverride.trim().equals("AUTO", ignoreCase = true)) {
+            val appContext = runCatching { Injekt.get<android.app.Application>() }.getOrNull()
+            resolveTrustedWinterDate(
+                deviceDate = rawToday,
+                deviceUtcMs = System.currentTimeMillis(),
+                elapsedRealtimeMs = android.os.SystemClock.elapsedRealtime(),
+                bootCount = appContext?.let(::readDeviceBootCount) ?: 0,
+                autoTimeEnabled = appContext?.let(::isDeviceAutoTimeEnabled) ?: true,
+                anchorUtcMs = uiPreferences.winterTrustedUtcMs().get(),
+                anchorElapsedMs = uiPreferences.winterTrustedElapsedMs().get(),
+                anchorBootCount = uiPreferences.winterTrustedBootCount().get(),
+                lastTrustedEpochDay = uiPreferences.winterLastTrustedDateEpochDay().get(),
+            )
+        } else {
+            rawToday
+        }
+        recordWinterHatsuyomiIfNeeded(
+            uiPreferences = uiPreferences,
+            title = title,
+            act = resolveWinterAct(trustedDate, debugOverride),
+            date = trustedDate,
+            debugOverride = debugOverride,
+        )
+    }
+
     fun updateReadingProgressForChapter(
         chapterId: Long,
         currentIndex: Int,
@@ -2341,6 +2397,9 @@ class NovelReaderScreenModel(
             chapter = chapter,
             becameRead = becameRead,
         )
+        if (becameRead) {
+            maybeRecordWinterHatsuyomi(chapter)
+        }
         val allReadNow = novelReaderNovelCompleted(
             fullChapterList = fullChapterOrderList,
             visibleWindow = chapterOrderList,

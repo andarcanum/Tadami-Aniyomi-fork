@@ -55,11 +55,16 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.more.settings.widget.EditTextPreferenceWidget
 import eu.kanade.presentation.reader.settings.AuroraFieldLabel
 import eu.kanade.presentation.reader.settings.AuroraGlassSection
 import eu.kanade.presentation.reader.settings.AuroraToggleRow
 import eu.kanade.presentation.reader.settings.auroraRimColor
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterEventPhase
+import eu.kanade.presentation.seasonal.winter.WinterRelicKey
+import eu.kanade.presentation.seasonal.winter.addOwnedWinterRelics
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderAppearanceMode
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderBackgroundSource
@@ -77,6 +82,9 @@ import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlin.math.roundToInt
 import androidx.compose.ui.text.style.TextAlign as ComposeTextAlign
 
@@ -92,6 +100,9 @@ fun ReadingTab(
     bookModeActive: Boolean = false,
 ) {
     val context = LocalContext.current
+    val uiPreferences = remember { Injekt.get<UiPreferences>() }
+    val winterNovelLampEnabled by uiPreferences.winterNovelLampEnabled().collectAsState()
+    val winterState = LocalWinterSeasonState.current
 
     fun <T> update(
         value: T,
@@ -626,9 +637,14 @@ fun ReadingTab(
                     },
                 )
 
+                val textureOptions = NovelReaderBackgroundTexture.entries.filter { option ->
+                    option != NovelReaderBackgroundTexture.WINTER_PAPER ||
+                        winterState.isWashiAvailable() ||
+                        settings.backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER
+                }
                 AuroraFieldLabel(stringResource(AYMR.strings.novel_reader_background_texture))
                 NovelChipStrip(
-                    options = NovelReaderBackgroundTexture.entries.map { option ->
+                    options = textureOptions.map { option ->
                         val label = when (option) {
                             NovelReaderBackgroundTexture.NONE ->
                                 stringResource(AYMR.strings.novel_reader_background_texture_none)
@@ -638,11 +654,19 @@ fun ReadingTab(
                                 stringResource(AYMR.strings.novel_reader_background_texture_linen)
                             NovelReaderBackgroundTexture.PARCHMENT ->
                                 stringResource(AYMR.strings.novel_reader_background_texture_parchment)
+                            NovelReaderBackgroundTexture.WINTER_PAPER ->
+                                stringResource(AYMR.strings.novel_reader_background_texture_winter_paper)
                         }
                         label to (settings.backgroundTexture == option)
                     },
                     onSelectIndex = { index ->
-                        val option = NovelReaderBackgroundTexture.entries[index]
+                        val option = textureOptions.getOrNull(index) ?: return@NovelChipStrip
+                        if (
+                            option == NovelReaderBackgroundTexture.WINTER_PAPER &&
+                            winterState.eventPhase == WinterEventPhase.IN_SEASON
+                        ) {
+                            addOwnedWinterRelics(uiPreferences, WinterRelicKey.WASHI)
+                        }
                         update(
                             option,
                             { o, v -> o.copy(backgroundTexture = v) },
@@ -650,6 +674,17 @@ fun ReadingTab(
                         )
                     },
                 )
+
+                if (settings.backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER) {
+                    AuroraToggleRow(
+                        label = stringResource(AYMR.strings.winter_novel_lamp_label),
+                        subtitle = stringResource(AYMR.strings.winter_novel_lamp_summary),
+                        checked = winterNovelLampEnabled,
+                        onClick = {
+                            uiPreferences.winterNovelLampEnabled().set(!winterNovelLampEnabled)
+                        },
+                    )
+                }
 
                 LnReaderSliderRow(
                     label = stringResource(AYMR.strings.novel_reader_native_texture_strength),

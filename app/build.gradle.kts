@@ -28,6 +28,7 @@ android {
         buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLastCommitTime = false)}\"")
         buildConfigField("boolean", "UPDATER_ENABLED", "${Config.enableUpdater}")
         buildConfigField("boolean", "PRIVATE_GEMINI_BRIDGE_ENABLED", "$hasPrivateGeminiBridge")
+        buildConfigField("boolean", "WINTER_LAB_ENABLED", "false")
 
         // Put these fields in acra.properties
         // val acraProperties = Properties()
@@ -49,6 +50,7 @@ android {
             applicationIdSuffix = ".localdev"
             versionNameSuffix = "-${getCommitCount()}"
             isPseudoLocalesEnabled = true
+            buildConfigField("boolean", "WINTER_LAB_ENABLED", "true")
         }
         getByName("release") {
             isMinifyEnabled = Config.enableCodeShrink
@@ -57,6 +59,7 @@ android {
             proguardFiles("proguard-android-optimize.txt", "proguard-rules.pro")
 
             buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLastCommitTime = true)}\"")
+            buildConfigField("boolean", "WINTER_LAB_ENABLED", "false")
         }
 
         val commonMatchingFallbacks = listOf(named("release").get().name)
@@ -72,6 +75,7 @@ android {
             matchingFallbacks.addAll(commonMatchingFallbacks)
 
             buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLastCommitTime = false)}\"")
+            buildConfigField("boolean", "WINTER_LAB_ENABLED", "true")
         }
         create("benchmark") {
             initWith(named("release").get())
@@ -84,6 +88,7 @@ android {
             signingConfig = named("debug").get().signingConfig
 
             matchingFallbacks.addAll(commonMatchingFallbacks)
+            buildConfigField("boolean", "WINTER_LAB_ENABLED", "false")
         }
     }
 
@@ -91,6 +96,7 @@ android {
         getByName("debug").res.directories += generatedBuildDir.resolve("android/res").path
         getByName("release").res.directories += generatedBuildDir.resolve("android/res").path
         getByName("preview").res.directories += "src/debug/res"
+        getByName("preview").res.directories += generatedBuildDir.resolve("android/res").path
         getByName("benchmark").res.directories += "src/debug/res"
         // Generated locales_config.xml lives here (see localesConfigTask); debug/release already
         // include it. Without this the benchmark variant fails with "Unresolved reference
@@ -198,7 +204,11 @@ val localesConfigTask = getLocalesConfigTask(
 )
 
 tasks.matching {
-    it.name == "preBuild" || it.name == "preDebugBuild" || it.name == "preReleaseBuild"
+    it.name == "preBuild" ||
+        it.name == "preDebugBuild" ||
+        it.name == "preReleaseBuild" ||
+        it.name == "prePreviewBuild" ||
+        it.name == "preBenchmarkBuild"
 }.configureEach {
     dependsOn(localesConfigTask)
 }

@@ -20,6 +20,9 @@ import eu.kanade.domain.ui.model.EInkThemeMode
 import eu.kanade.presentation.easteregg.aurora.AuroraPrimeColors
 import eu.kanade.presentation.easteregg.aurora.getAuroraPrimeStaticColors
 import eu.kanade.presentation.easteregg.lattice.getLatticeProtocolStaticColors
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterSeasonState
+import eu.kanade.presentation.seasonal.winter.rememberWinterSeasonState
 import eu.kanade.presentation.theme.colorscheme.AuroraColorScheme
 import eu.kanade.presentation.theme.colorscheme.AuroraPrimeColorScheme
 import eu.kanade.presentation.theme.colorscheme.BaseColorScheme
@@ -47,6 +50,7 @@ import eu.kanade.presentation.theme.colorscheme.TealTurqoiseColorScheme
 import eu.kanade.presentation.theme.colorscheme.TidalWaveColorScheme
 import eu.kanade.presentation.theme.colorscheme.TokyoNightColorScheme
 import eu.kanade.presentation.theme.colorscheme.VoidRedColorScheme
+import eu.kanade.presentation.theme.colorscheme.WinterHearthColorScheme
 import eu.kanade.presentation.theme.colorscheme.YinYangColorScheme
 import eu.kanade.presentation.theme.colorscheme.YotsubaColorScheme
 import tachiyomi.presentation.core.util.collectAsState
@@ -64,18 +68,23 @@ fun TachiyomiTheme(
     val coverTitleFontId = uiPreferences.coverTitleFontId().get()
     val eInkProfile = uiPreferences.eInkProfile().collectAsState().value
     val eInkThemeMode = uiPreferences.eInkThemeMode().collectAsState().value
+    // Observe the theme preferences so 1-tap switches in the winter lab / settings apply
+    // immediately without waiting for an Activity recreation.
+    val themePreference = uiPreferences.appTheme().collectAsState().value
+    val amoledPreference = uiPreferences.themeDarkAmoled().collectAsState().value
     val isDark = resolveEInkThemeIsDark(
         eInkProfile = eInkProfile,
         eInkThemeMode = eInkThemeMode,
         isSystemDarkTheme = isSystemInDarkTheme(),
     )
     BaseTachiyomiTheme(
-        appTheme = appTheme ?: uiPreferences.appTheme().get(),
-        isAmoled = amoled ?: uiPreferences.themeDarkAmoled().get(),
+        appTheme = appTheme ?: themePreference,
+        isAmoled = amoled ?: amoledPreference,
         eInkProfile = eInkProfile,
         isDark = isDark,
         appUiFontId = appUiFontId,
         coverTitleFontId = coverTitleFontId,
+        uiPreferences = uiPreferences,
         content = content,
     )
 }
@@ -103,6 +112,7 @@ private fun BaseTachiyomiTheme(
     isDark: Boolean,
     appUiFontId: String,
     coverTitleFontId: String,
+    uiPreferences: UiPreferences? = null,
     content: @Composable () -> Unit,
 ) {
     val isEInkMode = eInkProfile.isEnabled
@@ -137,6 +147,17 @@ private fun BaseTachiyomiTheme(
         isAmoled = isAmoled,
         eInkProfile = eInkProfile,
     )
+    // Previews do not have a preference store; they always get the disabled snapshot.
+    val winterSeasonState = if (uiPreferences != null) {
+        rememberWinterSeasonState(
+            appTheme = appTheme,
+            primaryColor = colorScheme.primary,
+            isEInk = isEInkMode,
+            uiPreferences = uiPreferences,
+        )
+    } else {
+        WinterSeasonState.Disabled
+    }
 
     CompositionLocalProvider(
         LocalIsEInkMode provides isEInkMode,
@@ -144,6 +165,7 @@ private fun BaseTachiyomiTheme(
         LocalIsAuroraTheme provides appTheme.isAuroraStyle,
         LocalIsDefaultAppUiFont provides (appUiFontId == UiPreferences.DEFAULT_APP_UI_FONT_ID),
         LocalCoverTitleFontFamily provides coverTitleFontFamily,
+        LocalWinterSeasonState provides winterSeasonState,
     ) {
         MaterialTheme(
             colorScheme = colorScheme,
@@ -232,6 +254,7 @@ internal val colorSchemes: Map<AppTheme, BaseColorScheme> = mapOf(
     AppTheme.YOTSUBA to YotsubaColorScheme,
     AppTheme.TOKYONIGHT to TokyoNightColorScheme,
     AppTheme.AURORA to AuroraColorScheme,
+    AppTheme.WINTER_HEARTH to WinterHearthColorScheme,
     AppTheme.ONYX_GOLD to OnyxGoldColorScheme,
     AppTheme.SAKURA_NOIR to SakuraNoirColorScheme,
     AppTheme.NEBULA_TIDE to NebulaTideColorScheme,

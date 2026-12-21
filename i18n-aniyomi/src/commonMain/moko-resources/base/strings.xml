@@ -3811,4 +3811,133 @@
     <string name="pref_download_retry_delay">Initial retry delay</string>
     <string name="pref_download_retry_delay_seconds">%1$d s</string>
     <string name="pref_download_retry_info">Failed downloads are retried with exponential backoff (up to 60 s). Built-in anime downloads restart from 0% on each retry — use an external downloader for mid-file resume.</string>
+
+    <!-- Winter seasonal UI (v7.2 "Winter Hearth") -->
+    <string name="theme_winter_hearth">Winter Hearth</string>
+
+    <!-- Winter seasonal settings -->
+    <string name="pref_seasonal_winter_title">Winter season</string>
+    <string name="pref_seasonal_winter_summary">Snow, seasonal widgets &amp; recap · until Jan 14 (theme &amp; relics stay yours)</string>
+    <string name="pref_seasonal_winter_open_title">Year in Review &amp; Omikuji</string>
+    <string name="pref_seasonal_winter_open_summary">Open your winter recap and fortune</string>
+    <string name="pref_seasonal_winter_relic_ring_title">Winter relic ring</string>
+    <string name="pref_seasonal_winter_relic_ring_summary">A wreath of winter relics around the seasonal seal</string>
+    <string name="pref_seasonal_winter_debug_title">Winter debug lab</string>
+    <string name="pref_seasonal_winter_debug_summary">Preview acts, profiles, editions and rarities without waiting for the calendar</string>
+
+    <!-- Winter atmosphere -->
+    <string name="winter_act1_title">Snow is gathering</string>
+    <string name="winter_act1_summary">The hearth is lit; the year is winding down.</string>
+    <string name="winter_act2_title">New Year's Eve</string>
+    <string name="winter_act2_summary">The envelope is sealed until midnight.</string>
+    <string name="winter_act3_title">Winter holidays</string>
+    <string name="winter_act3_summary">Slow mornings, warm pages.</string>
+
+    <!-- Winter novel reader -->
+    <string name="novel_reader_background_texture_winter_paper">Winter washi paper</string>
+    <string name="winter_novel_lamp_label">Desk lamp glow</string>
+    <string name="winter_novel_lamp_summary">Warm amber glow along the page edges</string>
+
+    <!-- Year in review -->
+    <string name="winter_recap_title">Year in review</string>
+    <string name="winter_recap_subtitle">A quiet look back at your reading year</string>
+    <string name="winter_recap_profile_legend">Legend of the hearth</string>
+    <string name="winter_recap_profile_active">Keeper of evenings</string>
+    <string name="winter_recap_profile_casual">Cozy reader</string>
+    <string name="winter_recap_profile_newbie">New year, new story</string>
+    <string name="winter_recap_titles_label">Titles</string>
+    <string name="winter_recap_chapters_episodes_label">Chapters &amp; episodes</string>
+    <string name="winter_recap_streak_label">Longest streak</string>
+    <string name="winter_recap_top_title_label">Companion of the year</string>
+    <string name="winter_recap_top_title_empty">The shelf is still waiting</string>
+    <string name="winter_recap_peak_hour_label">Favorite hour</string>
+    <string name="winter_recap_media_mix">Media mix</string>
+    <string name="winter_recap_anime">Anime</string>
+    <string name="winter_recap_manga">Manga</string>
+    <string name="winter_recap_novel">Novels</string>
+    <string name="winter_recap_merit_kintsugi">Kintsugi edition · for reading all three media</string>
+    <string name="winter_recap_merit_observatory">Observatory edition · for a steady reading streak</string>
+    <string name="winter_recap_merit_none">Your nengajo is drawn from the four base editions</string>
+    <string name="winter_recap_hatsuyomi_label">First read of the year</string>
+
+    <!-- Omikuji -->
+    <string name="winter_omikuji_title">Omikuji</string>
+    <string name="winter_omikuji_subtitle">A small fortune for the year ahead</string>
+    <string name="winter_omikuji_draw">Draw a fortune</string>
+    <string name="winter_omikuji_draw_again">Draw again</string>
+    <string name="winter_omikuji_envelope_title">Sealed envelope</string>
+    <string name="winter_omikuji_envelope_sealed">The envelope is waiting for New Year's Eve.</string>
+    <string name="winter_omikuji_envelope_unseal">Unseal the envelope</string>
+    <string name="winter_omikuji_fortune_label">Your fortune</string>
+    <string name="winter_omikuji_already_drawn">You already drew this year's fortune.</string>
+    <string name="winter_omikuji_new_year_wait">A new fortune arrives with the new year.</string>
+    <string name="winter_omikuji_rarity_shokichi">Shokichi · small blessing</string>
+    <string name="winter_omikuji_rarity_kichi">Kichi · good fortune</string>
+    <string name="winter_omikuji_rarity_chukichi">Chukichi · middling fortune</string>
+    <string name="winter_omikuji_rarity_daikichi">Daikichi · great fortune</string>
+    <string name="winter_omikuji_rarity_daidaikichi">Daidaikichi · supreme fortune</string>
+    <string name="winter_omikuji_greet_friend_title">Greet a friend</string>
+    <string name="winter_omikuji_greet_friend_summary">Send a nengajo wish</string>
+    <string name="winter_omikuji_greet_friend_share">Share the wish</string>
+    <string name="winter_omikuji_greet_friend_copied">Wish copied</string>
+
+    <!-- Nengajo -->
+    <string name="winter_nengajo_title">Nengajo</string>
+    <string name="winter_nengajo_subtitle">A postcard for the year ahead</string>
+    <string name="winter_nengajo_save_postcard">Save postcard</string>
+    <string name="winter_nengajo_save_failed">Could not save the postcard</string>
+    <string name="winter_nengajo_greet_friend">Greet a friend</string>
+    <string name="winter_nengajo_flip_back">Flip to the back</string>
+    <string name="winter_nengajo_flip_front">Flip to the front</string>
+    <string name="winter_nengajo_pure_art">Pure art</string>
+    <string name="winter_nengajo_return_text">Return to text</string>
+    <string name="winter_nengajo_try_theme">Try the theme</string>
+    <string name="winter_nengajo_cozy_evening">Cozy evening</string>
+    <string name="winter_nengajo_saved_treasury">Saved to Treasury</string>
+    <string name="winter_nengajo_forever">Forever yours</string>
+    <string name="winter_nengajo_merit_award">Merit award</string>
+    <string name="winter_nengajo_merit_kintsugi">Kintsugi edition · for reading all three media</string>
+    <string name="winter_nengajo_merit_observatory">Observatory edition · for a steady reading streak</string>
+    <string name="winter_nengajo_edition_fushimi">Fushimi</string>
+    <string name="winter_nengajo_edition_hokkaido">Hokkaido</string>
+    <string name="winter_nengajo_edition_teahouse">Teahouse</string>
+    <string name="winter_nengajo_edition_cranes">Cranes</string>
+    <string name="winter_nengajo_edition_observatory">Observatory</string>
+    <string name="winter_nengajo_edition_kintsugi">Kintsugi</string>
+
+    <!-- Hatsuyomi -->
+    <string name="winter_hatsuyomi_title">First read of the year</string>
+    <string name="winter_hatsuyomi_summary">The first title you open in the new year becomes your hatsuyomi.</string>
+    <string name="winter_hatsuyomi_recorded">First read of the year recorded</string>
+
+    <!-- Winter debug lab -->
+    <string name="winter_debug_title">Winter Seasonal UI Lab</string>
+    <string name="winter_debug_subtitle">Preview every winter state without waiting for the calendar</string>
+    <string name="winter_debug_section_act">Act</string>
+    <string name="winter_debug_section_profile">Reader profile</string>
+    <string name="winter_debug_section_edition">Nengajo edition</string>
+    <string name="winter_debug_section_rarity">Omikuji rarity</string>
+    <string name="winter_debug_auto">Auto</string>
+    <string name="winter_debug_act_1">Act I · Anticipation</string>
+    <string name="winter_debug_act_2">Act II · New Year's Eve</string>
+    <string name="winter_debug_act_3">Act III · Holidays</string>
+    <string name="winter_debug_act_thaw_50">Thawing · 50%</string>
+    <string name="winter_debug_act_off">Off</string>
+    <string name="winter_debug_profile_legend">Legend</string>
+    <string name="winter_debug_profile_active">Active</string>
+    <string name="winter_debug_profile_casual">Casual</string>
+    <string name="winter_debug_profile_newbie">Newbie</string>
+    <string name="winter_debug_reset">Reset overrides</string>
+    <string name="winter_debug_current_state">Current state</string>
+    <string name="winter_debug_seed_label">Edition seed</string>
+    <string name="winter_debug_reroll_seed">Reroll seed</string>
+    <string name="winter_debug_open">Open debug lab</string>
+
+    <string name="winter_treasury_section_title">%1$s · Edition I (2026–27)</string>
+    <string name="winter_treasury_card_title">Winter Hearth · Edition I</string>
+    <string name="winter_treasury_card_subtitle">2026–2027 · collectible edition</string>
+    <string name="winter_treasury_card_desc">Living snow globe and 5 keepsake relics</string>
+    <string name="winter_treasury_card_closed_desc">Seasonal event ended · Returns next winter</string>
+    <string name="winter_treasury_open">Open</string>
+    <string name="winter_treasury_closed">Closed</string>
 </resources>

@@ -67,6 +67,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
@@ -102,6 +103,14 @@ import eu.kanade.presentation.components.TabContent
 import eu.kanade.presentation.components.TabbedScreenAurora
 import eu.kanade.presentation.entries.components.aurora.AuroraGlassCtaSurface
 import eu.kanade.presentation.entries.components.aurora.AuroraHeroCtaMode
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterAct
+import eu.kanade.presentation.seasonal.winter.WinterMidnightOverlay
+import eu.kanade.presentation.seasonal.winter.WinterNengajoDialogHost
+import eu.kanade.presentation.seasonal.winter.treasury.rememberActiveWinterEdition
+import eu.kanade.presentation.seasonal.winter.treasury.winterEditionMeta
+import eu.kanade.presentation.seasonal.winter.resolveWinterYearForSeason
+import eu.kanade.presentation.seasonal.winter.winterRelicRingColor
 import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.AuroraDeviceClass
@@ -802,6 +811,7 @@ object HomeHubTab : Tab {
     @Composable
     override fun Content() {
         var hasReportedDrawn by remember { mutableStateOf(false) }
+        val winterState = LocalWinterSeasonState.current
 
         val showAnimeSection by uiPreferences.showAnimeSection().collectAsStateWithLifecycle()
         val showMangaSection by uiPreferences.showMangaSection().collectAsStateWithLifecycle()
@@ -1129,6 +1139,8 @@ object HomeHubTab : Tab {
         var showNameDialog by remember { mutableStateOf(false) }
         var showGreetingDialog by remember { mutableStateOf(false) }
         var showStreakStyleDialog by remember { mutableStateOf(false) }
+        var showWinterNengajo by remember { mutableStateOf(false) }
+        var showMidnightThaw by remember { mutableStateOf(false) }
         if (showStreakStyleDialog) {
             HomeStreakStyleDialog(
                 currentStyle = homeStreakCounterStyle,
@@ -1399,6 +1411,22 @@ object HomeHubTab : Tab {
                 showStreakStyleDialog = true
             }
         }
+        val onHeaderWinterAmuletClick: (() -> Unit)? = if (
+            winterState.seasonalEnabled && winterState.act != WinterAct.OFF
+        ) {
+            {
+                appHaptics.tap()
+                val seasonYear = resolveWinterYearForSeason(winterState.effectiveDate)
+                val alreadyUnsealed = uiPreferences.winterEnvelopeUnsealedYear().get() == seasonYear
+                if (winterState.canUnsealEnvelope && !alreadyUnsealed) {
+                    showMidnightThaw = true
+                } else {
+                    showWinterNengajo = true
+                }
+            }
+        } else {
+            null
+        }
 
         // Stack: home content (render-effect blurred while the nickname editor is open)
         // followed by the nickname editor overlay. The blur is applied directly to the
@@ -1437,6 +1465,15 @@ object HomeHubTab : Tab {
                         )
                     },
                     extraHeaderContent = {
+                        val winterRingRes = if (
+                            winterState.relicRingEnabled &&
+                            winterState.isRingOwned
+                        ) {
+                            val activeEdition = rememberActiveWinterEdition()
+                            remember(activeEdition) { winterEditionMeta(activeEdition).ringDrawableRes }
+                        } else {
+                            null
+                        }
                         HomeHubPinnedHeader(
                             headerOffsetPxProvider = headerOffsetPxProvider,
                             onHeightMeasured = onHeaderHeightMeasured,
@@ -1463,6 +1500,15 @@ object HomeHubTab : Tab {
                             onNameClick = onHeaderNameClick,
                             onGreetingClick = onHeaderGreetingClick,
                             onStreakClick = onHeaderStreakClick,
+                            onWinterAmuletClick = onHeaderWinterAmuletClick,
+                            winterAvatarRelicColor = if (
+                                winterState.relicRingEnabled && winterState.isRingOwned
+                            ) {
+                                winterRelicRingColor(winterState.thermalProfile)
+                            } else {
+                                null
+                            },
+                            winterRingDrawableRes = winterRingRes,
                         )
                     },
                 )
@@ -1517,6 +1563,26 @@ object HomeHubTab : Tab {
                         },
                     )
                 }
+                val winterBridgeAlpha by androidx.compose.animation.core.animateFloatAsState(
+                    targetValue = if (showMidnightThaw || showWinterNengajo) 1f else 0f,
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 320),
+                    label = "winterTransitionVeil",
+                )
+                if (winterBridgeAlpha > 0.01f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = winterBridgeAlpha }
+                            .background(Color(0xFF060810)),
+                    )
+                }
+                WinterMidnightOverlay(
+                    visible = showMidnightThaw,
+                    onFinished = {
+                        showMidnightThaw = false
+                        showWinterNengajo = true
+                    },
+                )
             }
             val currentStudioOverlay by rememberUpdatedState(studioOverlay)
             if (homeOverlayHost != null) {
@@ -1529,6 +1595,11 @@ object HomeHubTab : Tab {
                 studioOverlay()
             }
         }
+
+        WinterNengajoDialogHost(
+            visible = showWinterNengajo,
+            onDismiss = { showWinterNengajo = false },
+        )
     }
 }
 

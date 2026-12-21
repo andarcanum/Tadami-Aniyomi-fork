@@ -3850,5 +3850,134 @@
     <string name="pref_download_retry_delay">Начальная пауза перед повтором</string>
     <string name="pref_download_retry_delay_seconds">%1$d с</string>
     <string name="pref_download_retry_info">Неудачные загрузки повторяются с экспоненциальной задержкой (до 60 с). Встроенный загрузчик аниме при каждом повторе начинает серию с 0% — для докачки видео с места обрыва используйте внешний загрузчик.</string>
+
+    <!-- Winter seasonal UI (v7.2 "Winter Hearth") -->
+    <string name="theme_winter_hearth">Зимний очаг</string>
+
+    <!-- Winter seasonal settings -->
+    <string name="pref_seasonal_winter_title">Зимний сезон</string>
+    <string name="pref_seasonal_winter_summary">Снег, виджеты и итоги · до 14 янв (тема и реликвии останутся)</string>
+    <string name="pref_seasonal_winter_open_title">Итоги года и Омикудзи</string>
+    <string name="pref_seasonal_winter_open_summary">Открыть зимние итоги и предсказание</string>
+    <string name="pref_seasonal_winter_relic_ring_title">Зимнее кольцо реликвий</string>
+    <string name="pref_seasonal_winter_relic_ring_summary">Венок из зимних реликвий вокруг сезонной печати</string>
+    <string name="pref_seasonal_winter_debug_title">Debug-стенд зимы</string>
+    <string name="pref_seasonal_winter_debug_summary">Просмотр актов, профилей, выпусков и редкостей без ожидания календаря</string>
+
+    <!-- Winter atmosphere -->
+    <string name="winter_act1_title">Снег собирается</string>
+    <string name="winter_act1_summary">Очаг растоплен, год подходит к концу.</string>
+    <string name="winter_act2_title">Новогодняя ночь</string>
+    <string name="winter_act2_summary">Конверт запечатан до полуночи.</string>
+    <string name="winter_act3_title">Зимние каникулы</string>
+    <string name="winter_act3_summary">Неторопливые утра, тёплые страницы.</string>
+
+    <!-- Winter novel reader -->
+    <string name="novel_reader_background_texture_winter_paper">Зимняя бумага васи</string>
+    <string name="winter_novel_lamp_label">Свет настольной лампы</string>
+    <string name="winter_novel_lamp_summary">Тёплое янтарное свечение по краям страницы</string>
+
+    <!-- Year in review -->
+    <string name="winter_recap_title">Итоги года</string>
+    <string name="winter_recap_subtitle">Тихий взгляд на твой читательский год</string>
+    <string name="winter_recap_profile_legend">Легенда очага</string>
+    <string name="winter_recap_profile_active">Хранитель вечеров</string>
+    <string name="winter_recap_profile_casual">Уютный читатель</string>
+    <string name="winter_recap_profile_newbie">Новый год — новая история</string>
+    <string name="winter_recap_titles_label">Тайтлы</string>
+    <string name="winter_recap_chapters_episodes_label">Главы и серии</string>
+    <string name="winter_recap_streak_label">Серия дней подряд</string>
+    <string name="winter_recap_top_title_label">Спутник года</string>
+    <string name="winter_recap_top_title_empty">Полка всё ещё ждёт</string>
+    <string name="winter_recap_peak_hour_label">Любимый час</string>
+    <string name="winter_recap_media_mix">Медиамикс</string>
+    <string name="winter_recap_anime">Аниме</string>
+    <string name="winter_recap_manga">Манга</string>
+    <string name="winter_recap_novel">Новеллы</string>
+    <string name="winter_recap_merit_kintsugi">Выпуск кинцуги · за чтение во всех трёх форматах</string>
+    <string name="winter_recap_merit_observatory">Выпуск обсерватории · за долгую серию чтения</string>
+    <string name="winter_recap_merit_none">Твоя нэнгадзё выбрана из четырёх базовых выпусков</string>
+    <string name="winter_recap_hatsuyomi_label">Первое чтение года</string>
+
+    <!-- Omikuji -->
+    <string name="winter_omikuji_title">Омикудзи</string>
+    <string name="winter_omikuji_subtitle">Небольшое предсказание на год вперёд</string>
+    <string name="winter_omikuji_draw">Вытянуть предсказание</string>
+    <string name="winter_omikuji_draw_again">Вытянуть ещё раз</string>
+    <string name="winter_omikuji_envelope_title">Запечатанный конверт</string>
+    <string name="winter_omikuji_envelope_sealed">Конверт ждёт новогодней ночи.</string>
+    <string name="winter_omikuji_envelope_unseal">Распечатать конверт</string>
+    <string name="winter_omikuji_fortune_label">Твоё предсказание</string>
+    <string name="winter_omikuji_already_drawn">Ты уже вытянул предсказание на этот год.</string>
+    <string name="winter_omikuji_new_year_wait">Новое предсказание придёт с новым годом.</string>
+    <string name="winter_omikuji_rarity_shokichi">Сёкити · малое благо</string>
+    <string name="winter_omikuji_rarity_kichi">Кити · удача</string>
+    <string name="winter_omikuji_rarity_chukichi">Тюкити · средняя удача</string>
+    <string name="winter_omikuji_rarity_daikichi">Дайкити · большая удача</string>
+    <string name="winter_omikuji_rarity_daidaikichi">Дайдайкити · высшая удача</string>
+    <string name="winter_omikuji_greet_friend_title">Поздравить друга</string>
+    <string name="winter_omikuji_greet_friend_summary">Отправить пожелание на нэнгадзё</string>
+    <string name="winter_omikuji_greet_friend_share">Поделиться пожеланием</string>
+    <string name="winter_omikuji_greet_friend_copied">Пожелание скопировано</string>
+
+    <!-- Nengajo -->
+    <string name="winter_nengajo_title">Нэнгадзё</string>
+    <string name="winter_nengajo_subtitle">Открытка на будущий год</string>
+    <string name="winter_nengajo_save_postcard">Сохранить открытку</string>
+    <string name="winter_nengajo_save_failed">Не удалось сохранить открытку</string>
+    <string name="winter_nengajo_greet_friend">Поздравить друга</string>
+    <string name="winter_nengajo_flip_back">Перевернуть открытку</string>
+    <string name="winter_nengajo_flip_front">Вернуть лицевую сторону</string>
+    <string name="winter_nengajo_pure_art">Только арт</string>
+    <string name="winter_nengajo_return_text">Вернуть текст</string>
+    <string name="winter_nengajo_try_theme">Примерить тему</string>
+    <string name="winter_nengajo_cozy_evening">Вечерний уют</string>
+    <string name="winter_nengajo_saved_treasury">Сохранено в Сокровищницу</string>
+    <string name="winter_nengajo_forever">Навсегда твоя</string>
+    <string name="winter_nengajo_merit_award">Награда за заслуги</string>
+    <string name="winter_nengajo_merit_kintsugi">Выпуск кинцуги · за чтение во всех трёх форматах</string>
+    <string name="winter_nengajo_merit_observatory">Выпуск обсерватории · за долгую серию чтения</string>
+    <string name="winter_nengajo_edition_fushimi">Фусими</string>
+    <string name="winter_nengajo_edition_hokkaido">Хоккайдо</string>
+    <string name="winter_nengajo_edition_teahouse">Чайный домик</string>
+    <string name="winter_nengajo_edition_cranes">Журавли</string>
+    <string name="winter_nengajo_edition_observatory">Обсерватория</string>
+    <string name="winter_nengajo_edition_kintsugi">Кинцуги</string>
+
+    <!-- Hatsuyomi -->
+    <string name="winter_hatsuyomi_title">Первое чтение года</string>
+    <string name="winter_hatsuyomi_summary">Первый тайтл, открытый в новом году, становится твоим хацуёми.</string>
+    <string name="winter_hatsuyomi_recorded">Первое чтение года записано</string>
+
+    <!-- Winter debug lab -->
+    <string name="winter_debug_title">Зимний ивент · Debug-стенд</string>
+    <string name="winter_debug_subtitle">Просмотр всех зимних состояний без ожидания календаря</string>
+    <string name="winter_debug_section_act">Акт</string>
+    <string name="winter_debug_section_profile">Профиль читателя</string>
+    <string name="winter_debug_section_edition">Выпуск нэнгадзё</string>
+    <string name="winter_debug_section_rarity">Редкость омикудзи</string>
+    <string name="winter_debug_auto">Авто</string>
+    <string name="winter_debug_act_1">Акт I · Ожидание</string>
+    <string name="winter_debug_act_2">Акт II · Новогодняя ночь</string>
+    <string name="winter_debug_act_3">Акт III · Праздники</string>
+    <string name="winter_debug_act_thaw_50">Оттепель · 50%</string>
+    <string name="winter_debug_act_off">Выкл.</string>
+    <string name="winter_debug_profile_legend">Легенда</string>
+    <string name="winter_debug_profile_active">Активный</string>
+    <string name="winter_debug_profile_casual">Уютный</string>
+    <string name="winter_debug_profile_newbie">Новичок</string>
+    <string name="winter_debug_reset">Сбросить переопределения</string>
+    <string name="winter_debug_current_state">Текущее состояние</string>
+    <string name="winter_debug_seed_label">Зерно выпуска</string>
+    <string name="winter_debug_reroll_seed">Перегенерировать зерно</string>
+    <string name="winter_debug_open">Открыть debug-стенд</string>
+
+    <string name="winter_treasury_section_title">%1$s · Выпуск I (2026–27)</string>
+    <string name="winter_treasury_card_title">Зимний очаг · Выпуск I</string>
+    <string name="winter_treasury_card_subtitle">2026–2027 · коллекционный выпуск</string>
+    <string name="winter_treasury_card_desc">Живой новогодний шар и 5 памятных реликвий</string>
+    <string name="winter_treasury_card_closed_desc">Сезонное событие завершено · Вернётся следующей зимой</string>
+    <string name="winter_treasury_open">Открыть</string>
+    <string name="winter_treasury_closed">Закрыто</string>
 </resources>
 

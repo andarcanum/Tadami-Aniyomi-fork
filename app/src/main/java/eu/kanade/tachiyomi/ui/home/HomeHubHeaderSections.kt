@@ -1,4 +1,5 @@
 package eu.kanade.tachiyomi.ui.home
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -32,7 +34,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -42,11 +47,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -74,6 +84,13 @@ import eu.kanade.presentation.components.AuroraTabRow
 import eu.kanade.presentation.components.TabContent
 import eu.kanade.presentation.more.settings.SettingsUiStyle
 import eu.kanade.presentation.more.settings.rememberResolvedSettingsUiStyle
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterAct
+import eu.kanade.presentation.seasonal.winter.WinterHomeHeaderAmulet
+import eu.kanade.presentation.seasonal.winter.WinterSeasonalStreakBadge
+import eu.kanade.presentation.seasonal.winter.winterAvatarRelicRing
+import eu.kanade.presentation.seasonal.winter.winterRelicGlowColor
+import eu.kanade.presentation.seasonal.winter.winterRelicRingColor
 import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
@@ -111,8 +128,17 @@ internal fun HomeHubPinnedHeader(
     onNameClick: () -> Unit,
     onGreetingClick: () -> Unit,
     onStreakClick: () -> Unit,
+    onWinterAmuletClick: (() -> Unit)? = null,
+    winterAvatarRelicColor: Color? = null,
+    winterRingDrawableRes: Int? = null,
 ) {
     val colors = AuroraTheme.colors
+    val winterState = LocalWinterSeasonState.current
+    val winterAmuletClick = onWinterAmuletClick.takeIf {
+        winterState.seasonalEnabled && winterState.act != WinterAct.OFF
+    }
+    var winterAmuletWidthPx by remember { mutableIntStateOf(0) }
+    var avatarCenterXPx by remember { mutableFloatStateOf(Float.NaN) }
     val auroraAdaptiveSpec = rememberAuroraAdaptiveSpec()
     val contentMaxWidthDp = auroraAdaptiveSpec.updatesMaxWidthDp ?: auroraAdaptiveSpec.entryMaxWidthDp
     Layout(
@@ -147,9 +173,39 @@ internal fun HomeHubPinnedHeader(
                     onNameClick = onNameClick,
                     onGreetingClick = onGreetingClick,
                     onStreakClick = onStreakClick,
+                    onWinterAmuletClick = onWinterAmuletClick,
+                    winterAvatarRelicColor = winterAvatarRelicColor,
+                    winterRingDrawableRes = winterRingDrawableRes,
+                    winterAmuletWidthPx = if (winterAmuletClick != null) winterAmuletWidthPx else 0,
+                    onAvatarCenterXMeasured = { avatarCenterXPx = it },
                 )
 
-                Spacer(Modifier.height(6.dp))
+                if (winterAmuletClick != null) {
+                    Layout(
+                        modifier = Modifier.fillMaxWidth(),
+                        content = {
+                            WinterHomeHeaderAmulet(
+                                winterState = winterState,
+                                onClick = winterAmuletClick,
+                                modifier = Modifier.onSizeChanged { winterAmuletWidthPx = it.width },
+                            )
+                        },
+                    ) { measurables, constraints ->
+                        val placeable = measurables.first().measure(constraints.copy(minWidth = 0))
+                        val maxX = (constraints.maxWidth - placeable.width).coerceAtLeast(0)
+                        val x = if (!avatarCenterXPx.isNaN()) {
+                            (avatarCenterXPx - placeable.width / 2f).roundToInt().coerceIn(0, maxX)
+                        } else {
+                            maxX
+                        }
+                        layout(constraints.maxWidth, placeable.height) {
+                            placeable.placeRelative(x = x, y = 0)
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                } else {
+                    Spacer(Modifier.height(6.dp))
+                }
                 if (tabs.size > 1) {
                     AuroraTabRow(
                         tabs = tabs,
@@ -218,8 +274,21 @@ private fun HomeHubProfileHeaderCanvas(
     onNameClick: () -> Unit,
     onGreetingClick: () -> Unit,
     onStreakClick: () -> Unit,
+    onWinterAmuletClick: (() -> Unit)? = null,
+    winterAvatarRelicColor: Color? = null,
+    winterRingDrawableRes: Int? = null,
+    winterAmuletWidthPx: Int = 0,
+    onAvatarCenterXMeasured: (Float) -> Unit = {},
 ) {
     val colors = AuroraTheme.colors
+    val winterState = LocalWinterSeasonState.current
+    val relicRingEnabled = winterState.relicRingEnabled && winterState.isRingOwned
+    val relicRingColor = winterAvatarRelicColor ?: winterRelicRingColor(winterState.thermalProfile)
+    val relicGlowColor = if (winterAvatarRelicColor != null) {
+        lerp(winterAvatarRelicColor, Color.White, 0.55f)
+    } else {
+        winterRelicGlowColor(winterState.thermalProfile)
+    }
     val density = LocalDensity.current
     val fontScale = density.fontScale.coerceIn(1f, 1.6f)
     // Use the classic (phone) header layout on tablets too.
@@ -342,6 +411,26 @@ private fun HomeHubProfileHeaderCanvas(
                 val maxY = (maxHeight - height).coerceAtLeast(0.dp)
                 return x.coerceIn(0.dp, maxX) to y.coerceIn(0.dp, maxY)
             }
+
+            val avatarNaturalPoint = resolveHomeHeaderEffectivePoint(
+                element = HomeHeaderLayoutElement.Avatar,
+                layoutSpec = layoutSpec,
+                elementSizes = effectiveElementSizes,
+                canvasWidth = designWidthPx,
+                canvasHeight = designHeightPx,
+                showGreeting = showGreeting,
+            )
+            val avatarNaturalWidthPx = effectiveElementSizes.getValue(HomeHeaderLayoutElement.Avatar).width * scaleX
+            val avatarNaturalCenterXPx = avatarNaturalPoint.x * scaleX + avatarNaturalWidthPx / 2f
+            val winterShiftLeftPx = if (winterAmuletWidthPx > 0) {
+                val amuletRightAlignedCenterXPx = containerWidthPx - winterAmuletWidthPx / 2f
+                val maxSafeShiftPx = with(density) { 24.dp.toPx() }
+                (avatarNaturalCenterXPx - amuletRightAlignedCenterXPx).coerceIn(0f, maxSafeShiftPx)
+            } else {
+                0f
+            }
+            val effectiveAvatarCenterXPx = (avatarNaturalCenterXPx - winterShiftLeftPx).coerceAtLeast(0f)
+            SideEffect { onAvatarCenterXMeasured(effectiveAvatarCenterXPx) }
 
             fun frameFor(element: HomeHeaderLayoutElement): Pair<Modifier, Modifier> {
                 val size = elementSizeFor(element)
@@ -493,7 +582,15 @@ private fun HomeHubProfileHeaderCanvas(
                     canvasHeight = designHeightPx,
                     showGreeting = showGreeting,
                 )
-                val xPx = point.x * scaleX
+                val xPxRaw = point.x * scaleX
+                val xPx = if (
+                    element == HomeHeaderLayoutElement.Avatar ||
+                    element == HomeHeaderLayoutElement.Streak
+                ) {
+                    (xPxRaw - winterShiftLeftPx).coerceAtLeast(0f)
+                } else {
+                    xPxRaw
+                }
                 val yPxRaw = point.y * scaleY
                 val widthDp = with(density) { (size.width * scaleX).toDp() }
                 val heightDp = with(density) { (size.height * scaleY).toDp() }
@@ -648,13 +745,21 @@ private fun HomeHubProfileHeaderCanvas(
                 val (slotModifier, contentModifier) = frameFor(HomeHeaderLayoutElement.Streak)
                 Box(slotModifier) {
                     Box(contentModifier, contentAlignment = Alignment.Center) {
-                        HomeStreakCounterContent(
-                            currentStreak = currentStreak,
-                            style = streakStyle,
-                            isTabletHeaderLayout = isTabletHeaderLayout,
-                            colors = colors,
-                            onClick = onStreakClick,
-                        )
+                        if (winterState.seasonalEnabled && winterState.act != WinterAct.OFF) {
+                            WinterSeasonalStreakBadge(
+                                winterState = winterState,
+                                currentStreak = currentStreak,
+                                onClick = onStreakClick,
+                            )
+                        } else {
+                            HomeStreakCounterContent(
+                                currentStreak = currentStreak,
+                                style = streakStyle,
+                                isTabletHeaderLayout = isTabletHeaderLayout,
+                                colors = colors,
+                                onClick = onStreakClick,
+                            )
+                        }
                     }
                 }
             }
@@ -682,7 +787,13 @@ private fun HomeHubProfileHeaderCanvas(
                         Box(
                             modifier = Modifier
                                 .size(48.dp)
-                                .clickable(onClick = onAvatarClick),
+                                .clickable(onClick = onAvatarClick)
+                                .winterAvatarRelicRing(
+                                    enabled = relicRingEnabled && winterRingDrawableRes == null,
+                                    isEInk = colors.isEInk,
+                                    ringColor = relicRingColor,
+                                    glowColor = relicGlowColor,
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             val avatarModifier = Modifier
@@ -734,6 +845,23 @@ private fun HomeHubProfileHeaderCanvas(
                                 styleKey = avatarFrameStyleKey,
                                 accentColor = colors.accent,
                             )
+
+                            if (relicRingEnabled && winterRingDrawableRes != null) {
+                                val wreathFilter = remember(colors.isEInk) {
+                                    if (colors.isEInk) {
+                                        ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
+                                    } else {
+                                        null
+                                    }
+                                }
+                                Image(
+                                    painter = painterResource(winterRingDrawableRes),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    colorFilter = wreathFilter,
+                                    modifier = Modifier.requiredSize(48.dp * 1.38f),
+                                )
+                            }
                         }
                     }
                 }

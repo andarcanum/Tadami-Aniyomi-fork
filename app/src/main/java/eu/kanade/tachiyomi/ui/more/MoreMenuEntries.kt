@@ -33,6 +33,7 @@ enum class MoreEntryId {
     DEBUG_RESET_LATTICE,
     DEBUG_FORCE_BREACH,
     DEBUG_CRYSTAL,
+    DEBUG_WINTER_EVENT,
     HELP,
     ;
 
@@ -56,6 +57,7 @@ private val DEBUG_ENTRIES = setOf(
     MoreEntryId.DEBUG_RESET_LATTICE,
     MoreEntryId.DEBUG_FORCE_BREACH,
     MoreEntryId.DEBUG_CRYSTAL,
+    MoreEntryId.DEBUG_WINTER_EVENT,
 )
 
 /** Entries that can appear on the screen right now; conditional ones follow their runtime flags. */
@@ -63,11 +65,13 @@ fun availableMoreEntryIds(
     showReelsEntry: Boolean,
     latticeGridAvailable: Boolean,
     isDebugBuild: Boolean,
+    isWinterLabEnabled: Boolean = isDebugBuild,
 ): Set<MoreEntryId> {
     return MoreEntryId.entries.filterTo(mutableSetOf()) { id ->
         when (id) {
             MoreEntryId.REELS -> showReelsEntry
             MoreEntryId.LATTICE_GRID -> latticeGridAvailable
+            MoreEntryId.DEBUG_WINTER_EVENT -> isWinterLabEnabled
             in DEBUG_ENTRIES -> isDebugBuild
             else -> true
         }
