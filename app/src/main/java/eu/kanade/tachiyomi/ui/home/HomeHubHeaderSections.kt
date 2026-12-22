@@ -86,6 +86,7 @@ import eu.kanade.presentation.more.settings.SettingsUiStyle
 import eu.kanade.presentation.more.settings.rememberResolvedSettingsUiStyle
 import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
 import eu.kanade.presentation.seasonal.winter.WinterAct
+import eu.kanade.presentation.seasonal.winter.WINTER_AMULET_VISUAL_HEIGHT_DP
 import eu.kanade.presentation.seasonal.winter.WinterHomeHeaderAmulet
 import eu.kanade.presentation.seasonal.winter.WinterSeasonalStreakBadge
 import eu.kanade.presentation.seasonal.winter.winterAvatarRelicRing
@@ -139,6 +140,21 @@ internal fun HomeHubPinnedHeader(
     }
     var winterAmuletWidthPx by remember { mutableIntStateOf(0) }
     var avatarCenterXPx by remember { mutableFloatStateOf(Float.NaN) }
+    var avatarBottomYPx by remember { mutableFloatStateOf(Float.NaN) }
+    val density = LocalDensity.current
+    val hasWinterWreath = winterState.relicRingEnabled &&
+        winterState.isRingOwned &&
+        winterRingDrawableRes != null
+    val winterVisualGapBelowAvatarPx = with(density) {
+        if (hasWinterWreath) {
+            (48.dp * 0.19f) + 6.dp
+        } else {
+            9.dp
+        }.toPx()
+    }
+    val winterCapsuleVisualHeightPx = with(density) { WINTER_AMULET_VISUAL_HEIGHT_DP.dp.toPx() }
+    val winterTabTopGapPx = with(density) { 10.dp.toPx() }
+    val defaultCanvasBottomGapPx = with(density) { 6.dp.toPx() }
     val auroraAdaptiveSpec = rememberAuroraAdaptiveSpec()
     val contentMaxWidthDp = auroraAdaptiveSpec.updatesMaxWidthDp ?: auroraAdaptiveSpec.entryMaxWidthDp
     Layout(
@@ -151,60 +167,88 @@ internal fun HomeHubPinnedHeader(
                 Spacer(Modifier.height(statusBarTopInset()))
                 Spacer(Modifier.height(3.dp))
                 Spacer(Modifier.height(7.dp))
-                HomeHubProfileHeaderCanvas(
+                Layout(
                     modifier = Modifier.fillMaxWidth(),
-                    layoutSpec = homeHeaderLayout,
-                    greetingText = stringResource(greeting),
-                    userName = userName,
-                    userAvatar = userAvatar,
-                    avatarFrameStyleKey = avatarFrameStyleKey,
-                    homeBadgeStyleKey = homeBadgeStyleKey,
-                    profileTitleKey = profileTitleKey,
-                    nicknameStyle = nicknameStyle,
-                    greetingStyle = greetingStyle,
-                    showGreeting = showGreeting,
-                    showNameEditHint = showNameEditHint,
-                    currentStreak = currentStreak,
-                    showStreak = showStreak,
-                    streakStyle = streakStyle,
-                    greetingAlignRight = greetingAlignRight,
-                    nicknameAlignRight = nicknameAlignRight,
-                    onAvatarClick = onAvatarClick,
-                    onNameClick = onNameClick,
-                    onGreetingClick = onGreetingClick,
-                    onStreakClick = onStreakClick,
-                    onWinterAmuletClick = onWinterAmuletClick,
-                    winterAvatarRelicColor = winterAvatarRelicColor,
-                    winterRingDrawableRes = winterRingDrawableRes,
-                    winterAmuletWidthPx = if (winterAmuletClick != null) winterAmuletWidthPx else 0,
-                    onAvatarCenterXMeasured = { avatarCenterXPx = it },
-                )
-
-                if (winterAmuletClick != null) {
-                    Layout(
-                        modifier = Modifier.fillMaxWidth(),
-                        content = {
+                    content = {
+                        HomeHubProfileHeaderCanvas(
+                            modifier = Modifier.fillMaxWidth(),
+                            layoutSpec = homeHeaderLayout,
+                            greetingText = stringResource(greeting),
+                            userName = userName,
+                            userAvatar = userAvatar,
+                            avatarFrameStyleKey = avatarFrameStyleKey,
+                            homeBadgeStyleKey = homeBadgeStyleKey,
+                            profileTitleKey = profileTitleKey,
+                            nicknameStyle = nicknameStyle,
+                            greetingStyle = greetingStyle,
+                            showGreeting = showGreeting,
+                            showNameEditHint = showNameEditHint,
+                            currentStreak = currentStreak,
+                            showStreak = showStreak,
+                            streakStyle = streakStyle,
+                            greetingAlignRight = greetingAlignRight,
+                            nicknameAlignRight = nicknameAlignRight,
+                            onAvatarClick = onAvatarClick,
+                            onNameClick = onNameClick,
+                            onGreetingClick = onGreetingClick,
+                            onStreakClick = onStreakClick,
+                            onWinterAmuletClick = onWinterAmuletClick,
+                            winterAvatarRelicColor = winterAvatarRelicColor,
+                            winterRingDrawableRes = winterRingDrawableRes,
+                            winterAmuletWidthPx = if (winterAmuletClick != null) winterAmuletWidthPx else 0,
+                            onAvatarCenterXMeasured = { avatarCenterXPx = it },
+                            onAvatarBottomYMeasured = { avatarBottomYPx = it },
+                        )
+                        if (winterAmuletClick != null) {
                             WinterHomeHeaderAmulet(
                                 winterState = winterState,
                                 onClick = winterAmuletClick,
                                 modifier = Modifier.onSizeChanged { winterAmuletWidthPx = it.width },
                             )
-                        },
-                    ) { measurables, constraints ->
-                        val placeable = measurables.first().measure(constraints.copy(minWidth = 0))
-                        val maxX = (constraints.maxWidth - placeable.width).coerceAtLeast(0)
-                        val x = if (!avatarCenterXPx.isNaN()) {
-                            (avatarCenterXPx - placeable.width / 2f).roundToInt().coerceIn(0, maxX)
+                        }
+                    },
+                ) { measurables, constraints ->
+                    val canvasPlaceable = measurables[0].measure(constraints)
+                    val amuletPlaceable = measurables.getOrNull(1)?.measure(constraints.copy(minWidth = 0))
+                    if (amuletPlaceable == null) {
+                        val totalHeight = canvasPlaceable.height + defaultCanvasBottomGapPx.roundToInt()
+                        layout(canvasPlaceable.width, totalHeight) {
+                            canvasPlaceable.placeRelative(x = 0, y = 0)
+                        }
+                    } else {
+                        val maxX = (constraints.maxWidth - amuletPlaceable.width).coerceAtLeast(0)
+                        val amuletX = if (!avatarCenterXPx.isNaN()) {
+                            (avatarCenterXPx - amuletPlaceable.width / 2f).roundToInt().coerceIn(0, maxX)
                         } else {
                             maxX
                         }
-                        layout(constraints.maxWidth, placeable.height) {
-                            placeable.placeRelative(x = x, y = 0)
+                        val anchorBottomPx = if (!avatarBottomYPx.isNaN()) {
+                            avatarBottomYPx
+                        } else {
+                            canvasPlaceable.height.toFloat()
+                        }
+                        val effectiveCapsuleHeightPx = minOf(
+                            winterCapsuleVisualHeightPx,
+                            amuletPlaceable.height.toFloat(),
+                        )
+                        val pillTopOffsetInsideAmuletPx = (
+                            (amuletPlaceable.height - effectiveCapsuleHeightPx) / 2f
+                            ).coerceAtLeast(0f)
+                        val desiredPillTopPx = anchorBottomPx + winterVisualGapBelowAvatarPx
+                        val amuletY = (desiredPillTopPx - pillTopOffsetInsideAmuletPx)
+                            .roundToInt()
+                            .coerceAtLeast(0)
+                        val pillBottomPx = desiredPillTopPx + effectiveCapsuleHeightPx
+                        val totalHeight = maxOf(
+                            (canvasPlaceable.height + defaultCanvasBottomGapPx).roundToInt(),
+                            (pillBottomPx + winterTabTopGapPx).roundToInt(),
+                            amuletY + amuletPlaceable.height,
+                        )
+                        layout(constraints.maxWidth, totalHeight) {
+                            canvasPlaceable.placeRelative(x = 0, y = 0)
+                            amuletPlaceable.placeRelative(x = amuletX, y = amuletY)
                         }
                     }
-                    Spacer(Modifier.height(2.dp))
-                } else {
-                    Spacer(Modifier.height(6.dp))
                 }
                 if (tabs.size > 1) {
                     AuroraTabRow(
@@ -279,6 +323,7 @@ private fun HomeHubProfileHeaderCanvas(
     winterRingDrawableRes: Int? = null,
     winterAmuletWidthPx: Int = 0,
     onAvatarCenterXMeasured: (Float) -> Unit = {},
+    onAvatarBottomYMeasured: (Float) -> Unit = {},
 ) {
     val colors = AuroraTheme.colors
     val winterState = LocalWinterSeasonState.current
@@ -420,8 +465,15 @@ private fun HomeHubProfileHeaderCanvas(
                 canvasHeight = designHeightPx,
                 showGreeting = showGreeting,
             )
-            val avatarNaturalWidthPx = effectiveElementSizes.getValue(HomeHeaderLayoutElement.Avatar).width * scaleX
+            val avatarPixelSize = effectiveElementSizes.getValue(HomeHeaderLayoutElement.Avatar)
+            val avatarNaturalWidthPx = avatarPixelSize.width * scaleX
+            val avatarNaturalHeightPx = avatarPixelSize.height * scaleY
             val avatarNaturalCenterXPx = avatarNaturalPoint.x * scaleX + avatarNaturalWidthPx / 2f
+            val avatarClampedYPx = (avatarNaturalPoint.y * scaleY).coerceIn(
+                0f,
+                (containerHeightPx - avatarNaturalHeightPx).coerceAtLeast(0f),
+            )
+            val effectiveAvatarBottomYPx = avatarClampedYPx + avatarNaturalHeightPx
             val winterShiftLeftPx = if (winterAmuletWidthPx > 0) {
                 val amuletRightAlignedCenterXPx = containerWidthPx - winterAmuletWidthPx / 2f
                 val maxSafeShiftPx = with(density) { 24.dp.toPx() }
@@ -430,7 +482,10 @@ private fun HomeHubProfileHeaderCanvas(
                 0f
             }
             val effectiveAvatarCenterXPx = (avatarNaturalCenterXPx - winterShiftLeftPx).coerceAtLeast(0f)
-            SideEffect { onAvatarCenterXMeasured(effectiveAvatarCenterXPx) }
+            SideEffect {
+                onAvatarCenterXMeasured(effectiveAvatarCenterXPx)
+                onAvatarBottomYMeasured(effectiveAvatarBottomYPx)
+            }
 
             fun frameFor(element: HomeHeaderLayoutElement): Pair<Modifier, Modifier> {
                 val size = elementSizeFor(element)

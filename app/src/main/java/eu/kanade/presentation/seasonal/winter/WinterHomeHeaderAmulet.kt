@@ -45,7 +45,7 @@ import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-private const val AMULET_VISUAL_HEIGHT_DP = 34
+internal const val WINTER_AMULET_VISUAL_HEIGHT_DP = 30
 private const val AMULET_MIN_TOUCH_TARGET_DP = 48
 
 private val WarmRelicRingColor = Color(0xFFE8B95C)
@@ -286,7 +286,7 @@ fun WinterSeasonalStreakCapsule(
     ) {
         Row(
             modifier = Modifier
-                .height(30.dp)
+                .height(WINTER_AMULET_VISUAL_HEIGHT_DP.dp)
                 .clip(capsuleShape)
                 .background(palette.capsuleBrush, capsuleShape)
                 .border(if (colors.isEInk) 1.5.dp else 1.dp, rimBrush, capsuleShape)
