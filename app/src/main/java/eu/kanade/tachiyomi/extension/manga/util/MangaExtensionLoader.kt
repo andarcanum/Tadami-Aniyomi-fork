@@ -65,7 +65,10 @@ internal object MangaExtensionLoader {
     /**
      * Accepted extensions-lib generations. Every published manga extension is still on 1.4 - the
      * keiyoushi build plugin whitelists exactly that value - so 1.5/1.6 are headroom, not something
-     * in use. The 1.6-only combined update API (getMangaUpdate) is deliberately NOT routed here:
+     * in use. Do NOT bump to 1.7 until `mihonapp/tachiyomix` tags 1.7.0 final: 1.7 removes RxJava
+     * APIs and adds new capabilities (`ResolvableSource`, `SourceMigrator`, `ImageDecoder`, etc.)
+     * that Tadami has not implemented yet. `SManga.Rating` is opted in safely via `AppSupport`.
+     * The 1.6-only combined update API (getMangaUpdate) is deliberately NOT routed here:
      * no extension implements it, and the library update path would gain nothing but risk.
      */
     val SUPPORTED_LIB_VERSIONS = listOf(1.4, 1.5, 1.6)

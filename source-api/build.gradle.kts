@@ -1,5 +1,6 @@
 import mihon.buildlogic.AndroidConfig
 import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation
 
 plugins {
     id("mihon.kmp.library")
@@ -8,6 +9,9 @@ plugins {
 }
 
 kotlin {
+    @OptIn(ExperimentalAbiValidation::class)
+    abiValidation()
+
     android {
         namespace = "eu.kanade.tachiyomi.source"
         compileSdk = AndroidConfig.COMPILE_SDK

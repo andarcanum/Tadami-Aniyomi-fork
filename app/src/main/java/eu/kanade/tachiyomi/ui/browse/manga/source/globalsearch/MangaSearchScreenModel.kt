@@ -30,7 +30,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import logcat.LogPriority
 import tachiyomi.core.common.preference.toggle
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.achievement.handler.AchievementHandler
 import tachiyomi.domain.achievement.model.AchievementEvent
 import tachiyomi.domain.entries.manga.interactor.GetManga
@@ -218,17 +220,20 @@ abstract class MangaSearchScreenModel(
                             updateItem(source, MangaSearchItemResult.Success(titles))
                         }
                     } catch (e: TimeoutCancellationException) {
+                        logcat(LogPriority.WARN) { "Global search timed out for ${source.name} (${source.id})" }
                         if (isActive) {
                             updateItem(source, MangaSearchItemResult.Error(e))
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        logcat(LogPriority.ERROR, e) { "Global search failed for ${source.name} (${source.id})" }
                         if (isActive) {
                             updateItem(source, MangaSearchItemResult.Error(e))
                         }
                     } catch (e: LinkageError) {
                         // Incompatible extension bytecode or missing ABI method should not crash global search
+                        logcat(LogPriority.ERROR, e) { "Global search ABI error for ${source.name} (${source.id})" }
                         if (isActive) {
                             updateItem(source, MangaSearchItemResult.Error(e))
                         }
@@ -237,6 +242,7 @@ abstract class MangaSearchScreenModel(
                         // (напр. Hitomi, строящий in-memory индекс всех галерей при поиске)
                         // убивает весь процесс. Буферы источника становятся мусором здесь,
                         // поиск продолжается без него.
+                        logcat(LogPriority.ERROR, e) { "Global search OOM for ${source.name} (${source.id})" }
                         if (isActive) {
                             updateItem(source, MangaSearchItemResult.Error(e))
                         }

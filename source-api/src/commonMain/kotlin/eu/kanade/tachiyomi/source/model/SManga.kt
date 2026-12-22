@@ -21,7 +21,20 @@ interface SManga : Serializable {
 
     var status: Int
 
-    var rating: Float
+    /**
+     * Source-provided rating of the manga.
+     *
+     * `null` if the source has no rating for it.
+     *
+     * Upstream-pure `source-api`: do not add custom Tadami-only fields to `SManga`, `SChapter`,
+     * `Page`, or `SAnime` — extensions probe ABI members by name via reflection (`AppSupport.kt`).
+     *
+     * @see Rating
+     * @since tachiyomix 1.7
+     */
+    var rating: Rating?
+        get() = null
+        set(value) {}
 
     var thumbnail_url: String?
 
@@ -59,6 +72,18 @@ interface SManga : Serializable {
         it.initialized = initialized
         it.memo = memo
     }
+
+    /**
+     * Rating of a manga on the source.
+     *
+     * @property score Percentile score, between 0 and 100.
+     * @property votes Number of ratings behind [score], `null` if unknown.
+     * @since tachiyomix 1.7
+     */
+    class Rating(
+        val score: Int,
+        val votes: Int? = null,
+    )
 
     companion object {
         const val UNKNOWN = 0

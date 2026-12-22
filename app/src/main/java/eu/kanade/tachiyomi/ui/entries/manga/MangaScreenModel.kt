@@ -22,6 +22,7 @@ import eu.kanade.domain.entries.manga.interactor.SourceMangaRatingFetcher
 import eu.kanade.domain.entries.manga.interactor.UpdateManga
 import eu.kanade.domain.entries.manga.model.chaptersFiltered
 import eu.kanade.domain.entries.manga.model.effectiveDownloadedFilter
+import eu.kanade.domain.entries.manga.model.toNormalizedFloat
 import eu.kanade.domain.entries.manga.model.toSManga
 import eu.kanade.domain.entries.manga.model.toSMangaUpdateRequest
 import eu.kanade.domain.entries.metadata.FetchEntryMetadataFromTracker
@@ -885,9 +886,13 @@ class MangaScreenModel(
                         fetchChapters = false,
                     ).manga
                 }
-                val sourceRating = networkManga.rating.takeIf { it > 0f }
+                val sourceRating = networkManga.rating.toNormalizedFloat().takeIf { it >= 0f }
+                val rawRatingText = networkManga.rating?.let { "${it.score}/${it.votes}" }
                 debugLog(
-                    "fetchMangaFromSource: source=${state.source.name} title=${networkManga.safeTitle().previewForLog()} rating=${networkManga.rating} desc=${networkManga.description.previewForLog()}",
+                    "fetchMangaFromSource: source=${state.source.name} " +
+                        "title=${networkManga.safeTitle().previewForLog()} " +
+                        "rating=$rawRatingText " +
+                        "desc=${networkManga.description.previewForLog()}",
                 )
                 updateManga.awaitUpdateFromSource(state.manga, networkManga, manualFetch)
                 refreshMangaSourceRating(

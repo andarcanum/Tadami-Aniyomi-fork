@@ -4,7 +4,12 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import eu.kanade.presentation.browse.GlobalSearchErrorDialog
 import eu.kanade.presentation.browse.GlobalSearchErrorResultItem
 import eu.kanade.presentation.browse.GlobalSearchLoadingResultItem
 import eu.kanade.presentation.browse.GlobalSearchResultItem
@@ -77,6 +82,7 @@ internal fun GlobalSearchContent(
     onLongClickItem: (Novel) -> Unit,
 ) {
     val auroraAdaptiveSpec = rememberAuroraAdaptiveSpec()
+    var inspectedError by remember { mutableStateOf<Throwable?>(null) }
     if (items.isEmpty()) {
         // BGS-7: a fully filtered-out result set rendered a blank screen (manga etalon).
         EmptyScreen(stringRes = MR.strings.no_results_found)
@@ -113,11 +119,20 @@ internal fun GlobalSearchContent(
                             )
                         }
                         is NovelSearchItemResult.Error -> {
-                            GlobalSearchErrorResultItem(message = result.throwable.message)
+                            GlobalSearchErrorResultItem(
+                                throwable = result.throwable,
+                                onClick = { inspectedError = result.throwable },
+                            )
                         }
                     }
                 }
             }
         }
+    }
+    inspectedError?.let { error ->
+        GlobalSearchErrorDialog(
+            throwable = error,
+            onDismiss = { inspectedError = null },
+        )
     }
 }

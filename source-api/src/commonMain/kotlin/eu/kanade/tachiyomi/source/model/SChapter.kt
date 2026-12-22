@@ -5,6 +5,10 @@ package eu.kanade.tachiyomi.source.model
 import kotlinx.serialization.json.JsonObject
 import java.io.Serializable
 
+/**
+ * Upstream-pure `source-api` model: do not add custom Tadami-only fields or methods here.
+ * Extensions probe ABI members by name via reflection (`AppSupport.kt`).
+ */
 interface SChapter : Serializable {
 
     var url: String

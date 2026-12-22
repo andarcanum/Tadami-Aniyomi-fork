@@ -114,7 +114,7 @@ private fun SManga.toDomainManga(sourceId: Long): Manga {
         description = description,
         genre = getGenres(),
         status = status.toLong(),
-        rating = rating.normalizeRating(),
+        rating = rating.toNormalizedFloat(),
         thumbnailUrl = thumbnail_url,
         updateStrategy = update_strategy,
         initialized = initialized,
@@ -122,10 +122,13 @@ private fun SManga.toDomainManga(sourceId: Long): Manga {
     )
 }
 
-private fun Float.normalizeRating(): Float {
-    if (this < 0f) return -1f
-    val normalized = if (this > 1f) this / 10f else this
-    return normalized.coerceIn(0f, 1f)
+private fun SManga.Rating?.toNormalizedFloat(): Float {
+    val rating = this ?: return -1f
+    val votes = rating.votes
+    if (votes != null && votes <= 0) return -1f
+    if (rating.score !in 0..100) return -1f
+    if (rating.score == 0 && votes == null) return -1f
+    return rating.score / 100f
 }
 
 internal const val SOURCE_PAGE_REQUEST_TIMEOUT_MS = 30_000L

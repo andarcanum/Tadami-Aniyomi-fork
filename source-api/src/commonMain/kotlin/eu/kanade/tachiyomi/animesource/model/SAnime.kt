@@ -6,6 +6,9 @@ import eu.kanade.tachiyomi.source.model.parseSourceGenres
 import kotlinx.serialization.json.JsonObject
 import java.io.Serializable
 
+/**
+ * Upstream-pure `source-api` model: do not add custom Tadami-only fields or methods here.
+ */
 interface SAnime : Serializable {
 
     var url: String

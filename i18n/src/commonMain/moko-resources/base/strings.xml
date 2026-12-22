@@ -2350,4 +2350,9 @@
     <string name="reels_track_fallback">Track %1$d</string>
     <string name="reels_audio_single_available">Only one audio track in this stream</string>
     <string name="reels_subtitles_none_available">No subtitles in this stream</string>
+    <string name="global_search_error_timeout">Timed out after %1$d s</string>
+    <string name="global_search_error_incompatible_extension">Incompatible extension — update required</string>
+    <string name="global_search_error_extension_error">Extension error</string>
+    <string name="global_search_error_details_title">Error details</string>
+    <string name="global_search_error_tap_for_details">Tap for details</string>
 </resources>

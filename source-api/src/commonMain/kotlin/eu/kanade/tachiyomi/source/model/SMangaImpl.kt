@@ -20,7 +20,7 @@ class SMangaImpl : SManga {
 
     override var status: Int = 0
 
-    override var rating: Float = -1f
+    override var rating: SManga.Rating? = null
 
     override var thumbnail_url: String? = null
 

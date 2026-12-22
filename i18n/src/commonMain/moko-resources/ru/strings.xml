@@ -2150,4 +2150,9 @@
     <string name="reels_track_fallback">Дорожка %1$d</string>
     <string name="reels_audio_single_available">В этом потоке только одна аудиодорожка</string>
     <string name="reels_subtitles_none_available">В этом потоке нет субтитров</string>
+    <string name="global_search_error_timeout">Превышено время ожидания (%1$d с)</string>
+    <string name="global_search_error_incompatible_extension">Несовместимое расширение — требуется обновление</string>
+    <string name="global_search_error_extension_error">Ошибка расширения</string>
+    <string name="global_search_error_details_title">Детали ошибки</string>
+    <string name="global_search_error_tap_for_details">Нажмите, чтобы увидеть детали</string>
 </resources>
