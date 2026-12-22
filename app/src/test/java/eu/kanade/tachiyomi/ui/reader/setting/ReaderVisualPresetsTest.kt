@@ -1,6 +1,14 @@
 package eu.kanade.tachiyomi.ui.reader.setting
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import org.junit.Test
+import tachiyomi.core.common.preference.Preference
+import tachiyomi.core.common.preference.PreferenceStore
 import kotlin.math.abs
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -64,6 +72,9 @@ class ReaderVisualPresetsTest {
                 sharpening = preset.sharpening,
                 denoise = preset.denoise,
                 binarization = preset.binarization,
+                vibrance = preset.vibrance,
+                warmth = preset.warmth,
+                protect = preset.protect,
             )
             assertEquals(preset, detected, "Expected exact match for $preset")
         }
@@ -85,5 +96,166 @@ class ReaderVisualPresetsTest {
             binarization = 0,
         )
         assertNull(custom)
+    }
+
+    private class MutablePreferenceStore : PreferenceStore {
+        private val values = mutableMapOf<String, Any?>()
+
+        private fun <T> pref(key: String, defaultValue: T): Preference<T> = object : Preference<T> {
+            override fun key(): String = key
+
+            @Suppress("UNCHECKED_CAST")
+            override fun get(): T = if (values.containsKey(key)) values[key] as T else defaultValue
+
+            override fun isSet(): Boolean = values.containsKey(key)
+
+            override fun delete() {
+                values.remove(key)
+            }
+
+            override fun defaultValue(): T = defaultValue
+
+            override fun changes(): Flow<T> = MutableStateFlow(get())
+
+            override fun stateIn(scope: CoroutineScope): StateFlow<T> =
+                changes().stateIn(scope, SharingStarted.Eagerly, get())
+
+            override fun set(value: T) {
+                values[key] = value
+            }
+        }
+
+        override fun getString(key: String, defaultValue: String): Preference<String> = pref(key, defaultValue)
+        override fun getLong(key: String, defaultValue: Long): Preference<Long> = pref(key, defaultValue)
+        override fun getInt(key: String, defaultValue: Int): Preference<Int> = pref(key, defaultValue)
+        override fun getFloat(key: String, defaultValue: Float): Preference<Float> = pref(key, defaultValue)
+        override fun getBoolean(key: String, defaultValue: Boolean): Preference<Boolean> = pref(key, defaultValue)
+        override fun getStringSet(key: String, defaultValue: Set<String>): Preference<Set<String>> =
+            pref(key, defaultValue)
+
+        override fun <T> getObject(
+            key: String,
+            defaultValue: T,
+            serializer: (T) -> String,
+            deserializer: (String) -> T,
+        ): Preference<T> = pref(key, defaultValue)
+
+        override fun getAll(): Map<String, *> = values.toMap()
+    }
+
+    @Test
+    fun applyToRoutesColorFieldsToSeriesOverrideWhenActive() {
+        val prefs = ReaderPreferences(MutablePreferenceStore())
+        prefs.colorVibrance().set(10)
+        prefs.colorWarmth().set(-5)
+        prefs.colorProtectSkin().set(false)
+        prefs.sharpening().set(50)
+        prefs.deband().set(35)
+        prefs.paperWhitePoint().set(25)
+        prefs.grayscale().set(true)
+        prefs.setColorOverride(
+            7L,
+            ReaderColorTheme(
+                vibrance = 10,
+                warmth = -5,
+                protect = false,
+                sharpening = 50,
+                deband = 35,
+                whitePoint = 25,
+                grayscale = true,
+                colorFilterValue = 0x44332211,
+                colorFilterMode = 3,
+                lutId = "builtin:05_color_manhwa_vivid",
+                lutStrength = 72,
+            ),
+        )
+
+        ReaderVisualPreset.MANHWA_VIVID.applyTo(prefs, mangaId = 7L)
+
+        // All per-series fields route into the override while global prefs stay untouched.
+        assertEquals(10, prefs.colorVibrance().get())
+        assertEquals(-5, prefs.colorWarmth().get())
+        assertEquals(false, prefs.colorProtectSkin().get())
+        assertEquals(50, prefs.sharpening().get())
+        assertEquals(35, prefs.deband().get())
+        assertEquals(25, prefs.paperWhitePoint().get())
+        assertEquals(true, prefs.grayscale().get())
+        val override = prefs.getColorOverride(7L)!!
+        assertEquals(40, override.vibrance)
+        assertEquals(0, override.warmth)
+        assertEquals(true, override.protect)
+        assertEquals(22, override.sharpening)
+        assertEquals(10, override.denoise)
+        assertEquals(0, override.deband)
+        assertEquals(6, override.whitePoint)
+        assertEquals(false, override.grayscale)
+        assertEquals(0x44332211, override.colorFilterValue)
+        assertEquals(3, override.colorFilterMode)
+        assertEquals("builtin:05_color_manhwa_vivid", override.lutId)
+        assertEquals(72, override.lutStrength)
+        // Dither remains global across series.
+        assertEquals(true, prefs.colorDither().get())
+
+        val merged = prefs.effectiveVisualProfile(7L)
+        val detected = ReaderVisualPreset.detectActive(
+            colorFilter = merged.colorFilter,
+            colorFilterValue = merged.colorFilterValue,
+            colorFilterMode = merged.colorFilterMode,
+            customBrightness = merged.customBrightness,
+            customBrightnessValue = merged.customBrightnessValue,
+            grayscale = merged.grayscale,
+            invertedColors = merged.invertedColors,
+            smartInvertColors = merged.smartInvertColors,
+            paperWhitePoint = merged.whitePoint,
+            paperGammaContrast = merged.gamma,
+            paperBlackPoint = merged.blackPoint,
+            sharpening = merged.sharpening,
+            denoise = merged.denoise,
+            binarization = merged.binarization,
+            vibrance = merged.vibrance,
+            warmth = merged.warmth,
+            protect = merged.protect,
+            deband = merged.deband,
+        )
+        assertEquals(ReaderVisualPreset.MANHWA_VIVID, detected)
+
+        // Without an active override, global color fields update directly while global LUT stays intact.
+        prefs.lutId().set("builtin:01_universal_warm_paper")
+        prefs.lutStrength().set(65)
+        ReaderVisualPreset.ORIGINAL.applyTo(prefs, mangaId = 99L)
+        assertEquals(0, prefs.colorVibrance().get())
+        assertEquals(0, prefs.colorWarmth().get())
+        assertEquals(true, prefs.colorProtectSkin().get())
+        assertEquals(0, prefs.sharpening().get())
+        assertEquals(0, prefs.deband().get())
+        assertEquals(false, prefs.grayscale().get())
+        assertEquals("builtin:01_universal_warm_paper", prefs.lutId().get())
+        assertEquals(65, prefs.lutStrength().get())
+        assertNull(prefs.getColorOverride(99L))
+
+        // Deband mismatch must prevent preset detection.
+        assertNull(
+            ReaderVisualPreset.detectActive(
+                colorFilter = ReaderVisualPreset.ORIGINAL.colorFilter,
+                colorFilterValue = 0,
+                colorFilterMode = 0,
+                customBrightness = false,
+                customBrightnessValue = 0,
+                grayscale = false,
+                invertedColors = false,
+                smartInvertColors = true,
+                paperWhitePoint = 0,
+                paperGammaContrast = 0,
+                paperBlackPoint = 0,
+                sharpening = 0,
+                denoise = 0,
+                binarization = 0,
+                deband = 20,
+            ),
+        )
+
+        // BW_INK_MASTER preserves warmth capability (grayscale = false) while zeroing vibrance.
+        assertEquals(false, ReaderVisualPreset.BW_INK_MASTER.grayscale)
+        assertEquals(0, ReaderVisualPreset.BW_INK_MASTER.vibrance)
     }
 }

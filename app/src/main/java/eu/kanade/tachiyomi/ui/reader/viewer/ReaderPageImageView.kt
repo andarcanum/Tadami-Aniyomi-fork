@@ -118,7 +118,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
             isHardwareAccelerated && (config?.hardwareTilesEnabled ?: true),
         )
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            applyPageRenderEffect(ReaderRenderEffects.currentEffect as? android.graphics.RenderEffect)
+            refreshPageRenderEffect()
         }
         if (isInViewport) {
             val animatable = (pageView as? ImageView)?.drawable as? Animatable
@@ -171,6 +171,45 @@ open class ReaderPageImageView @JvmOverloads constructor(
     var onCenterChanged: ((newCenter: PointF?) -> Unit)? = null
     var onViewClicked: (() -> Unit)? = null
     var onHdrChanged: ((Boolean) -> Unit)? = null
+
+    private var boundAnalysisKey: String? = null
+    private var boundPageColorStats: PageColorStats? = null
+    private var isHdrPage: Boolean = false
+    internal var onColorAnalysisRequested: (() -> Unit)? = null
+
+    private fun dispatchHdrChanged(hdr: Boolean) {
+        if (isHdrPage != hdr) {
+            isHdrPage = hdr
+            refreshPageRenderEffect()
+        }
+        onHdrChanged?.invoke(hdr)
+    }
+
+    internal fun bindAnalysisKey(key: String?) {
+        boundAnalysisKey = key
+        boundPageColorStats = key?.let(ReaderPageStatsCache::get)
+        refreshPageRenderEffect()
+    }
+
+    internal fun setPageColorStats(key: String, stats: PageColorStats?) {
+        if (boundAnalysisKey != key) return
+        boundPageColorStats = stats
+        refreshPageRenderEffect()
+    }
+
+    internal fun refreshPageRenderEffect() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            val effect = ReaderRenderEffects.resolveEffectFor(
+                stats = boundPageColorStats,
+                isHdr = isHdrPage,
+            ) as? android.graphics.RenderEffect
+            applyPageRenderEffect(effect)
+        }
+    }
+
+    internal fun requestColorAnalysisIfNeeded() {
+        onColorAnalysisRequested?.invoke()
+    }
 
     val isHdr: Boolean
         get() = when (val view = pageView) {
@@ -242,12 +281,12 @@ open class ReaderPageImageView @JvmOverloads constructor(
                             (this@with as? PagerSubsamplingImageView)?.applySmartScaleIfNeeded()
                             setupZoom(config)
                             landscapeZoom(forward)
-                            this@ReaderPageImageView.onHdrChanged?.invoke(isHdr)
+                            this@ReaderPageImageView.dispatchHdrChanged(isHdr)
                             this@ReaderPageImageView.onImageLoaded()
                         }
 
                         override fun onImageLoaded() {
-                            this@ReaderPageImageView.onHdrChanged?.invoke(isHdr)
+                            this@ReaderPageImageView.dispatchHdrChanged(isHdr)
                         }
 
                         override fun onImageLoadError(e: Exception) {
@@ -369,7 +408,11 @@ open class ReaderPageImageView @JvmOverloads constructor(
         smartFitJob = null
         cancelLandscapeZoom()
         cancelCoilRequest()
-        onHdrChanged?.invoke(false)
+        boundAnalysisKey = null
+        boundPageColorStats = null
+        isHdrPage = false
+        onColorAnalysisRequested = null
+        dispatchHdrChanged(false)
         pageView?.let {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
                 it.setRenderEffect(null)
@@ -384,7 +427,10 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     internal fun applyPageRenderEffect(effect: android.graphics.RenderEffect?) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            pageView?.setRenderEffect(effect)
+            // Tall Webtoon strips (often >16,384 px) exceed HWUI MAX_TEXTURE_SIZE, causing
+            // per-view RenderEffect to be silently dropped. Webtoon applies its chapter-wide
+            // RenderEffect onto the screen-sized viewerContainer instead.
+            pageView?.setRenderEffect(if (isWebtoon) null else effect)
         }
     }
 
@@ -539,7 +585,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         }
         addView(pageView, MATCH_PARENT, MATCH_PARENT)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            applyPageRenderEffect(ReaderRenderEffects.currentEffect as? android.graphics.RenderEffect)
+            refreshPageRenderEffect()
         }
     }
 
@@ -597,14 +643,14 @@ open class ReaderPageImageView @JvmOverloads constructor(
                     (this@apply as? PagerSubsamplingImageView)?.applySmartScaleIfNeeded()
                     setupZoom(config)
                     if (isVisibleOnScreen()) landscapeZoom(true)
-                    this@ReaderPageImageView.onHdrChanged?.invoke(isHdr)
+                    this@ReaderPageImageView.dispatchHdrChanged(isHdr)
                     this@ReaderPageImageView.onImageLoaded()
                 }
 
                 override fun onImageLoaded() {
                     // When a cached preview triggers onReady() before TilesInitTask finishes,
                     // propagate decoder HDR state once the base tile layer is loaded.
-                    this@ReaderPageImageView.onHdrChanged?.invoke(isHdr)
+                    this@ReaderPageImageView.dispatchHdrChanged(isHdr)
                 }
 
                 override fun onImageLoadError(e: Exception) {
@@ -776,6 +822,9 @@ open class ReaderPageImageView @JvmOverloads constructor(
     }
 
     private fun prepareAnimatedImageView() {
+        boundAnalysisKey = null
+        boundPageColorStats = null
+        isHdrPage = false
         if (pageView is AppCompatImageView) return
         (pageView as? SubsamplingScaleImageView)?.recycle()
         removeView(pageView)
@@ -814,7 +863,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         }
         addView(pageView, MATCH_PARENT, MATCH_PARENT)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-            applyPageRenderEffect(ReaderRenderEffects.currentEffect as? android.graphics.RenderEffect)
+            refreshPageRenderEffect()
         }
     }
 
@@ -849,7 +898,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
                         (newDrawable as? Animatable)?.start()
                     }
                     isVisible = true
-                    this@ReaderPageImageView.onHdrChanged?.invoke(
+                    this@ReaderPageImageView.dispatchHdrChanged(
                         (newDrawable as? AnimatedNativeDrawable)?.isHdr == true,
                     )
                     this@ReaderPageImageView.onImageLoaded()
@@ -857,7 +906,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
                 onError = {
                     this@ReaderPageImageView.pendingAnimatedImage = null
                     this@ReaderPageImageView.coilDisposable = null
-                    this@ReaderPageImageView.onHdrChanged?.invoke(false)
+                    this@ReaderPageImageView.dispatchHdrChanged(false)
                     this@ReaderPageImageView.dispatchImageLoadError(null)
                 },
             )

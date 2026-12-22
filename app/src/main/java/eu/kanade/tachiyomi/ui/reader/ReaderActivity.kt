@@ -219,6 +219,50 @@ class ReaderActivity : BaseActivity() {
 
     private var presenceStartedAt: Long = 0L
     private var presenceJob: Job? = null
+    private var compareBypassState by mutableStateOf(false)
+    private var isWindowHdrActive: Boolean = false
+
+    private fun setCompareBypass(bypass: Boolean) {
+        if (compareBypassState == bypass) return
+        compareBypassState = bypass
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setCompareBypass(
+            bypass = bypass,
+            root = binding.viewerContainer,
+        )
+        config?.refreshLayerPaint()
+    }
+
+    private fun supportsWideColorGamut(): Boolean {
+        val displayWcg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window.decorView.display?.isWideColorGamut == true
+        } else {
+            false
+        }
+        val configWcg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            resources.configuration.isScreenWideColorGamut
+        } else {
+            false
+        }
+        return displayWcg && configWcg
+    }
+
+    private fun applyWindowColorMode() {
+        val mode = eu.kanade.tachiyomi.ui.reader.setting.resolveReaderWindowColorMode(
+            isHdr = isWindowHdrActive,
+            wideColorGamutEnabled = readerPreferences.wideColorGamut().get(),
+            supportsWideColorGamut = supportsWideColorGamut(),
+            isEInk = isEInkMode(),
+        )
+        val targetMode = when (mode) {
+            eu.kanade.tachiyomi.ui.reader.setting.ReaderWindowColorMode.HDR -> ActivityInfo.COLOR_MODE_HDR
+            eu.kanade.tachiyomi.ui.reader.setting.ReaderWindowColorMode.WIDE_COLOR_GAMUT ->
+                ActivityInfo.COLOR_MODE_WIDE_COLOR_GAMUT
+            eu.kanade.tachiyomi.ui.reader.setting.ReaderWindowColorMode.DEFAULT -> ActivityInfo.COLOR_MODE_DEFAULT
+        }
+        if (window.colorMode != targetMode) {
+            window.colorMode = targetMode
+        }
+    }
 
     private fun isEInkMode(): Boolean = uiPreferences.eInkProfile().get().isEnabled
 
@@ -353,6 +397,15 @@ class ReaderActivity : BaseActivity() {
         loadingIndicator = null
         setWindowHdrEnabled(false)
         assistUrl = null
+        setCompareBypass(false)
+        config?.cancelLutLoad()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            binding.viewerContainer.setRenderEffect(null)
+        }
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setWebtoonContainer(null)
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(null, false, applyImmediately = false)
+        eu.kanade.tachiyomi.ui.reader.viewer.WebtoonChapterLevelsTracker.clear()
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageStatsCache.clear()
         eu.kanade.tachiyomi.ui.reader.viewer.ReaderPreviewCache.clear()
 
         seriesId = newSeriesId
@@ -387,6 +440,7 @@ class ReaderActivity : BaseActivity() {
     }
 
     override fun onStop() {
+        setCompareBypass(false)
         presenceJob?.cancel()
         presenceJob = null
         Injekt.get<DiscordPresenceManager>().clearSession(this)
@@ -425,6 +479,15 @@ class ReaderActivity : BaseActivity() {
         eu.kanade.presentation.achievement.components.AchievementBannerManager.setInReaderOrPlayer(false)
         restoreDisplayMode()
         super.onDestroy()
+        setCompareBypass(false)
+        config?.cancelLutLoad()
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU && ::binding.isInitialized) {
+            binding.viewerContainer.setRenderEffect(null)
+        }
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setWebtoonContainer(null)
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(null, false, applyImmediately = false)
+        eu.kanade.tachiyomi.ui.reader.viewer.WebtoonChapterLevelsTracker.clear()
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageStatsCache.clear()
         eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.clear()
         eu.kanade.tachiyomi.ui.reader.viewer.ReaderPreviewCache.clear()
         viewModel.state.value.viewer?.destroy()
@@ -437,21 +500,19 @@ class ReaderActivity : BaseActivity() {
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
         viewModel.state.value.viewer?.trimMemory(level)
+        eu.kanade.tachiyomi.ui.reader.viewer.WebtoonChapterLevelsTracker.trimMemory(level)
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageStatsCache.trimMemory(level)
         eu.kanade.tachiyomi.ui.reader.viewer.ReaderPreviewCache.trimMemory(level)
     }
 
     internal fun setWindowHdrEnabled(enabled: Boolean) {
-        val targetMode = if (enabled) {
-            ActivityInfo.COLOR_MODE_HDR
-        } else {
-            ActivityInfo.COLOR_MODE_DEFAULT
-        }
-        if (window.colorMode != targetMode) {
-            window.colorMode = targetMode
-        }
+        isWindowHdrActive = enabled
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonHdr(enabled)
+        applyWindowColorMode()
     }
 
     override fun onPause() {
+        setCompareBypass(false)
         val viewer = viewModel.state.value.viewer
         (viewer as? WebtoonViewer)?.let {
             viewModel.saveWebtoonScrollProgressOnExit(it)
@@ -744,8 +805,18 @@ class ReaderActivity : BaseActivity() {
                     val colorOverlayEnabled by readerPreferences.colorFilter().collectAsStateWithLifecycle()
                     val colorOverlay by readerPreferences.colorFilterValue().collectAsStateWithLifecycle()
                     val colorOverlayMode by readerPreferences.colorFilterMode().collectAsStateWithLifecycle()
-                    val colorOverlayBlendMode = remember(colorOverlayMode) {
-                        ReaderPreferences.ColorFilterMode.getOrNull(colorOverlayMode)?.second
+                    val colorOverridesRaw by readerPreferences.colorOverrides().collectAsStateWithLifecycle()
+                    val effectiveOverlayProfile = remember(
+                        state.manga?.id,
+                        colorOverridesRaw,
+                        colorOverlayEnabled,
+                        colorOverlay,
+                        colorOverlayMode,
+                    ) {
+                        readerPreferences.effectiveVisualProfile(state.manga?.id)
+                    }
+                    val colorOverlayBlendMode = remember(effectiveOverlayProfile.colorFilterMode) {
+                        ReaderPreferences.ColorFilterMode.getOrNull(effectiveOverlayProfile.colorFilterMode)?.second
                     }
 
                     val cropBorderPaged by readerPreferences.cropBorders().collectAsStateWithLifecycle()
@@ -855,8 +926,10 @@ class ReaderActivity : BaseActivity() {
                     }
 
                     ReaderContentOverlay(
-                        brightness = state.brightnessOverlayValue,
-                        color = colorOverlay.takeIf { colorOverlayEnabled },
+                        brightness = if (compareBypassState) 0 else state.brightnessOverlayValue,
+                        color = effectiveOverlayProfile.colorFilterValue.takeIf {
+                            effectiveOverlayProfile.colorFilter && !compareBypassState
+                        },
                         colorBlendMode = colorOverlayBlendMode,
                     )
 
@@ -921,6 +994,8 @@ class ReaderActivity : BaseActivity() {
                         },
                         isAutoScrollExpanded = state.isAutoScrollExpanded,
                         onToggleExpand = viewModel::toggleAutoScrollExpand,
+                        compareBypass = compareBypassState,
+                        onCompareBypassChange = ::setCompareBypass,
 
                         bottomBarPosition = bottomBarPosition,
 
@@ -1209,6 +1284,11 @@ class ReaderActivity : BaseActivity() {
             binding.viewerContainer.removeAllViews()
             if (prevViewer is WebtoonViewer && newViewer !is WebtoonViewer) {
                 restoreWebtoonDisplayMode()
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                    binding.viewerContainer.setRenderEffect(null)
+                }
+                eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setWebtoonContainer(null)
+                eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(null, false, applyImmediately = false)
             }
         }
         setWindowHdrEnabled(false)
@@ -1527,6 +1607,7 @@ class ReaderActivity : BaseActivity() {
             whitePoint: Int,
             gammaContrast: Int,
             blackPoint: Int,
+            legacySaturation: Float,
         ): Paint {
             return Paint().apply {
                 colorFilter = ColorMatrixColorFilter(
@@ -1546,6 +1627,9 @@ class ReaderActivity : BaseActivity() {
                                     ),
                                 ),
                             )
+                        }
+                        if (legacySaturation != 1f && !grayscale && !invertedColors) {
+                            postConcat(ColorMatrix().apply { setSaturation(legacySaturation) })
                         }
                         if (grayscale) {
                             postConcat(ColorMatrix().apply { setSaturation(0f) })
@@ -1588,6 +1672,8 @@ class ReaderActivity : BaseActivity() {
                 readerPreferences.paperWhitePoint().changes(),
                 readerPreferences.paperGammaContrast().changes(),
                 readerPreferences.paperBlackPoint().changes(),
+                readerPreferences.colorVibrance().changes(),
+                readerPreferences.colorOverrides().changes(),
                 uiPreferences.eInkProfile().changes(),
             )
                 .onEach {
@@ -1601,13 +1687,72 @@ class ReaderActivity : BaseActivity() {
             merge(
                 readerPreferences.sharpening().changes(),
                 readerPreferences.denoise().changes(),
+                readerPreferences.deband().changes(),
                 readerPreferences.binarization().changes(),
                 readerPreferences.paperWhitePoint().changes(),
                 readerPreferences.paperGammaContrast().changes(),
                 readerPreferences.paperBlackPoint().changes(),
+                readerPreferences.colorVibrance().changes(),
+                readerPreferences.colorWarmth().changes(),
+                readerPreferences.colorProtectSkin().changes(),
+                readerPreferences.colorDither().changes(),
+                readerPreferences.colorOverrides().changes(),
+                readerPreferences.grayscale().changes(),
+                readerPreferences.invertedColors().changes(),
+                readerPreferences.autoLevelsEnabled().changes(),
+                readerPreferences.autoLevelsStrength().changes(),
+                readerPreferences.autoMonoDetect().changes(),
+                readerPreferences.lutId().changes(),
+                readerPreferences.lutStrength().changes(),
+                readerPreferences.lutLibrary().changes(),
+                uiPreferences.eInkProfile().changes(),
             )
                 .onEach {
                     applyRenderEffects()
+                }
+                .launchIn(lifecycleScope)
+
+            merge(
+                readerPreferences.wideColorGamut().changes(),
+                uiPreferences.eInkProfile().changes(),
+            )
+                .onEach {
+                    applyWindowColorMode()
+                }
+                .launchIn(lifecycleScope)
+
+            viewModel.state
+                .map { it.viewer is WebtoonViewer }
+                .distinctUntilChanged()
+                .onEach {
+                    applyRenderEffects()
+                }
+                .launchIn(lifecycleScope)
+
+            viewModel.state
+                .map { it.manga?.id }
+                .distinctUntilChanged()
+                .onEach {
+                    setLayerPaint(
+                        readerPreferences.grayscale().get(),
+                        readerPreferences.invertedColors().get(),
+                    )
+                    applyRenderEffects()
+                }
+                .launchIn(lifecycleScope)
+
+            viewModel.state
+                .map { it.currentChapter?.chapter?.id }
+                .distinctUntilChanged()
+                .onEach { chapterId ->
+                    if (viewModel.state.value.viewer is WebtoonViewer) {
+                        val anchor = eu.kanade.tachiyomi.ui.reader.viewer.WebtoonChapterLevelsTracker
+                            .getAnchor(chapterId)
+                        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(
+                            stats = anchor,
+                            isHdr = isWindowHdrActive,
+                        )
+                    }
                 }
                 .launchIn(lifecycleScope)
 
@@ -1633,8 +1778,33 @@ class ReaderActivity : BaseActivity() {
                 .onEach(::setKeepScreenOn)
                 .launchIn(lifecycleScope)
 
-            readerPreferences.customBrightness().changes()
-                .onEach(::setCustomBrightness)
+            val effectiveBrightnessFlow = combine(
+                readerPreferences.customBrightness().changes(),
+                readerPreferences.customBrightnessValue().changes(),
+                readerPreferences.colorOverrides().changes(),
+                viewModel.state.map { it.manga?.id }.distinctUntilChanged(),
+            ) { _, _, _, mangaId ->
+                val profile = readerPreferences.effectiveVisualProfile(mangaId)
+                profile.customBrightness to if (profile.customBrightness) profile.customBrightnessValue else 0
+            }.distinctUntilChanged()
+
+            effectiveBrightnessFlow
+                .map { it.first }
+                .distinctUntilChanged()
+                .onEach { enabled ->
+                    customBrightnessJob?.cancel()
+                    customBrightnessJob = if (enabled) {
+                        effectiveBrightnessFlow
+                            .map { it.second }
+                            .distinctUntilChanged()
+                            .sample(100)
+                            .onEach(::setCustomBrightnessValue)
+                            .launchIn(lifecycleScope)
+                    } else {
+                        setCustomBrightnessValue(0)
+                        null
+                    }
+                }
                 .launchIn(lifecycleScope)
 
             combine(
@@ -1693,24 +1863,9 @@ class ReaderActivity : BaseActivity() {
         }
 
         /**
-         * Sets the custom brightness overlay according to [enabled].
+         * Sets the custom brightness overlay according to the effective visual profile.
          */
         private var customBrightnessJob: Job? = null
-
-        private fun setCustomBrightness(enabled: Boolean) {
-            // Cancel the previous collector: every enable used to start a NEW sample(100)
-            // collector in lifecycleScope, and they accumulated for the activity's lifetime.
-            customBrightnessJob?.cancel()
-            customBrightnessJob = if (enabled) {
-                readerPreferences.customBrightnessValue().changes()
-                    .sample(100)
-                    .onEach(::setCustomBrightnessValue)
-                    .launchIn(lifecycleScope)
-            } else {
-                setCustomBrightnessValue(0)
-                null
-            }
-        }
 
         /**
          * Sets the brightness of the screen. Range is [-75, 100].
@@ -1733,15 +1888,48 @@ class ReaderActivity : BaseActivity() {
 
             viewModel.setBrightnessOverlayValue(value)
         }
+        fun refreshLayerPaint() {
+            setLayerPaint(
+                readerPreferences.grayscale().get(),
+                readerPreferences.invertedColors().get(),
+            )
+        }
+
         private fun setLayerPaint(grayscale: Boolean, invertedColors: Boolean) {
-            val useLegacyLevels = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU
-            val whitePoint = if (useLegacyLevels) readerPreferences.paperWhitePoint().get() else 0
-            val gammaContrast = if (useLegacyLevels) readerPreferences.paperGammaContrast().get() else 0
-            val blackPoint = if (useLegacyLevels) readerPreferences.paperBlackPoint().get() else 0
+            if (compareBypassState) {
+                binding.viewerContainer.setLayerType(LAYER_TYPE_NONE, null)
+                return
+            }
+            val profile = readerPreferences.effectiveVisualProfile(viewModel.state.value.manga?.id)
+            val effGrayscale = profile.grayscale
+            val effInverted = profile.invertedColors
+            val isApi33Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            val useLegacyLevels = !isApi33Plus
+            val whitePoint = if (useLegacyLevels) profile.whitePoint else 0
+            val gammaContrast = if (useLegacyLevels) profile.gamma else 0
+            val blackPoint = if (useLegacyLevels) profile.blackPoint else 0
             val hasLevels = whitePoint > 0 || blackPoint > 0 || gammaContrast != 0
-            val smartInvert = readerPreferences.smartInvertColors().get()
-            val paint = if (grayscale || invertedColors || hasLevels) {
-                getCombinedPaint(grayscale, invertedColors, smartInvert, whitePoint, gammaContrast, blackPoint)
+            val smartInvert = profile.smartInvertColors
+            val colorGrade = eu.kanade.tachiyomi.ui.reader.setting.resolveReaderColorGrade(
+                theme = profile.toColorTheme(),
+                ditherPref = readerPreferences.colorDither().get(),
+                binarization = profile.binarization,
+                grayscale = effGrayscale,
+                invertedColors = effInverted,
+                isEInk = uiPreferences.eInkProfile().get().isEnabled,
+                isApi33Plus = isApi33Plus,
+            )
+            val hasLegacyColor = colorGrade.legacySaturation != 1f
+            val paint = if (effGrayscale || effInverted || hasLevels || hasLegacyColor) {
+                getCombinedPaint(
+                    grayscale = effGrayscale,
+                    invertedColors = effInverted,
+                    smartInvertColors = smartInvert,
+                    whitePoint = whitePoint,
+                    gammaContrast = gammaContrast,
+                    blackPoint = blackPoint,
+                    legacySaturation = colorGrade.legacySaturation,
+                )
             } else {
                 null
             }
@@ -1751,25 +1939,148 @@ class ReaderActivity : BaseActivity() {
             }
         }
 
+        private var lutLoadJob: Job? = null
+        private var lutLoadingId: String? = null
+        private var failedLutSignature: Pair<String, String>? = null
+
+        fun cancelLutLoad() {
+            lutLoadJob?.cancel()
+            lutLoadJob = null
+            lutLoadingId = null
+            failedLutSignature = null
+        }
+
         private fun applyRenderEffects() {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                val sharpeningVal = readerPreferences.sharpening().get() / 100f
-                val denoiseVal = readerPreferences.denoise().get() / 100f
-                val binarizationVal = readerPreferences.binarization().get() / 100f
-                val whitePointVal = readerPreferences.paperWhitePoint().get() / 100f
-                val gammaContrastVal = readerPreferences.paperGammaContrast().get() / 50f
-                val blackPointVal = readerPreferences.paperBlackPoint().get() / 100f
+                val mangaId = viewModel.state.value.manga?.id
+                val hasSeriesColorOverride = readerPreferences.getColorOverride(mangaId) != null
+                val profile = readerPreferences.effectiveVisualProfile(mangaId)
+                val sharpeningVal = profile.sharpening / 100f
+                val denoiseVal = profile.denoise / 100f
+                val debandVal = profile.deband / 100f
+                val binarizationVal = profile.binarization / 100f
+                val whitePointVal = profile.whitePoint / 100f
+                val gammaContrastVal = profile.gamma / 50f
+                val blackPointVal = profile.blackPoint / 100f
+                val colorGrade = eu.kanade.tachiyomi.ui.reader.setting.resolveReaderColorGrade(
+                    theme = profile.toColorTheme(),
+                    ditherPref = readerPreferences.colorDither().get(),
+                    binarization = profile.binarization,
+                    grayscale = profile.grayscale,
+                    invertedColors = profile.invertedColors,
+                    isEInk = uiPreferences.eInkProfile().get().isEnabled,
+                    isApi33Plus = true,
+                )
+                val effectiveLutId = if (colorGrade.colorGate) "" else profile.lutId
+                val effectiveLutStrength = if (effectiveLutId.isNotBlank()) profile.lutStrength / 100f else 0f
 
-                eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.update(
+                // Load selected LUT atlas asynchronously so disk/parser I/O never blocks main thread.
+                val loadedId = eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.getActiveLutId()
+                val lutLibraryRaw = readerPreferences.lutLibrary().get()
+                if (effectiveLutId.isBlank()) {
+                    lutLoadJob?.cancel()
+                    lutLoadJob = null
+                    lutLoadingId = null
+                    failedLutSignature = null
+                    eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setActiveLut("", null)
+                } else if (loadedId != effectiveLutId) {
+                    val signature = effectiveLutId to lutLibraryRaw
+                    if (failedLutSignature == signature) {
+                        // Do not spin in an infinite reload loop for a missing/corrupt LUT file.
+                    } else if (lutLoadJob?.isActive == true && lutLoadingId == effectiveLutId) {
+                        // Already loading this LUT; avoid restarting parse on every slider tick.
+                    } else {
+                        val entry = eu.kanade.tachiyomi.ui.reader.setting.ReaderLutBuiltins.findById(effectiveLutId)
+                            ?: eu.kanade.tachiyomi.ui.reader.setting.ReaderLutLibrary
+                                .decode(lutLibraryRaw)
+                                .firstOrNull { it.id == effectiveLutId }
+                        if (entry != null) {
+                            lutLoadJob?.cancel()
+                            val targetId = entry.id
+                            lutLoadingId = targetId
+                            lutLoadJob = lifecycleScope.launch {
+                                val atlas = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    eu.kanade.tachiyomi.ui.reader.setting.ReaderLutStorage.loadAtlas(
+                                        this@ReaderActivity,
+                                        entry,
+                                    )
+                                }
+                                if (!kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive.let { it == true } ||
+                                    lutLoadingId != targetId
+                                ) {
+                                    return@launch
+                                }
+                                lutLoadingId = null
+                                if (atlas != null) {
+                                    failedLutSignature = null
+                                    eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setActiveLut(targetId, atlas)
+                                    applyRenderEffects()
+                                } else {
+                                    failedLutSignature = signature
+                                    eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setActiveLut("", null)
+                                }
+                            }
+                        } else {
+                            lutLoadJob?.cancel()
+                            lutLoadJob = null
+                            lutLoadingId = null
+                            failedLutSignature = signature
+                            eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setActiveLut("", null)
+                        }
+                    }
+                } else {
+                    lutLoadJob?.cancel()
+                    lutLoadJob = null
+                    lutLoadingId = null
+                    failedLutSignature = null
+                }
+
+                val isWebtoon = viewModel.state.value.viewer is WebtoonViewer
+                val currentChapterId = viewModel.state.value.currentChapter?.chapter?.id
+                val webtoonAnchor = if (isWebtoon) {
+                    eu.kanade.tachiyomi.ui.reader.viewer.WebtoonChapterLevelsTracker.getAnchor(currentChapterId)
+                } else {
+                    null
+                }
+
+                val becameAnalysisEnabled = eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.update(
                     sharpeningVal = sharpeningVal,
                     denoiseVal = denoiseVal,
+                    debandVal = debandVal,
                     binarizationVal = binarizationVal,
                     whitePointVal = whitePointVal,
                     gammaContrastVal = gammaContrastVal,
                     blackPointVal = blackPointVal,
+                    vibranceVal = colorGrade.vibrance / 100f,
+                    warmthVal = colorGrade.warmth / 50f,
+                    protectSkin = colorGrade.protect,
+                    ditherEnabled = colorGrade.ditherEnabled,
+                    autoLevelsEnabled = readerPreferences.autoLevelsEnabled().get(),
+                    autoLevelsStrength = readerPreferences.autoLevelsStrength().get() / 100f,
+                    autoMonoDetectEnabled = readerPreferences.autoMonoDetect().get(),
+                    isWebtoon = isWebtoon,
+                    isEInk = uiPreferences.eInkProfile().get().isEnabled,
+                    hasSeriesColorOverride = hasSeriesColorOverride,
+                    lutId = effectiveLutId,
+                    lutStrength = effectiveLutStrength,
                 )
-                binding.viewerContainer.setRenderEffect(null)
-                eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.applyToHierarchy(binding.viewerContainer)
+                if (isWebtoon) {
+                    eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setWebtoonContainer(
+                        binding.viewerContainer,
+                    )
+                    eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(
+                        stats = webtoonAnchor,
+                        isHdr = isWindowHdrActive,
+                        applyImmediately = false,
+                    )
+                } else {
+                    eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setWebtoonContainer(null)
+                    binding.viewerContainer.setRenderEffect(null)
+                }
+                eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.applyToHierarchy(
+                    root = binding.viewerContainer,
+                    requestAnalysis = becameAnalysisEnabled,
+                )
             }
         }
     }

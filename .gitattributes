@@ -25,3 +25,4 @@
 *.woff binary
 *.pyc binary
 *.swp binary
+*.tlut binary

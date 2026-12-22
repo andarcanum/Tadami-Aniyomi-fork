@@ -63,5 +63,71 @@ class ReaderRenderEffectsTest {
 
         ReaderRenderEffects.hasDistinctFlingEffect() shouldBe false
         ReaderRenderEffects.currentEffect.shouldBeNull()
+        ReaderRenderEffects.isCompareBypassed shouldBe false
+        ReaderRenderEffects.cacheSizeForTest() shouldBe 0
+    }
+
+    @Test
+    fun `compare bypass returns null and restores active or fling effect`(): Unit {
+        val full = Any()
+        val fling = Any()
+        ReaderRenderEffects.setEffectsForTest(configured = full, fling = fling)
+
+        ReaderRenderEffects.setCompareBypassForTest(true)
+        ReaderRenderEffects.currentEffect.shouldBeNull()
+        ReaderRenderEffects.resolveEffectFor(null).shouldBeNull()
+
+        ReaderRenderEffects.setCompareBypassForTest(false)
+        ReaderRenderEffects.currentEffect shouldBeSameInstanceAs full
+
+        ReaderRenderEffects.setFlingPausedForTest(true)
+        ReaderRenderEffects.currentEffect shouldBeSameInstanceAs fling
+
+        ReaderRenderEffects.setCompareBypassForTest(true)
+        ReaderRenderEffects.currentEffect.shouldBeNull()
+
+        ReaderRenderEffects.setCompareBypassForTest(false)
+        ReaderRenderEffects.currentEffect shouldBeSameInstanceAs fling
+    }
+
+    @Test
+    fun `effect key respects webtoon eInk and series override gates`(): Unit {
+        val stats = PageColorStats(
+            autoBlackPoint = 0.09f,
+            autoWhitePoint = 0.87f,
+            vibranceScale = 0f,
+            confidence = 1f,
+        )
+        val pagerConfig = ReaderRenderEffects.GlobalConfig(
+            vibranceVal = 0.4f,
+            autoLevelsEnabled = true,
+            autoLevelsStrength = 1f,
+            autoMonoDetectEnabled = true,
+            isWebtoon = false,
+            isEInk = false,
+            hasSeriesColorOverride = false,
+        )
+        val pagerKey = ReaderRenderEffects.computeEffectKey(pagerConfig, stats, isHdr = false)
+        pagerKey.vibScaleStep shouldBe 0
+
+        // Stage 3a: Webtoon enables chapter-anchor Auto-Levels while keeping autoMonoDetect Pager-only.
+        val webtoonConfig = pagerConfig.copy(isWebtoon = true, debandVal = 0.4f)
+        webtoonConfig.effectiveAutoLevels shouldBe true
+        webtoonConfig.effectiveAutoMono shouldBe false
+        webtoonConfig.debandVal shouldBe 0.4f
+        val webtoonKey = ReaderRenderEffects.computeEffectKey(webtoonConfig, stats, isHdr = false)
+        webtoonKey.vibScaleStep shouldBe 10
+        (webtoonKey.bpStep > 0) shouldBe true
+
+        val overrideKey = ReaderRenderEffects.computeEffectKey(
+            pagerConfig.copy(hasSeriesColorOverride = true),
+            stats,
+            isHdr = false,
+        )
+        overrideKey.vibScaleStep shouldBe 10
+
+        val hdrKey = ReaderRenderEffects.computeEffectKey(pagerConfig, stats, isHdr = true)
+        hdrKey.vibScaleStep shouldBe 10
+        hdrKey.bpStep shouldBe 0
     }
 }

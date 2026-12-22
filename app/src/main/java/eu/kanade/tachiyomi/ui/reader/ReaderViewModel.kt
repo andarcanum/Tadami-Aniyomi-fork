@@ -200,6 +200,9 @@ class ReaderViewModel @JvmOverloads constructor(
         isPageAlreadyBound = { page ->
             state.value.viewer?.isPageAttached(page) == true
         },
+        shouldAnalyzeColor = {
+            eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.currentConfig.shouldAnalyzePages
+        },
     )
     private var foregroundIncognitoJob: Job? = null
     private var initJob: Job? = null

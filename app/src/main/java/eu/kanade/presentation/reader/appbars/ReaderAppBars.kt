@@ -15,6 +15,9 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -42,6 +45,7 @@ import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,11 +54,20 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -150,6 +163,10 @@ fun ReaderAppBars(
     onToggleAutoScrollFloatingButton: (Boolean) -> Unit = {},
     isAutoScrollExpanded: Boolean = false,
     onToggleExpand: () -> Unit = {},
+
+    // Hold-to-Compare original image (bypasses shaders, legacy ColorMatrix, and overlay tint/scrim)
+    compareBypass: Boolean = false,
+    onCompareBypassChange: (Boolean) -> Unit = {},
 ) {
     val isRtl = isRtlViewer
     val appHaptics = LocalAppHaptics.current
@@ -215,6 +232,10 @@ fun ReaderAppBars(
                             subtitle = chapterTitle,
                             navigateUp = navigateUp,
                             actions = {
+                                HoldToCompareAction(
+                                    active = compareBypass,
+                                    onActiveChange = onCompareBypassChange,
+                                )
                                 AppBarActions(
                                     actions = persistentListOf<AppBar.AppBarAction>().builder()
                                         .apply {
@@ -445,6 +466,63 @@ fun ReaderAppBars(
                 }
             }
         }
+    }
+}
+
+/**
+ * Pure 48dp hold-to-compare action for the top AppBar: uses pointerInput without a nested
+ * clickable/IconButton so press-and-hold stays rock solid, while exposing a TalkBack toggle action.
+ */
+@Composable
+private fun HoldToCompareAction(
+    active: Boolean,
+    onActiveChange: (Boolean) -> Unit,
+) {
+    val latestOnChange by rememberUpdatedState(onActiveChange)
+    val scheme = MaterialTheme.colorScheme
+    val description = stringResource(
+        if (active) {
+            AYMR.strings.aurora_reader_color_hold_compare_active
+        } else {
+            AYMR.strings.aurora_reader_color_hold_compare
+        },
+    )
+
+    DisposableEffect(Unit) {
+        onDispose { latestOnChange(false) }
+    }
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .background(if (active) scheme.primary.copy(alpha = 0.22f) else Color.Transparent)
+            .semantics {
+                role = Role.Button
+                contentDescription = description
+                onClick {
+                    latestOnChange(!active)
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    latestOnChange(true)
+                    try {
+                        waitForUpOrCancellation()
+                    } finally {
+                        latestOnChange(false)
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.Visibility,
+            contentDescription = null,
+            tint = if (active) scheme.primary else scheme.onSurface,
+        )
     }
 }
 

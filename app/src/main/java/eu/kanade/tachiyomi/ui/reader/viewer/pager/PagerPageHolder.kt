@@ -12,9 +12,12 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ProcessedPageImage
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageAnalyzer
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageStatsCache
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPreviewCache
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects
 import eu.kanade.tachiyomi.ui.reader.viewer.hasFileNotFoundCause
 import eu.kanade.tachiyomi.ui.reader.viewer.panel.GuidedPanelController
 import eu.kanade.tachiyomi.ui.reader.viewer.panel.MangaPanelCache
@@ -24,11 +27,13 @@ import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import okio.Buffer
 import okio.BufferedSource
@@ -40,6 +45,8 @@ import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.lang.ref.WeakReference
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * View of the ViewPager that contains a page of a chapter.
@@ -78,6 +85,12 @@ class PagerPageHolder(
     private var tileErrorRetried = false
 
     private var panelDetectJob: Job? = null
+    private var colorAnalysisJob: Job? = null
+    private var lastAnalysisStreamFn: (() -> InputStream)? = null
+    private var lastAnalysisCropBorders: Boolean = false
+    private var lastAnalysisKey: String? = null
+    private var lastAnalysisIsLocalBitmap: Boolean = false
+    private var lastDecodedBitmapRef: WeakReference<Bitmap>? = null
     private var detectedPanels: List<PanelRect> = emptyList()
     private val guidedPanelController = GuidedPanelController()
     private var pendingGuidedEntryFromEnd: Boolean? = null
@@ -104,6 +117,12 @@ class PagerPageHolder(
         tileErrorRetried = false
         panelDetectJob?.cancel()
         panelDetectJob = null
+        colorAnalysisJob?.cancel()
+        colorAnalysisJob = null
+        lastAnalysisStreamFn = null
+        lastAnalysisKey = null
+        lastAnalysisIsLocalBitmap = false
+        lastDecodedBitmapRef = null
         detectedPanels = emptyList()
         guidedPanelController.reset()
         pendingGuidedEntryFromEnd = null
@@ -128,6 +147,8 @@ class PagerPageHolder(
         loadJob = null
         panelDetectJob?.cancel()
         panelDetectJob = null
+        colorAnalysisJob?.cancel()
+        colorAnalysisJob = null
     }
 
     private fun initProgressIndicator() {
@@ -297,12 +318,42 @@ class PagerPageHolder(
                                 height = it.height,
                             )
                         }
+                        if (!prepared.isAnimated && page !is InsertPage && !viewer.config.dualPageSplit && !viewer.config.dualPageRotateToFit) {
+                            val statsKey = ReaderPageStatsCache.key(
+                                chapterId = page.chapter.chapter.id,
+                                pageIndex = page.index,
+                                cropBorders = viewer.config.imageCropBorders,
+                            )
+                            lastAnalysisKey = statsKey
+                            lastAnalysisStreamFn = prepared.streamFn
+                            lastAnalysisCropBorders = viewer.config.imageCropBorders
+                            lastAnalysisIsLocalBitmap = false
+                            lastDecodedBitmapRef = null
+                            bindAnalysisKey(statsKey)
+                            onColorAnalysisRequested = { startColorAnalysisIfNeeded() }
+                            if (ReaderRenderEffects.currentConfig.shouldAnalyzePages) {
+                                startColorAnalysisIfNeeded()
+                            }
+                        } else {
+                            lastAnalysisKey = null
+                            lastAnalysisStreamFn = null
+                            lastAnalysisIsLocalBitmap = false
+                            lastDecodedBitmapRef = null
+                            bindAnalysisKey(null)
+                            onColorAnalysisRequested = null
+                        }
                         setImage(prepared.streamFn, prepared.isAnimated, config)
                         if (!prepared.isAnimated) {
                             pageBackground = prepared.background
                         }
                     }
                     is PageImageResult.Encoded -> {
+                        lastAnalysisKey = null
+                        lastAnalysisStreamFn = null
+                        lastAnalysisIsLocalBitmap = false
+                        lastDecodedBitmapRef = null
+                        bindAnalysisKey(null)
+                        onColorAnalysisRequested = null
                         prepared.dimensions?.let {
                             viewer.activity.viewModel.onReaderPageImageDimensionsAvailable(
                                 page = page,
@@ -321,6 +372,26 @@ class PagerPageHolder(
                             width = prepared.bitmap.width,
                             height = prepared.bitmap.height,
                         )
+                        if (page !is InsertPage) {
+                            val localKey =
+                                "local:${page.chapter.chapter.id}:${page.index}:${System.identityHashCode(prepared.bitmap)}"
+                            lastAnalysisKey = localKey
+                            lastAnalysisStreamFn = null
+                            lastAnalysisIsLocalBitmap = true
+                            lastDecodedBitmapRef = WeakReference(prepared.bitmap)
+                            bindAnalysisKey(localKey)
+                            onColorAnalysisRequested = { startColorAnalysisIfNeeded() }
+                            if (ReaderRenderEffects.currentConfig.shouldAnalyzePages) {
+                                startColorAnalysisIfNeeded()
+                            }
+                        } else {
+                            lastAnalysisKey = null
+                            lastAnalysisStreamFn = null
+                            lastAnalysisIsLocalBitmap = false
+                            lastDecodedBitmapRef = null
+                            bindAnalysisKey(null)
+                            onColorAnalysisRequested = null
+                        }
                         // Split/rotate results arrive pre-decoded: hand the bitmap straight to
                         // the image view instead of a JPEG q=100 re-encode + second decode.
                         // automaticBackground is not applicable (it samples the encoded stream).
@@ -695,5 +766,85 @@ class PagerPageHolder(
     private fun removeErrorLayout() {
         errorLayout?.root?.isVisible = false
         errorLayout = null
+    }
+
+    private fun startColorAnalysisIfNeeded() {
+        val key = lastAnalysisKey ?: return
+        if (!ReaderRenderEffects.currentConfig.shouldAnalyzePages) return
+        if (colorAnalysisJob?.isActive == true) return
+        if (!lastAnalysisIsLocalBitmap) {
+            ReaderPageStatsCache.get(key)?.let { cached ->
+                setPageColorStats(key, cached)
+                return
+            }
+            val streamFn = lastAnalysisStreamFn ?: return
+            val cropBorders = lastAnalysisCropBorders
+            if (!inFlightColorKeys.add(key)) return
+            colorAnalysisJob = scope.launch(colorAnalysisDispatcher) {
+                try {
+                    if (page.chapter.pageLoader?.isRecycled == true) return@launch
+                    val stats = try {
+                        streamFn().use { input ->
+                            NativeImageDecoder.open(input, cropBorders).use { decoder ->
+                                if (decoder.isHdr || decoder.hasGainmap) {
+                                    return@use null
+                                }
+                                val sample = ReaderPageAnalyzer.computeAnalysisSampleSize(
+                                    width = decoder.width,
+                                    height = decoder.height,
+                                )
+                                val bitmap = decoder.decode(region = null, sampleSize = sample)
+                                try {
+                                    if (page.chapter.pageLoader?.isRecycled == true) return@use null
+                                    ReaderPageAnalyzer.analyzeBitmap(bitmap)
+                                } finally {
+                                    bitmap.recycle()
+                                }
+                            }
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (stats != null && page.chapter.pageLoader?.isRecycled != true) {
+                        ReaderPageStatsCache.put(key, stats)
+                        withUIContext {
+                            setPageColorStats(key, stats)
+                        }
+                    }
+                } finally {
+                    inFlightColorKeys.remove(key)
+                    colorAnalysisJob = null
+                }
+            }
+        } else {
+            val bitmap = lastDecodedBitmapRef?.get() ?: return
+            if (bitmap.isRecycled) return
+            colorAnalysisJob = scope.launch(Dispatchers.Default) {
+                try {
+                    val stats = try {
+                        ReaderPageAnalyzer.analyzeBitmap(bitmap)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Throwable) {
+                        null
+                    }
+                    if (stats != null) {
+                        withUIContext {
+                            setPageColorStats(key, stats)
+                        }
+                    }
+                } finally {
+                    colorAnalysisJob = null
+                }
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private companion object {
+        val colorAnalysisDispatcher = Dispatchers.IO.limitedParallelism(1)
+        val inFlightColorKeys = ConcurrentHashMap.newKeySet<String>()
     }
 }

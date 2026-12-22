@@ -20,14 +20,20 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ProcessedPageImage
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageAnalyzer
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageStatsCache
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPreviewCache
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
+import eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderScaleUtil
+import eu.kanade.tachiyomi.ui.reader.viewer.WebtoonChapterLevelsTracker
 import eu.kanade.tachiyomi.ui.reader.viewer.hasFileNotFoundCause
 import eu.kanade.tachiyomi.ui.webview.WebViewActivity
 import eu.kanade.tachiyomi.util.system.dpToPx
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collectLatest
@@ -36,6 +42,7 @@ import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
 import okio.Buffer
 import okio.BufferedSource
+import tachiyomi.core.common.util.image.NativeImageDecoder
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.lang.withUIContext
@@ -43,6 +50,7 @@ import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Holder of the webtoon reader for a single page of a chapter.
@@ -104,6 +112,10 @@ class WebtoonPageHolder(
      * Job for loading the page.
      */
     private var loadJob: Job? = null
+    private var colorAnalysisJob: Job? = null
+    private var lastAnalysisStreamFn: (() -> InputStream)? = null
+    private var lastAnalysisCropBorders: Boolean = false
+    private var lastAnalysisKey: String? = null
 
     private var cacheEvictionRetried = false
     private var tileErrorRetried = false
@@ -306,6 +318,10 @@ class WebtoonPageHolder(
     override fun recycle() {
         loadJob?.cancel()
         loadJob = null
+        colorAnalysisJob?.cancel()
+        colorAnalysisJob = null
+        lastAnalysisStreamFn = null
+        lastAnalysisKey = null
         cacheEvictionRetried = false
         tileErrorRetried = false
 
@@ -314,6 +330,86 @@ class WebtoonPageHolder(
         setViewportVisible(true)
         progressIndicator.setProgress(0)
         progressContainer.isVisible = true
+    }
+
+    internal fun applyCurrentChapterAnchor() {
+        val currentPage = page ?: return
+        val chapterId = currentPage.chapter.chapter.id
+        val anchorKey = "webtoon-chapter:$chapterId"
+        val anchor = WebtoonChapterLevelsTracker.getAnchor(chapterId)
+        frame.bindAnalysisKey(if (anchor != null) anchorKey else null)
+        if (anchor != null) {
+            frame.setPageColorStats(anchorKey, anchor)
+        }
+    }
+
+    private fun startChapterColorAnalysisIfNeeded() {
+        val currentPage = page ?: return
+        val key = lastAnalysisKey ?: return
+        if (!ReaderRenderEffects.currentConfig.effectiveAutoLevels) return
+        if (colorAnalysisJob?.isActive == true) return
+        val chapterId = currentPage.chapter.chapter.id ?: return
+        val totalPages = currentPage.chapter.pages?.size ?: 1
+
+        ReaderPageStatsCache.get(key)?.let { cached ->
+            val result = WebtoonChapterLevelsTracker.record(chapterId, currentPage.index, cached, totalPages)
+            if (result.changed) {
+                viewer.refreshChapterColorAnchors(chapterId)
+            } else {
+                applyCurrentChapterAnchor()
+            }
+            return
+        }
+
+        val streamFn = lastAnalysisStreamFn ?: return
+        val cropBorders = lastAnalysisCropBorders
+        if (!inFlightColorKeys.add(key)) return
+        colorAnalysisJob = scope.launch(colorAnalysisDispatcher) {
+            try {
+                if (currentPage.chapter.pageLoader?.isRecycled == true) return@launch
+                val stats = try {
+                    streamFn().use { input ->
+                        NativeImageDecoder.open(input, cropBorders).use { decoder ->
+                            if (decoder.isHdr || decoder.hasGainmap) {
+                                return@use null
+                            }
+                            val sample = ReaderPageAnalyzer.computeAnalysisSampleSize(
+                                width = decoder.width,
+                                height = decoder.height,
+                            )
+                            val bitmap = decoder.decode(region = null, sampleSize = sample)
+                            try {
+                                if (currentPage.chapter.pageLoader?.isRecycled == true) return@use null
+                                ReaderPageAnalyzer.analyzeBitmap(bitmap)
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+                if (stats != null && currentPage.chapter.pageLoader?.isRecycled != true) {
+                    ReaderPageStatsCache.put(key, stats)
+                    val result = WebtoonChapterLevelsTracker.record(chapterId, currentPage.index, stats, totalPages)
+                    if (result.changed) {
+                        withUIContext {
+                            viewer.refreshChapterColorAnchors(chapterId)
+                        }
+                    }
+                }
+            } finally {
+                inFlightColorKeys.remove(key)
+            }
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private companion object {
+        val colorAnalysisDispatcher = Dispatchers.IO.limitedParallelism(1)
+        val inFlightColorKeys = ConcurrentHashMap.newKeySet<String>()
     }
 
     /**
@@ -481,6 +577,29 @@ class WebtoonPageHolder(
                 }
                 when (prepared) {
                     is PageImageData.Streamed -> {
+                        if (!prepared.isAnimated &&
+                            prepared.regionDecoderFactory == null &&
+                            currentPage !is InsertPage
+                        ) {
+                            val statsKey = ReaderPageStatsCache.key(
+                                chapterId = currentPage.chapter.chapter.id,
+                                pageIndex = currentPage.index,
+                                cropBorders = viewer.config.imageCropBorders,
+                            )
+                            lastAnalysisKey = statsKey
+                            lastAnalysisStreamFn = prepared.streamFn
+                            lastAnalysisCropBorders = viewer.config.imageCropBorders
+                            frame.onColorAnalysisRequested = { startChapterColorAnalysisIfNeeded() }
+                            applyCurrentChapterAnchor()
+                            if (ReaderRenderEffects.currentConfig.shouldAnalyzePages) {
+                                startChapterColorAnalysisIfNeeded()
+                            }
+                        } else {
+                            lastAnalysisKey = null
+                            lastAnalysisStreamFn = null
+                            frame.onColorAnalysisRequested = null
+                            frame.bindAnalysisKey(null)
+                        }
                         frame.setImage(
                             prepared.streamFn,
                             prepared.isAnimated,

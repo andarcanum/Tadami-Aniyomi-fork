@@ -30,6 +30,7 @@ internal class ReaderPagePrewarmer(
     private val scope: CoroutineScope,
     private val onDimensionsSniffed: (page: ReaderPage, ratio: Float) -> Unit,
     private val isPageAlreadyBound: (ReaderPage) -> Boolean = { false },
+    private val shouldAnalyzeColor: () -> Boolean = { false },
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
 ) {
     // Single-lane IO dispatcher preserves strict reading-direction priority (+1 before +2 before -1)
@@ -142,7 +143,17 @@ internal class ReaderPagePrewarmer(
         if (!inFlightKeys.add(key)) return
         try {
             if (page.chapter.pageLoader?.isRecycled == true) return
-            decodePreview(streamFn, cropBorders)?.let { entry ->
+            val statsKey = ReaderPageStatsCache.key(
+                chapterId = page.chapter.chapter.id,
+                pageIndex = page.index,
+                cropBorders = cropBorders,
+            )
+            decodePreview(
+                streamFn = streamFn,
+                cropBorders = cropBorders,
+                statsKey = statsKey,
+                isLoaderRecycled = { page.chapter.pageLoader?.isRecycled == true },
+            )?.let { entry ->
                 ReaderPreviewCache.put(key, entry)
             }
         } finally {
@@ -153,6 +164,8 @@ internal class ReaderPagePrewarmer(
     private fun decodePreview(
         streamFn: () -> InputStream,
         cropBorders: Boolean,
+        statsKey: String?,
+        isLoaderRecycled: () -> Boolean,
     ): ReaderPreviewCache.Entry? {
         return try {
             NativeImageDecoder.open(streamFn(), cropBorders).use { decoder ->
@@ -167,6 +180,18 @@ internal class ReaderPagePrewarmer(
                 }
                 val sampleSize = computePreviewSampleSize(width, height)
                 val decoded = decoder.decode(region = null, sampleSize = sampleSize)
+                if (isLoaderRecycled()) {
+                    decoded.recycle()
+                    return null
+                }
+                if (statsKey != null && shouldAnalyzeColor() && ReaderPageStatsCache.get(statsKey) == null) {
+                    // Analyze while decoded is still ARGB_8888 (before optional RGB_565 copy).
+                    ReaderPageAnalyzer.analyzeBitmap(decoded)?.let { stats ->
+                        if (!isLoaderRecycled()) {
+                            ReaderPageStatsCache.put(statsKey, stats)
+                        }
+                    }
+                }
                 val preview = if (!decoded.hasAlpha() && decoded.config != Bitmap.Config.RGB_565) {
                     val converted = decoded.copy(Bitmap.Config.RGB_565, false)
                     if (converted != null) {

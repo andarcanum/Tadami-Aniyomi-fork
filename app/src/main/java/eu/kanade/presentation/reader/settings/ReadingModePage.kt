@@ -64,7 +64,10 @@ internal fun ColumnScope.ReadingModePage(screenModel: ReaderSettingsScreenModel)
 
     // Novel-like scope control: series override vs global defaults.
     // Compact scope control: series title as the switch label, state folded into the subtitle.
-    AuroraGlassSection(title = stringResource(MR.strings.pref_category_for_this_series)) {
+    AuroraGlassSection(
+        title = stringResource(MR.strings.pref_category_for_this_series),
+        helpText = stringResource(AYMR.strings.reader_help_series_scope),
+    ) {
         AuroraToggleRow(
             label = manga?.title ?: stringResource(MR.strings.reader_override_series),
             subtitle = if (seriesOverrideEnabled) {
@@ -74,6 +77,7 @@ internal fun ColumnScope.ReadingModePage(screenModel: ReaderSettingsScreenModel)
             },
             checked = seriesOverrideEnabled,
             onClick = { screenModel.onSetSeriesViewerOverride(!seriesOverrideEnabled) },
+            helpText = stringResource(AYMR.strings.reader_help_series_scope),
         )
     }
 
@@ -81,7 +85,10 @@ internal fun ColumnScope.ReadingModePage(screenModel: ReaderSettingsScreenModel)
     val modeOptions = remember {
         ReadingMode.entries.filter { it != ReadingMode.DEFAULT }
     }
-    AuroraGlassSection(title = stringResource(MR.strings.pref_category_reading_mode)) {
+    AuroraGlassSection(
+        title = stringResource(MR.strings.pref_category_reading_mode),
+        helpText = stringResource(AYMR.strings.reader_help_reading_mode),
+    ) {
         modeOptions.chunked(2).forEach { rowModes ->
             Row(
                 modifier = Modifier
@@ -109,7 +116,10 @@ internal fun ColumnScope.ReadingModePage(screenModel: ReaderSettingsScreenModel)
     val orientationOptions = remember {
         ReaderOrientation.entries.filter { it != ReaderOrientation.DEFAULT }
     }
-    AuroraGlassSection(title = stringResource(MR.strings.rotation_type)) {
+    AuroraGlassSection(
+        title = stringResource(MR.strings.rotation_type),
+        helpText = stringResource(AYMR.strings.reader_help_orientation),
+    ) {
         orientationOptions.chunked(2).forEach { rowItems ->
             Row(
                 modifier = Modifier
@@ -144,6 +154,7 @@ internal fun ColumnScope.ReadingModePage(screenModel: ReaderSettingsScreenModel)
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_save_long_page_position),
             pref = screenModel.preferences.saveLongPagePosition(),
+            helpText = stringResource(AYMR.strings.reader_help_save_long_page_pos),
         )
     }
     Spacer(Modifier.height(8.dp))
@@ -158,7 +169,10 @@ private fun TapZonesSection(
     customZones: String,
     onCustomZonesChange: (String) -> Unit,
 ) {
-    AuroraGlassSection(title = stringResource(MR.strings.pref_viewer_nav)) {
+    AuroraGlassSection(
+        title = stringResource(MR.strings.pref_viewer_nav),
+        helpText = stringResource(AYMR.strings.reader_help_tap_zones),
+    ) {
         AuroraChipFlow {
             ReaderPreferences.TapZones.forEachIndexed { index, it ->
                 AuroraChip(
@@ -178,7 +192,10 @@ private fun TapZonesSection(
         }
 
         if (selected != 5) {
-            AuroraFieldLabel(stringResource(MR.strings.pref_read_with_tapping_inverted))
+            AuroraFieldLabel(
+                text = stringResource(MR.strings.pref_read_with_tapping_inverted),
+                helpText = stringResource(AYMR.strings.reader_help_tap_invert),
+            )
             AuroraChipFlow {
                 ReaderPreferences.TappingInvertMode.entries.forEach {
                     AuroraChip(
@@ -209,7 +226,10 @@ private fun ColumnScope.PagerViewerSettings(screenModel: ReaderSettingsScreenMod
     // Section: scaling.
     val imageScaleType by screenModel.preferences.imageScaleType().collectAsStateWithLifecycle()
     val zoomStart by screenModel.preferences.zoomStart().collectAsStateWithLifecycle()
-    AuroraGlassSection(title = stringResource(MR.strings.pref_image_scale_type)) {
+    AuroraGlassSection(
+        title = stringResource(MR.strings.pref_image_scale_type),
+        helpText = stringResource(AYMR.strings.reader_help_scale_type),
+    ) {
         AuroraChipFlow {
             ReaderPreferences.ImageScaleType.forEachIndexed { index, it ->
                 AuroraChip(
@@ -219,7 +239,10 @@ private fun ColumnScope.PagerViewerSettings(screenModel: ReaderSettingsScreenMod
                 )
             }
         }
-        AuroraFieldLabel(stringResource(MR.strings.pref_zoom_start))
+        AuroraFieldLabel(
+            text = stringResource(MR.strings.pref_zoom_start),
+            helpText = stringResource(AYMR.strings.reader_help_zoom_start),
+        )
         AuroraChipFlow {
             ReaderPreferences.ZoomStart.forEachIndexed { index, it ->
                 AuroraChip(
@@ -241,13 +264,18 @@ private fun ColumnScope.PagerViewerSettings(screenModel: ReaderSettingsScreenMod
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_crop_borders),
             pref = screenModel.preferences.cropBorders(),
+            helpText = stringResource(AYMR.strings.reader_help_crop_borders),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_zoom_dual_taps),
             pref = screenModel.preferences.enablePinchToZoom(),
+            helpText = stringResource(AYMR.strings.reader_help_pinch_zoom),
         )
         val doubleTapZoomPercent by screenModel.preferences.doubleTapZoomScalePercent().collectAsStateWithLifecycle()
-        AuroraFieldLabel(stringResource(AYMR.strings.pref_double_tap_zoom_scale))
+        AuroraFieldLabel(
+            text = stringResource(AYMR.strings.pref_double_tap_zoom_scale),
+            helpText = stringResource(AYMR.strings.reader_help_double_tap_scale),
+        )
         AuroraChipFlow {
             listOf(150, 200, 250, 300).forEach { percent ->
                 AuroraChip(
@@ -262,20 +290,24 @@ private fun ColumnScope.PagerViewerSettings(screenModel: ReaderSettingsScreenMod
             subtitle = stringResource(AYMR.strings.pref_zoom_lock_summary),
             checked = zoomLockEnabled,
             onClick = { screenModel.preferences.zoomLockEnabled().set(!zoomLockEnabled) },
+            helpText = stringResource(AYMR.strings.reader_help_zoom_lock),
         )
         AuroraToggleRow(
             label = stringResource(AYMR.strings.pref_guided_panel_mode),
             subtitle = stringResource(AYMR.strings.pref_guided_panel_mode_summary),
             checked = guidedPanelMode,
             onClick = { screenModel.preferences.guidedPanelMode().set(!guidedPanelMode) },
+            helpText = stringResource(AYMR.strings.reader_help_guided_panel),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_landscape_zoom),
             pref = screenModel.preferences.landscapeZoom(),
+            helpText = stringResource(AYMR.strings.reader_help_landscape_zoom),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_navigate_pan),
             pref = screenModel.preferences.navigateToPan(),
+            helpText = stringResource(AYMR.strings.reader_help_navigate_pan),
         )
         // РЕШ-3 rewiring: the labels were bound to the wrong prefs - "Split wide pages" wrote
         // dualPageInvertPaged(), and the split-gated "Invert" row wrote dualPageRotateToFitInvert()
@@ -291,17 +323,20 @@ private fun ColumnScope.PagerViewerSettings(screenModel: ReaderSettingsScreenMod
                 screenModel.preferences.dualPageSplitPaged().set(newValue)
                 if (newValue) screenModel.preferences.dualPageRotateToFit().set(false)
             },
+            helpText = stringResource(AYMR.strings.reader_help_dual_split),
         )
         if (dualPageSplitPaged) {
             AuroraToggleRow(
                 label = stringResource(MR.strings.pref_dual_page_invert),
                 pref = screenModel.preferences.dualPageInvertPaged(),
+                helpText = stringResource(AYMR.strings.reader_help_dual_invert),
             )
             AuroraToggleRow(
                 label = stringResource(AYMR.strings.pref_dual_page_smart_gutter),
                 subtitle = stringResource(AYMR.strings.pref_dual_page_smart_gutter_summary),
                 checked = dualPageSmartGutter,
                 onClick = { screenModel.preferences.dualPageSmartGutter().set(!dualPageSmartGutter) },
+                helpText = stringResource(AYMR.strings.reader_help_dual_smart_gutter),
             )
         }
         AuroraToggleRow(
@@ -312,11 +347,13 @@ private fun ColumnScope.PagerViewerSettings(screenModel: ReaderSettingsScreenMod
                 screenModel.preferences.dualPageRotateToFit().set(newValue)
                 if (newValue) screenModel.preferences.dualPageSplitPaged().set(false)
             },
+            helpText = stringResource(AYMR.strings.reader_help_page_rotate),
         )
         if (dualPageRotateToFit) {
             AuroraToggleRow(
                 label = stringResource(MR.strings.pref_page_rotate_invert),
                 pref = screenModel.preferences.dualPageRotateToFitInvert(),
+                helpText = stringResource(AYMR.strings.reader_help_page_rotate_invert),
             )
         }
     }
@@ -364,6 +401,7 @@ private fun ColumnScope.WebtoonViewerSettings(
             onChange = {
                 screenModel.preferences.webtoonSidePadding().set(it)
             },
+            helpText = stringResource(AYMR.strings.reader_help_webtoon_side_padding),
         )
         AuroraSliderRow(
             label = stringResource(AYMR.strings.pref_webtoon_page_gap),
@@ -377,58 +415,70 @@ private fun ColumnScope.WebtoonViewerSettings(
             onChange = {
                 screenModel.preferences.webtoonPageGapDp().set(it)
             },
+            helpText = stringResource(AYMR.strings.reader_help_webtoon_page_gap),
         )
         AuroraToggleRow(
             label = stringResource(AYMR.strings.pref_webtoon_compact_transition),
             subtitle = stringResource(AYMR.strings.pref_webtoon_compact_transition_summary),
             checked = compactTransition,
             onClick = { screenModel.preferences.webtoonCompactChapterTransition().set(!compactTransition) },
+            helpText = stringResource(AYMR.strings.reader_help_webtoon_compact_transition),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_crop_borders),
             pref = screenModel.preferences.cropBordersWebtoon(),
+            helpText = stringResource(AYMR.strings.reader_help_crop_borders),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_zoom_dual_taps),
             pref = screenModel.preferences.enablePinchToZoom(),
+            helpText = stringResource(AYMR.strings.reader_help_pinch_zoom),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_webtoon_smart_fit),
             pref = screenModel.preferences.webtoonSmartFit(),
+            helpText = stringResource(AYMR.strings.reader_help_webtoon_smart_fit),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_dual_page_split),
             pref = screenModel.preferences.dualPageSplitWebtoon(),
+            helpText = stringResource(AYMR.strings.reader_help_dual_split),
         )
         if (dualPageSplitWebtoon) {
             AuroraToggleRow(
                 label = stringResource(MR.strings.pref_dual_page_invert),
                 pref = screenModel.preferences.dualPageInvertWebtoon(),
+                helpText = stringResource(AYMR.strings.reader_help_dual_invert),
             )
             AuroraToggleRow(
                 label = stringResource(AYMR.strings.pref_dual_page_smart_gutter),
                 subtitle = stringResource(AYMR.strings.pref_dual_page_smart_gutter_summary),
                 checked = dualPageSmartGutterWebtoon,
                 onClick = { screenModel.preferences.dualPageSmartGutter().set(!dualPageSmartGutterWebtoon) },
+                helpText = stringResource(AYMR.strings.reader_help_dual_smart_gutter),
             )
         }
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_page_rotate),
             pref = screenModel.preferences.dualPageRotateToFitWebtoon(),
+            helpText = stringResource(AYMR.strings.reader_help_page_rotate),
         )
         if (dualPageRotateToFitWebtoon) {
             AuroraToggleRow(
                 label = stringResource(MR.strings.pref_page_rotate_invert),
                 pref = screenModel.preferences.dualPageRotateToFitInvertWebtoon(),
+                helpText = stringResource(AYMR.strings.reader_help_page_rotate_invert),
             )
         }
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_double_tap_zoom),
             pref = screenModel.preferences.webtoonDoubleTapZoomEnabled(),
+            helpText = stringResource(AYMR.strings.reader_help_webtoon_double_tap_zoom),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_webtoon_disable_zoom_out),
             pref = screenModel.preferences.webtoonDisableZoomOut(),
+            helpText = stringResource(AYMR.strings.reader_help_webtoon_disable_zoom_out),
         )
     }
 }
