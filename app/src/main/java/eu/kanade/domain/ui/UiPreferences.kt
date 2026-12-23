@@ -160,6 +160,8 @@ class UiPreferences(
 
     fun seasonalWinterEnabled() = preferenceStore.getBoolean("seasonal_winter_enabled", true)
 
+    fun seasonalWinterSnowEnabled() = preferenceStore.getBoolean("seasonal_winter_snow_enabled", true)
+
     fun winterEnvelopeUnsealedYear() = preferenceStore.getInt("winter_envelope_unsealed_year", 0)
 
     fun winterOmikujiYearRevealed() = preferenceStore.getInt("winter_omikuji_year_revealed", 0)

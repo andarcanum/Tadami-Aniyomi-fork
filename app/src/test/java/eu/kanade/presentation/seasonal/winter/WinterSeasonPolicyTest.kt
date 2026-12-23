@@ -118,16 +118,90 @@ class WinterSeasonPolicyTest {
     }
 
     @Test
-    fun `power save, low battery, reduced motion and disabled background use the low power tier`() {
+    fun `power save, low battery and reduced motion use the low power tier`() {
         assertEquals(WinterRenderTier.STATIC_LOW_POWER, renderTier(isPowerSave = true))
         assertEquals(WinterRenderTier.STATIC_LOW_POWER, renderTier(isLowBattery = true))
         assertEquals(WinterRenderTier.STATIC_LOW_POWER, renderTier(animatorsEnabled = false))
-        assertEquals(WinterRenderTier.STATIC_LOW_POWER, renderTier(animatedBgEnabled = false))
+    }
+
+    @Test
+    fun `disabled aurora animated background no longer freezes winter snowfall`() {
+        assertEquals(WinterRenderTier.FULL_ANIMATED, renderTier(animatedBgEnabled = false))
     }
 
     @Test
     fun `full winter animation requires every signal to be green`() {
         assertEquals(WinterRenderTier.FULL_ANIMATED, renderTier())
+    }
+
+    @Test
+    fun `snow pause reason explains why snowfall is hidden or paused`() {
+        assertEquals(
+            WinterSnowPauseReason.NONE,
+            resolveWinterSnowPauseReason(
+                renderTier = WinterRenderTier.FULL_ANIMATED,
+                isEInk = false,
+                isPowerSave = false,
+                isLowBattery = false,
+                animatorsEnabled = true,
+                suppressAtmosphere = false,
+            ),
+        )
+        assertEquals(
+            WinterSnowPauseReason.EINK,
+            resolveWinterSnowPauseReason(
+                renderTier = WinterRenderTier.STATIC_EINK,
+                isEInk = true,
+                isPowerSave = true,
+                isLowBattery = true,
+                animatorsEnabled = false,
+                suppressAtmosphere = true,
+            ),
+        )
+        assertEquals(
+            WinterSnowPauseReason.SPECIAL_BACKGROUND,
+            resolveWinterSnowPauseReason(
+                renderTier = WinterRenderTier.FULL_ANIMATED,
+                isEInk = false,
+                isPowerSave = false,
+                isLowBattery = false,
+                animatorsEnabled = true,
+                suppressAtmosphere = true,
+            ),
+        )
+        assertEquals(
+            WinterSnowPauseReason.POWER_SAVE,
+            resolveWinterSnowPauseReason(
+                renderTier = WinterRenderTier.STATIC_LOW_POWER,
+                isEInk = false,
+                isPowerSave = true,
+                isLowBattery = true,
+                animatorsEnabled = false,
+                suppressAtmosphere = false,
+            ),
+        )
+        assertEquals(
+            WinterSnowPauseReason.LOW_BATTERY,
+            resolveWinterSnowPauseReason(
+                renderTier = WinterRenderTier.STATIC_LOW_POWER,
+                isEInk = false,
+                isPowerSave = false,
+                isLowBattery = true,
+                animatorsEnabled = false,
+                suppressAtmosphere = false,
+            ),
+        )
+        assertEquals(
+            WinterSnowPauseReason.REDUCED_MOTION,
+            resolveWinterSnowPauseReason(
+                renderTier = WinterRenderTier.STATIC_LOW_POWER,
+                isEInk = false,
+                isPowerSave = false,
+                isLowBattery = false,
+                animatorsEnabled = false,
+                suppressAtmosphere = false,
+            ),
+        )
     }
 
     @Test

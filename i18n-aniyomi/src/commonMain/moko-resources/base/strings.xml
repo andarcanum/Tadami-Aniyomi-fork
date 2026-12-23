@@ -3963,6 +3963,13 @@
     <!-- Winter seasonal settings -->
     <string name="pref_seasonal_winter_title">Winter season</string>
     <string name="pref_seasonal_winter_summary">Snow, seasonal widgets &amp; recap · until Jan 14 (theme &amp; relics stay yours)</string>
+    <string name="pref_seasonal_winter_snow_title">Snowfall</string>
+    <string name="pref_seasonal_winter_snow_summary">Falling snowflakes on app screens</string>
+    <string name="pref_seasonal_winter_summary_eink">Snow hidden: E-Ink mode is active</string>
+    <string name="pref_seasonal_winter_summary_power_save">Snow paused: Power Saver is enabled</string>
+    <string name="pref_seasonal_winter_summary_low_battery">Snow paused: battery below 20%</string>
+    <string name="pref_seasonal_winter_summary_reduced_motion">Snow paused: system animations are disabled</string>
+    <string name="pref_seasonal_winter_summary_petal_storm">Snow hidden: Petal Storm background is active</string>
     <string name="pref_seasonal_winter_open_title">Year in Review &amp; Omikuji</string>
     <string name="pref_seasonal_winter_open_summary">Open your winter recap and fortune</string>
     <string name="pref_seasonal_winter_relic_ring_title">Winter relic ring</string>

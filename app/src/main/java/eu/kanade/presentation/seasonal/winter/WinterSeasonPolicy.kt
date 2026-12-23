@@ -95,6 +95,18 @@ enum class WinterRenderTier {
 }
 
 /**
+ * Reason why snowfall animation is currently paused or reduced, surfaced in Appearance settings.
+ */
+enum class WinterSnowPauseReason {
+    NONE,
+    EINK,
+    POWER_SAVE,
+    LOW_BATTERY,
+    REDUCED_MOTION,
+    SPECIAL_BACKGROUND,
+}
+
+/**
  * Thermal accent family used by warm (hearth) or cool (aurora) seasonal chrome.
  */
 enum class WinterThermalProfile {
@@ -294,6 +306,9 @@ data class WinterSeasonState(
     val ownedRelics: Set<WinterRelicKey> = emptySet(),
     val effectiveDate: LocalDate = LocalDate.now(),
     val isClockTampered: Boolean = false,
+    val softenedSnow: Boolean = false,
+    val snowPauseReason: WinterSnowPauseReason = WinterSnowPauseReason.NONE,
+    val snowEnabled: Boolean = true,
 ) {
     val isRingOwned: Boolean
         get() = WinterRelicKey.RING in ownedRelics
@@ -338,6 +353,7 @@ data class WinterSeasonState(
             eventPhase = WinterEventPhase.PRE_LAUNCH,
             canUnsealEnvelope = false,
             ownedRelics = emptySet(),
+            snowEnabled = false,
         )
     }
 }
@@ -539,11 +555,12 @@ fun resolveThawScale(date: LocalDate, hourOfDay: Int, debugOverride: String = "A
 /**
  * Picks the render tier for the current device state. E-ink always wins over power
  * saving, and any reduced-motion / low-power signal drops the atmosphere to static.
+ * The Aurora animated background toggle no longer freezes seasonal snowfall.
  */
 fun resolveWinterRenderTier(
     act: WinterAct,
     seasonalEnabled: Boolean,
-    animatedBgEnabled: Boolean,
+    animatedBgEnabled: Boolean = true,
     isEInk: Boolean,
     isPowerSave: Boolean,
     isLowBattery: Boolean,
@@ -552,9 +569,30 @@ fun resolveWinterRenderTier(
     return when {
         act == WinterAct.OFF || !seasonalEnabled -> WinterRenderTier.OFF
         isEInk -> WinterRenderTier.STATIC_EINK
-        isPowerSave || isLowBattery || !animatorsEnabled || !animatedBgEnabled ->
+        isPowerSave || isLowBattery || !animatorsEnabled ->
             WinterRenderTier.STATIC_LOW_POWER
         else -> WinterRenderTier.FULL_ANIMATED
+    }
+}
+
+internal const val SPECIAL_BG_PETAL_STORM = "petal_storm"
+
+fun resolveWinterSnowPauseReason(
+    renderTier: WinterRenderTier,
+    isEInk: Boolean,
+    isPowerSave: Boolean,
+    isLowBattery: Boolean,
+    animatorsEnabled: Boolean,
+    suppressAtmosphere: Boolean,
+): WinterSnowPauseReason {
+    if (renderTier == WinterRenderTier.OFF) return WinterSnowPauseReason.NONE
+    return when {
+        isEInk -> WinterSnowPauseReason.EINK
+        suppressAtmosphere -> WinterSnowPauseReason.SPECIAL_BACKGROUND
+        isPowerSave -> WinterSnowPauseReason.POWER_SAVE
+        isLowBattery -> WinterSnowPauseReason.LOW_BATTERY
+        !animatorsEnabled -> WinterSnowPauseReason.REDUCED_MOTION
+        else -> WinterSnowPauseReason.NONE
     }
 }
 
@@ -712,7 +750,7 @@ fun rememberWinterSeasonState(
     uiPreferences: UiPreferences,
 ): WinterSeasonState {
     val seasonalEnabled = uiPreferences.seasonalWinterEnabled().collectAsState().value
-    val animatedBackgroundEnabled = uiPreferences.animatedAuroraBackground().collectAsState().value
+    val snowEnabled = uiPreferences.seasonalWinterSnowEnabled().collectAsState().value
     val specialBackgroundStyle = uiPreferences.specialBackgroundStyle().collectAsState().value
     val relicRingEnabled = uiPreferences.winterRelicRingEnabled().collectAsState().value
     val rawDebugActOverride = uiPreferences.winterDebugActOverride().collectAsState().value
@@ -825,11 +863,20 @@ fun rememberWinterSeasonState(
     val renderTier = resolveWinterRenderTier(
         act = act,
         seasonalEnabled = seasonalEnabled,
-        animatedBgEnabled = animatedBackgroundEnabled,
         isEInk = isEInk,
         isPowerSave = isPowerSaveMode,
         isLowBattery = batteryPercent < LOW_BATTERY_THRESHOLD,
         animatorsEnabled = animatorsEnabled,
+    )
+    val suppressAtmosphere = specialBackgroundStyle == SPECIAL_BG_PETAL_STORM
+    val softenedSnow = !suppressAtmosphere && (appTheme.isHidden || specialBackgroundStyle != "none")
+    val snowPauseReason = resolveWinterSnowPauseReason(
+        renderTier = renderTier,
+        isEInk = isEInk,
+        isPowerSave = isPowerSaveMode,
+        isLowBattery = batteryPercent < LOW_BATTERY_THRESHOLD,
+        animatorsEnabled = animatorsEnabled,
+        suppressAtmosphere = suppressAtmosphere,
     )
 
     return WinterSeasonState(
@@ -838,7 +885,7 @@ fun rememberWinterSeasonState(
         renderTier = renderTier,
         thermalProfile = resolveThermalProfile(appTheme, primaryColor),
         seasonalEnabled = seasonalEnabled,
-        suppressAtmosphere = appTheme.isHidden || specialBackgroundStyle != "none",
+        suppressAtmosphere = suppressAtmosphere,
         suppressCapsuleFrost = isEInk || appTheme.isHidden,
         relicRingEnabled = relicRingEnabled,
         debugActOverride = debugActOverride,
@@ -847,6 +894,9 @@ fun rememberWinterSeasonState(
         ownedRelics = ownedRelics,
         effectiveDate = effectiveDate,
         isClockTampered = isClockTampered,
+        softenedSnow = softenedSnow,
+        snowPauseReason = snowPauseReason,
+        snowEnabled = snowEnabled,
     )
 }
 

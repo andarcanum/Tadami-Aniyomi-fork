@@ -99,6 +99,7 @@ fun WinterSnowOverlay(
 ) {
     val colors = AuroraTheme.colors
     val active = winterState.seasonalEnabled &&
+        winterState.snowEnabled &&
         winterState.act != WinterAct.OFF &&
         !winterState.suppressAtmosphere &&
         winterState.renderTier != WinterRenderTier.OFF &&
@@ -170,7 +171,9 @@ fun WinterSnowOverlay(
         // Hard clip keeps the status bar completely clean; soft top/bottom alpha fades
         // let snowflakes enter and exit gently across the entire screen height.
         clipRect(top = statusPx) {
-            crystals.forEach { crystal ->
+            val crystalStep = if (winterState.softenedSnow) 2 else 1
+            for (index in crystals.indices step crystalStep) {
+                val crystal = crystals[index]
                 val spriteSize = crystal.sizeDp.dp.toPx()
                 val speedYPx = crystal.speedDpPerSec.dp.toPx()
                 val driftXPx = crystal.driftDpPerSec.dp.toPx()
@@ -181,7 +184,7 @@ fun WinterSnowOverlay(
                     crystal.yOffset * yCycle + time * speedYPx,
                     yCycle,
                 ) - spriteSize * 0.7f
-                if (y + spriteSize * 0.5f < statusPx || y - spriteSize * 0.5f > height) return@forEach
+                if (y + spriteSize * 0.5f < statusPx || y - spriteSize * 0.5f > height) continue
                 val x = floatMod(
                     crystal.x * xCycle +
                         time * driftXPx +
@@ -190,9 +193,9 @@ fun WinterSnowOverlay(
                 ) - spriteSize
                 val half = spriteSize * 0.5f
                 val visible = bandMask(y)
-                if (visible <= 0.01f) return@forEach
+                if (visible <= 0.01f) continue
                 val alpha = crystal.alpha * visible * palette.alphaScale
-                if (alpha <= 0.004f) return@forEach
+                if (alpha <= 0.004f) continue
                 val tiltScaleY = 0.42f + 0.58f * abs(cos(time * crystal.tiltSpeed + crystal.swayPhase))
                 drawCrystalSprite(
                     archetype = crystal.archetype,
@@ -362,20 +365,21 @@ private fun resolveSnowPalette(
         )
     }
 
+    val softenedScale = if (winterState.softenedSnow) 0.85f else 1f
     val warmHearth = winterState.thermalProfile == WinterThermalProfile.WARM_HEARTH
     return if (colors.isDark) {
         if (warmHearth) {
             WinterSnowPalette(
                 crystal = Color(0xFFFFE9C6),
                 spark = Color(0xFFE8C076),
-                alphaScale = 1f,
+                alphaScale = 1.12f * softenedScale,
                 showSparks = true,
             )
         } else {
             WinterSnowPalette(
                 crystal = Color(0xFFD9ECFF),
                 spark = Color(0xFFFFD98A),
-                alphaScale = 1f,
+                alphaScale = 1.12f * softenedScale,
                 showSparks = true,
             )
         }
@@ -384,14 +388,14 @@ private fun resolveSnowPalette(
             WinterSnowPalette(
                 crystal = Color(0xFF9C6D32),
                 spark = Color(0xFF9A6F26),
-                alphaScale = 0.72f,
+                alphaScale = 0.84f * softenedScale,
                 showSparks = true,
             )
         } else {
             WinterSnowPalette(
                 crystal = Color(0xFF547CA8),
                 spark = Color(0xFF9A6F26),
-                alphaScale = 0.72f,
+                alphaScale = 0.84f * softenedScale,
                 showSparks = true,
             )
         }

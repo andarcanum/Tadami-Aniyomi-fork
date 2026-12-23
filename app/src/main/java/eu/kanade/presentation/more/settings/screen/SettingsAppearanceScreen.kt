@@ -180,6 +180,31 @@ object SettingsAppearanceScreen : SearchableSettings {
                         ),
                     )
                     if (winterState.seasonalEnabled) {
+                        val snowSummary = if (winterState.snowEnabled) {
+                            when (winterState.snowPauseReason) {
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.EINK ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_summary_eink)
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.POWER_SAVE ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_summary_power_save)
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.LOW_BATTERY ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_summary_low_battery)
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.REDUCED_MOTION ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_summary_reduced_motion)
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.SPECIAL_BACKGROUND ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_summary_petal_storm)
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.NONE ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_snow_summary)
+                            }
+                        } else {
+                            stringResource(AYMR.strings.pref_seasonal_winter_snow_summary)
+                        }
+                        add(
+                            Preference.PreferenceItem.SwitchPreference(
+                                preference = uiPreferences.seasonalWinterSnowEnabled(),
+                                title = stringResource(AYMR.strings.pref_seasonal_winter_snow_title),
+                                subtitle = snowSummary,
+                            ),
+                        )
                         val isAct1Winter = eu.kanade.presentation.seasonal.winter.isWinterAct1View(winterState)
                         val isRussianWinter = eu.kanade.presentation.seasonal.winter.isWinterRussianLocale()
                         add(

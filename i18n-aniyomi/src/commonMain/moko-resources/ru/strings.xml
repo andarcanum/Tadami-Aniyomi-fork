@@ -4002,6 +4002,13 @@
     <!-- Winter seasonal settings -->
     <string name="pref_seasonal_winter_title">Зимний сезон</string>
     <string name="pref_seasonal_winter_summary">Снег, виджеты и итоги · до 14 янв (тема и реликвии останутся)</string>
+    <string name="pref_seasonal_winter_snow_title">Снегопад</string>
+    <string name="pref_seasonal_winter_snow_summary">Падающие снежинки на экранах приложения</string>
+    <string name="pref_seasonal_winter_summary_eink">Снег скрыт: активен режим E-Ink</string>
+    <string name="pref_seasonal_winter_summary_power_save">Снег на паузе: включён режим энергосбережения</string>
+    <string name="pref_seasonal_winter_summary_low_battery">Снег на паузе: заряд батареи ниже 20%</string>
+    <string name="pref_seasonal_winter_summary_reduced_motion">Снег на паузе: отключены системные анимации</string>
+    <string name="pref_seasonal_winter_summary_petal_storm">Снег скрыт: активен фон «Буря лепестков»</string>
     <string name="pref_seasonal_winter_open_title">Итоги года и Омикудзи</string>
     <string name="pref_seasonal_winter_open_summary">Открыть зимние итоги и предсказание</string>
     <string name="pref_seasonal_winter_relic_ring_title">Зимнее кольцо реликвий</string>
@@ -4125,4 +4132,3 @@
     <string name="winter_treasury_open">Открыть</string>
     <string name="winter_treasury_closed">Закрыто</string>
 </resources>
-
