@@ -19,9 +19,11 @@ import kotlinx.coroutines.launch
 import tachiyomi.domain.category.anime.interactor.GetVisibleAnimeCategories
 import tachiyomi.domain.category.anime.interactor.SetAnimeCategories
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.history.anime.repository.AnimeHistoryRepository
 import tachiyomi.domain.items.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.domain.library.anime.LibraryAnime
+import tachiyomi.domain.progress.model.canonicalReadingOrderComparator
 import tachiyomi.domain.series.anime.interactor.AddAnimesToSeries
 import tachiyomi.domain.series.anime.interactor.DeleteAnimeSeries
 import tachiyomi.domain.series.anime.interactor.GetAnimeSeriesWithEntries
@@ -46,6 +48,7 @@ class AnimeSeriesScreenModel(
     private val getVisibleAnimeCategories: GetVisibleAnimeCategories = Injekt.get(),
     private val setAnimeCategories: SetAnimeCategories = Injekt.get(),
     private val seriesCoverCache: SeriesCoverCache = Injekt.get(),
+    private val animeHistoryRepository: AnimeHistoryRepository = Injekt.get(),
 ) : ScreenModel {
 
     private val customCoverState = MutableStateFlow(
@@ -63,9 +66,11 @@ class AnimeSeriesScreenModel(
                     wrapper.series.entries.map { entry ->
                         entry to getEpisodesByAnimeId.await(entry.id)
                             .sortedWith(
-                                compareBy<Episode> { it.episodeNumber }
-                                    .thenBy { it.sourceOrder }
-                                    .thenBy { it.id },
+                                canonicalReadingOrderComparator(
+                                    numberSelector = { it.episodeNumber },
+                                    sourceOrderSelector = { it.sourceOrder },
+                                    idSelector = { it.id },
+                                ),
                             )
                     },
                 )
@@ -82,12 +87,21 @@ class AnimeSeriesScreenModel(
         if (wrapper == null) {
             State(isLoading = false, series = null, categories = categories, episodes = episodes)
         } else {
+            val resumeEpisodeId = wrapper.series.entries.maxByOrNull { it.lastSeen }
+                ?.takeIf { it.lastSeen > 0L }
+                ?.let { entry ->
+                    animeHistoryRepository.getHistoryByAnimeId(entry.id)
+                        .filter { (it.seenAt?.time ?: 0L) > 0L }
+                        .maxByOrNull { it.seenAt?.time ?: 0L }
+                        ?.episodeId
+                }
             State(
                 isLoading = false,
                 series = wrapper.series,
                 entryIds = wrapper.entryIds,
                 categories = categories,
                 episodes = episodes,
+                resumeEpisodeId = resumeEpisodeId,
                 hasCustomCover = customCoverFile?.exists() == true,
                 customCoverFile = customCoverFile,
             )
@@ -199,6 +213,7 @@ class AnimeSeriesScreenModel(
         val series: LibraryAnimeSeries? = null,
         val entryIds: Map<Long, Long> = emptyMap(),
         val episodes: List<Pair<LibraryAnime, List<Episode>>> = emptyList(),
+        val resumeEpisodeId: Long? = null,
         val categories: List<Category> = emptyList(),
         val hasCustomCover: Boolean = false,
         val customCoverFile: File? = null,

@@ -109,6 +109,8 @@ import eu.kanade.presentation.entries.manga.components.aurora.MangaHeroContent
 import eu.kanade.presentation.entries.manga.components.aurora.MangaInfoCard
 import eu.kanade.presentation.entries.manga.components.aurora.MangaStatsCard
 import eu.kanade.presentation.entries.manga.components.aurora.resolveMangaDetailsSnapshot
+import eu.kanade.presentation.series.manga.resolveMangaResumeChapter
+import eu.kanade.presentation.util.formatRecognizedChapterNumberOrNull
 import eu.kanade.presentation.entries.reduceTitleFastScrollOverlayAccumulator
 import eu.kanade.presentation.entries.resolveEntryAutoJumpTargetIndex
 import eu.kanade.presentation.entries.resolveTitleListFastScrollSpec
@@ -317,8 +319,18 @@ fun MangaScreenAuroraImpl(
             context = context,
         )
     }
-    val nextChapterNum = remember(detailsSnapshot.progress) {
-        detailsSnapshot.progress?.currentChapterIndex?.let { it + 1 }
+    val allChapterModels = remember(state.chapters) {
+        state.chapters.map { it.chapter }
+    }
+    val hasReadingProgress = remember(allChapterModels, state.resumeChapterId) {
+        allChapterModels.any { it.read || it.lastPageRead > 0L } || state.resumeChapterId != null
+    }
+    val continueTargetChapter = remember(manga, allChapterModels, state.resumeChapterId) {
+        resolveMangaResumeChapter(
+            manga = manga,
+            chapters = allChapterModels,
+            fromChapterId = state.resumeChapterId,
+        )
     }
     // Keepsake «finished» stamp: live predicate (a completed story whose list is fully
     // read), keepsake date from the persisted first completion.
@@ -330,12 +342,12 @@ fun MangaScreenAuroraImpl(
         manga.completedAt?.let { DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it)) }
     }
     val mangaActionResumeText = stringResource(MR.strings.action_resume)
-    val mangaHeroTargetChText = nextChapterNum?.takeIf { it > 0 }?.let {
+    val mangaHeroTargetChText = formatRecognizedChapterNumberOrNull(continueTargetChapter?.chapterNumber)?.let {
         stringResource(MR.strings.aurora_hero_cta_chapter, it)
     }
     val mangaHeroActionLabel =
-        remember(detailsSnapshot.progress?.hasProgress, mangaHeroTargetChText, mangaActionResumeText) {
-            if (detailsSnapshot.progress?.hasProgress == true && mangaHeroTargetChText != null) {
+        remember(hasReadingProgress, mangaHeroTargetChText, mangaActionResumeText) {
+            if (hasReadingProgress && mangaHeroTargetChText != null) {
                 "$mangaActionResumeText • $mangaHeroTargetChText"
             } else {
                 null
@@ -612,7 +624,7 @@ fun MangaScreenAuroraImpl(
                                         detailsSnapshot = detailsSnapshot,
                                         note = manga.notes,
                                         onEditNotesClicked = onEditNotesClicked,
-                                        hasProgress = detailsSnapshot.progress?.hasProgress == true,
+                                        hasProgress = hasReadingProgress,
                                         onContinueReading = onContinueReading,
                                         onGenreClick = onGenreClick,
                                         onGenreLongClick = { genre ->
@@ -691,7 +703,7 @@ fun MangaScreenAuroraImpl(
                                         translation = auroraEntryTranslation,
                                         note = manga.notes,
                                         onEditNotesClicked = onEditNotesClicked,
-                                        hasProgress = detailsSnapshot.progress?.hasProgress == true,
+                                        hasProgress = hasReadingProgress,
                                         onContinueReading = onContinueReading,
                                         onCoverClicked = onCoverClicked,
                                         onCopyTitle = onTitleCopy,
@@ -1107,7 +1119,7 @@ fun MangaScreenAuroraImpl(
                                     translation = auroraEntryTranslation,
                                     note = manga.notes,
                                     onEditNotesClicked = onEditNotesClicked,
-                                    hasProgress = detailsSnapshot.progress?.hasProgress == true,
+                                    hasProgress = hasReadingProgress,
                                     onContinueReading = onContinueReading,
                                     onCoverClicked = onCoverClicked,
                                     onCopyTitle = onTitleCopy,
@@ -1443,7 +1455,7 @@ fun MangaScreenAuroraImpl(
                             detailsSnapshot = detailsSnapshot,
                             note = manga.notes,
                             onEditNotesClicked = onEditNotesClicked,
-                            hasProgress = detailsSnapshot.progress?.hasProgress == true,
+                            hasProgress = hasReadingProgress,
                             onContinueReading = onContinueReading,
                             onGenreClick = onGenreClick,
                             onGenreLongClick = { genre ->

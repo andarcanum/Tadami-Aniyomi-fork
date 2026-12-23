@@ -35,7 +35,7 @@
     <string name="action_rename_category">Переименовать категорию</string>
     <string name="action_reset">Сбросить</string>
     <string name="action_resume">Продолжить</string>
-    <string name="aurora_hero_cta_chapter">%d гл.</string>
+    <string name="aurora_hero_cta_chapter">%s гл.</string>
     <string name="action_retry">Повторить</string>
     <string name="action_cloudflare_check">Проверка Cloudflare в WebView</string>
     <string name="action_save">Сохранить</string>

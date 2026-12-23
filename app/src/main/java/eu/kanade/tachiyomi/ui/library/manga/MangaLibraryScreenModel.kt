@@ -20,6 +20,7 @@ import eu.kanade.domain.track.manga.MapMangaTrackStatusToLibrary
 import eu.kanade.presentation.components.SEARCH_DEBOUNCE_MILLIS
 import eu.kanade.presentation.entries.DownloadAction
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
+import eu.kanade.presentation.series.manga.resolveMangaResumeChapter
 import eu.kanade.tachiyomi.data.cache.MangaCoverCache
 import eu.kanade.tachiyomi.data.download.manga.MangaDownloadCache
 import eu.kanade.tachiyomi.data.download.manga.MangaDownloadManager
@@ -30,7 +31,6 @@ import eu.kanade.tachiyomi.ui.library.LibrarySearchQuery
 import eu.kanade.tachiyomi.ui.library.leadingDebounce
 import eu.kanade.tachiyomi.ui.library.resolveLibraryRangeSelectionAdditions
 import eu.kanade.tachiyomi.ui.library.sortPinnedSeriesFirst
-import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
@@ -83,6 +83,7 @@ import tachiyomi.domain.entries.manga.interactor.GetLibraryManga
 import tachiyomi.domain.entries.manga.model.Manga
 import tachiyomi.domain.entries.manga.model.MangaUpdate
 import tachiyomi.domain.history.manga.interactor.GetNextChapters
+import tachiyomi.domain.history.manga.repository.MangaHistoryRepository
 import tachiyomi.domain.items.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.items.chapter.model.Chapter
 import tachiyomi.domain.library.manga.LibraryManga
@@ -122,6 +123,7 @@ class MangaLibraryScreenModel(
     private val getTracksPerManga: GetTracksPerManga = Injekt.get(),
     private val getNextChapters: GetNextChapters = Injekt.get(),
     private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
+    private val mangaHistoryRepository: MangaHistoryRepository = Injekt.get(),
     private val setReadStatus: SetReadStatus = Injekt.get(),
     private val updateManga: UpdateManga = Injekt.get(),
     private val setMangaCategories: SetMangaCategories = Injekt.get(),
@@ -1037,11 +1039,24 @@ class MangaLibraryScreenModel(
     }
 
     suspend fun getNextUnreadChapter(manga: Manga): Chapter? {
-        return getChaptersByMangaId.await(manga.id, applyScanlatorFilter = true).getNextUnread(
-            manga = manga,
-            downloadManager = downloadManager,
-            downloadedOnly = preferences.downloadedOnly().get(),
-        )
+        val chapters = getChaptersByMangaId.await(manga.id, applyScanlatorFilter = true)
+        val filteredChapters = if (preferences.downloadedOnly().get()) {
+            chapters.filter { ch ->
+                downloadManager.isChapterDownloaded(
+                    chapterName = ch.name,
+                    chapterScanlator = ch.scanlator,
+                    mangaTitle = manga.title,
+                    sourceId = manga.source,
+                )
+            }
+        } else {
+            chapters
+        }
+        val historyChapterId = mangaHistoryRepository.getHistoryByMangaId(manga.id)
+            .filter { (it.readAt?.time ?: 0L) > 0L }
+            .maxByOrNull { it.readAt?.time ?: 0L }
+            ?.chapterId
+        return resolveMangaResumeChapter(manga, filteredChapters, historyChapterId)
     }
 
     /**

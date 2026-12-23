@@ -565,11 +565,14 @@ class NovelReaderScreenModel(
         initialProgressIndex = 0
         hasProgressChanged = true
         progressPersistenceController.resetSessionReadTimer()
-        if (previousChapterId != null) {
-            screenModelScope.launch {
-                withContext(NonCancellable) {
+        screenModelScope.launch {
+            withContext(NonCancellable) {
+                if (previousChapterId != null) {
                     progressPersistenceController.flushPendingHistorySnapshot(previousChapterId)
                 }
+                // Advance novel_history to the newly adopted book-mode chapter immediately so
+                // Home Hub and History reflect the current chapter even if the reader exits quickly.
+                progressPersistenceController.saveHistorySnapshot(chapter.id, 0L)
             }
         }
     }

@@ -245,7 +245,7 @@ internal fun resolveHomeHubHeroActionSpec(
         HomeHubSection.Anime -> AYMR.strings.aurora_episode_progress
         HomeHubSection.Manga, HomeHubSection.Novel -> AYMR.strings.aurora_chapter_progress
     }
-    val hasProgress = progressNumber > 0.0
+    val hasProgress = progressNumber.isFinite() && progressNumber >= 0.0
 
     return when (mode) {
         HomeHeroCtaMode.Classic -> {
@@ -757,6 +757,7 @@ internal data class HomeHubRecommendation(
     val section: HomeHubSection = HomeHubSection.Anime,
     val progressNumerator: Long = 0,
     val progressDenominator: Long = 1,
+    val activeNumber: Double? = null,
 )
 
 internal data class HomeHubDiscoveryItem(

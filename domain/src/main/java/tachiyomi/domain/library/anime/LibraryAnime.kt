@@ -12,6 +12,12 @@ data class LibraryAnime(
     val latestUpload: Long,
     val episodeFetchedAt: Long,
     val lastSeen: Long,
+    val inProgressCount: Long = 0L,
+    val lastSeenEpisodeId: Long? = null,
+    val lastSeenEpisodeNumber: Double? = null,
+    val lastSeenEpisodeSeen: Boolean = false,
+    val lastSeenEpisodeLastSecond: Long = 0L,
+    val lastSeenEpisodeTotalSeconds: Long = 0L,
 ) {
     val id: Long = anime.id
     val pinned: Boolean = anime.pinned
@@ -22,5 +28,9 @@ data class LibraryAnime(
     val hasBookmarks
         get() = bookmarkCount > 0
 
-    val hasStarted = seenCount > 0
+    val hasStarted: Boolean
+        get() = seenCount > 0 || inProgressCount > 0 || lastSeen > 0
+
+    val activeEpisodeNumber: Double?
+        get() = lastSeenEpisodeNumber?.takeIf { !lastSeenEpisodeSeen && it.isFinite() && it >= 0.0 }
 }

@@ -4,6 +4,9 @@ import tachiyomi.domain.entries.manga.model.Manga
 import tachiyomi.domain.items.chapter.model.Chapter
 import tachiyomi.domain.items.chapter.service.getChapterSort
 import tachiyomi.domain.library.manga.LibraryManga
+import tachiyomi.domain.progress.model.HistoryAnchor
+import tachiyomi.domain.progress.model.ProgressUnit
+import tachiyomi.domain.progress.model.ResolveMediaProgress
 import tachiyomi.domain.series.manga.model.LibraryMangaSeries
 
 data class MangaSeriesReadingTarget(
@@ -17,10 +20,30 @@ fun resolveMangaSeriesReadingTarget(
     resumeChapterId: Long? = null,
 ): MangaSeriesReadingTarget? {
     if (resumeChapterId != null) {
-        for ((manga, mangaChapters) in chapters) {
-            if (series.entries.none { it.id == manga.id }) continue
-            val chapter = mangaChapters.firstOrNull { it.id == resumeChapterId } ?: continue
-            return MangaSeriesReadingTarget(manga, chapter)
+        val matchIndex = chapters.indexOfFirst { (manga, mangaChapters) ->
+            series.entries.any { it.id == manga.id } && mangaChapters.any { it.id == resumeChapterId }
+        }
+        if (matchIndex >= 0) {
+            val (manga, mangaChapters) = chapters[matchIndex]
+            val sortedVolume = mangaChapters.sortedWith(getChapterSort(manga.manga, sortDescending = false))
+            val resumed = resolveMangaResumeChapterFromSorted(sortedVolume, resumeChapterId)
+            if (resumed != null && !resumed.read) {
+                return MangaSeriesReadingTarget(manga, resumed)
+            }
+            val isAtEndOfVolume = sortedVolume.lastOrNull()?.id == resumeChapterId
+            if (isAtEndOfVolume) {
+                // Only advance to subsequent volumes when the user finished the last chapter of
+                // this volume; rereading an earlier read chapter keeps them on that chapter.
+                for ((nextManga, nextChapters) in chapters.drop(matchIndex + 1)) {
+                    if (nextChapters.any { !it.read }) {
+                        val nextChapter = resolveMangaResumeChapter(nextManga.manga, nextChapters) ?: continue
+                        return MangaSeriesReadingTarget(nextManga, nextChapter)
+                    }
+                }
+            }
+            if (resumed != null) {
+                return MangaSeriesReadingTarget(manga, resumed)
+            }
         }
     }
 
@@ -69,21 +92,20 @@ internal fun resolveMangaResumeChapterFromSorted(
     fromChapterId: Long? = null,
 ): Chapter? {
     if (sortedChapters.isEmpty()) return null
-
-    if (fromChapterId != null) {
-        val currentIndex = sortedChapters.indexOfFirst { it.id == fromChapterId }
-        if (currentIndex >= 0) {
-            return sortedChapters[currentIndex]
-        }
+    val units = sortedChapters.map { ch ->
+        ProgressUnit(
+            id = ch.id,
+            number = ch.chapterNumber,
+            name = ch.name,
+            sourceOrder = ch.sourceOrder,
+            isCompleted = ch.read,
+            itemFraction = if (!ch.read && ch.lastPageRead > 0L) 0.01f else null,
+        )
     }
-
-    sortedChapters.firstOrNull { it.lastPageRead > 0L && !it.read }?.let { return it }
-
-    val lastReadIndex = sortedChapters.indexOfLast { it.read || it.lastPageRead > 0L }
-    if (lastReadIndex >= 0) {
-        sortedChapters.drop(lastReadIndex + 1).firstOrNull { !it.read }?.let { return it }
-        return sortedChapters[lastReadIndex]
-    }
-
-    return sortedChapters.firstOrNull { !it.read } ?: sortedChapters.firstOrNull()
+    val summary = ResolveMediaProgress.resolve(
+        sortedUnits = units,
+        lastHistory = fromChapterId?.let { HistoryAnchor(itemId = it, readAtMillis = 1L) },
+    )
+    val targetId = summary.activeItem?.itemId ?: return null
+    return sortedChapters.firstOrNull { it.id == targetId }
 }

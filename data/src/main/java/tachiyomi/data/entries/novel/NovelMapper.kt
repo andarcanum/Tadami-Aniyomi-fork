@@ -114,6 +114,16 @@ object NovelMapper {
         lastRead: Long,
         bookmarkCount: Double,
         category: Long,
+        inProgressCount: Long,
+        lastReadChapterId: Long?,
+        lastReadChapterNumber: Double?,
+        lastReadChapterRead: Long,
+        lastReadChapterLastPage: Long,
+        bookEnabled: Long,
+        bookCharOffset: Long,
+        bookTotalChars: Long,
+        bookChapterId: Long?,
+        bookChapterNumber: Double?,
     ): LibraryNovel = LibraryNovel(
         novel = mapNovel(
             id,
@@ -156,5 +166,15 @@ object NovelMapper {
         latestUpload = latestUpload,
         chapterFetchedAt = chapterFetchedAt,
         lastRead = lastRead,
+        inProgressCount = inProgressCount,
+        lastReadChapterId = lastReadChapterId,
+        lastReadChapterNumber = lastReadChapterNumber,
+        lastReadChapterRead = lastReadChapterRead != 0L,
+        lastReadChapterLastPage = lastReadChapterLastPage,
+        bookEnabled = bookEnabled != 0L,
+        bookCharOffset = bookCharOffset,
+        bookTotalChars = bookTotalChars,
+        bookChapterId = bookChapterId,
+        bookChapterNumber = bookChapterNumber,
     )
 }

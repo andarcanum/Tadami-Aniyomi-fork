@@ -109,7 +109,7 @@
     <string name="action_remove_everything">Quitar todo</string>
     <string name="action_start">Empezar</string>
     <string name="action_resume">Continuar</string>
-    <string name="aurora_hero_cta_chapter">%d cap.</string>
+    <string name="aurora_hero_cta_chapter">%s cap.</string>
     <string name="action_open_in_browser">Abrir en el navegador</string>
     <string name="action_show_manga">Mostrar el elemento</string>
     <string name="action_copy_to_clipboard">Copiar al portapapeles</string>

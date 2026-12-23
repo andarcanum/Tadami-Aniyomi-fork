@@ -1,6 +1,7 @@
 package eu.kanade.presentation.series.novel
 
 import eu.kanade.tachiyomi.ui.novel.resolveNovelResumeChapter
+import eu.kanade.tachiyomi.ui.novel.sortedByNovelReadingOrder
 import tachiyomi.domain.book.novel.model.NovelBookState
 import tachiyomi.domain.items.novelchapter.model.NovelChapter
 import tachiyomi.domain.library.novel.LibraryNovel
@@ -18,12 +19,31 @@ fun resolveNovelSeriesReadingTarget(
     bookStateOf: (Long) -> NovelBookState? = { null },
 ): NovelSeriesReadingTarget? {
     if (resumeChapterId != null) {
-        for ((novel, novelChapters) in chapters) {
-            if (series.entries.none { it.id == novel.id }) continue
-            if (novelChapters.none { it.id == resumeChapterId }) continue
-            val chapter = resolveNovelResumeChapter(novelChapters, resumeChapterId, bookStateOf(novel.id))
-                ?: continue
-            return NovelSeriesReadingTarget(novel, chapter)
+        val matchIndex = chapters.indexOfFirst { (novel, novelChapters) ->
+            series.entries.any { it.id == novel.id } && novelChapters.any { it.id == resumeChapterId }
+        }
+        if (matchIndex >= 0) {
+            val (novel, novelChapters) = chapters[matchIndex]
+            val bookState = bookStateOf(novel.id)
+            val sortedVolume = novelChapters.sortedByNovelReadingOrder()
+            val resumed = resolveNovelResumeChapter(sortedVolume, resumeChapterId, bookState)
+            val bookStillInProgress = bookState?.enabled == true &&
+                (bookState.totalChars <= 0L || bookState.charOffset < bookState.totalChars)
+            if (resumed != null && (!resumed.read || bookStillInProgress)) {
+                return NovelSeriesReadingTarget(novel, resumed)
+            }
+            val isAtEndOfVolume = sortedVolume.lastOrNull()?.id == resumeChapterId
+            if (isAtEndOfVolume) {
+                for ((nextNovel, nextChapters) in chapters.drop(matchIndex + 1)) {
+                    if (nextChapters.any { !it.read }) {
+                        val nextChapter = resolveNovelResumeChapter(nextChapters, null, bookStateOf(nextNovel.id)) ?: continue
+                        return NovelSeriesReadingTarget(nextNovel, nextChapter)
+                    }
+                }
+            }
+            if (resumed != null) {
+                return NovelSeriesReadingTarget(novel, resumed)
+            }
         }
     }
 

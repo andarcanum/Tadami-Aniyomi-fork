@@ -43,6 +43,7 @@ import eu.kanade.presentation.library.resolveAuroraLibraryListRowMetrics
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
+import eu.kanade.presentation.util.formatRecognizedEpisodeNumberOrNull
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.ui.library.anime.AnimeLibraryItem
 import tachiyomi.domain.entries.anime.model.AnimeCover
@@ -325,14 +326,19 @@ private fun AnimeLibraryAuroraList(
             }
             val anime = libraryItem.coverAnime ?: targetAnime.anime
             val title = if (isSeries) libraryItem.title else anime.displayTitle
-            val subtitle = if (libraryItem.totalEpisodes > 0) {
-                stringResource(
+            val activeEpisodeText = formatRecognizedEpisodeNumberOrNull(targetAnime.activeEpisodeNumber)?.let {
+                stringResource(AYMR.strings.aurora_library_watching_episode, it)
+            }
+            val subtitle = when {
+                activeEpisodeText != null && libraryItem.totalEpisodes > 0 ->
+                    "$activeEpisodeText · ${libraryItem.seenCount}/${libraryItem.totalEpisodes}"
+                activeEpisodeText != null -> activeEpisodeText
+                libraryItem.totalEpisodes > 0 -> stringResource(
                     AYMR.strings.anime_series_episodes_progress,
                     libraryItem.seenCount,
                     libraryItem.totalEpisodes,
                 )
-            } else {
-                null
+                else -> null
             }
             val visibleUnseenCount = libraryItem.unseenCount.takeIf { showUnreadBadge && it > 0 }
             val hasBadge = libraryItem.downloadCount > 0 ||
@@ -465,6 +471,9 @@ private fun AnimeLibraryAuroraList(
                             resolveAnimeLibraryCardProgressPercent(
                                 seenCount = libraryItem.seenCount,
                                 totalCount = libraryItem.totalEpisodes,
+                                lastSecondSeen = targetAnime.lastSeenEpisodeLastSecond,
+                                totalSeconds = targetAnime.lastSeenEpisodeTotalSeconds,
+                                isActiveUnseen = targetAnime.activeEpisodeNumber != null,
                             )
                         } else {
                             null
@@ -559,14 +568,18 @@ private fun AnimeLibraryAuroraCardGrid(
             }
             val anime = libraryItem.coverAnime ?: targetAnime.anime
             val title = if (isSeries) libraryItem.title else anime.displayTitle
-            val subtitle = if (showMetadata && libraryItem.totalEpisodes > 0) {
-                stringResource(
+            val activeEpisodeText = formatRecognizedEpisodeNumberOrNull(targetAnime.activeEpisodeNumber)?.let {
+                stringResource(AYMR.strings.aurora_library_watching_episode, it)
+            }
+            val subtitle = when {
+                !showMetadata -> null
+                activeEpisodeText != null -> activeEpisodeText
+                libraryItem.totalEpisodes > 0 -> stringResource(
                     AYMR.strings.anime_series_episodes_progress,
                     libraryItem.seenCount,
                     libraryItem.totalEpisodes,
                 )
-            } else {
-                null
+                else -> null
             }
             val seriesHeaderText = if (isSeries) {
                 stringResource(AYMR.strings.anime_series_caption_label)
@@ -583,6 +596,9 @@ private fun AnimeLibraryAuroraCardGrid(
             val progressPercent = resolveAnimeLibraryCardProgressPercent(
                 seenCount = libraryItem.seenCount,
                 totalCount = libraryItem.totalEpisodes,
+                lastSecondSeen = targetAnime.lastSeenEpisodeLastSecond,
+                totalSeconds = targetAnime.lastSeenEpisodeTotalSeconds,
+                isActiveUnseen = targetAnime.activeEpisodeNumber != null,
             )
             val cornerIndicatorState = resolveGlowContourCornerIndicatorState(
                 hasContinueAction = onClickContinueWatching != null,

@@ -217,7 +217,7 @@ class AnimeScreen(
             onContinueWatching = {
                 scope.launchIO {
                     val extPlayer = screenModel.alwaysUseExternalPlayer
-                    continueWatching(context, screenModel.getNextUnseenEpisode(), extPlayer)
+                    continueWatching(context, screenModel.getContinueEpisode(), extPlayer)
                 }
             },
             onSearch = { query, global -> scope.launch { performSearch(navigator, query, global) } },

@@ -102,6 +102,7 @@ import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
 import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
+import eu.kanade.presentation.util.formatRecognizedChapterNumberOrNull
 import eu.kanade.tachiyomi.source.model.SManga
 import tachiyomi.domain.entries.novel.model.NovelCover
 import tachiyomi.domain.entries.novel.model.asNovelCover
@@ -385,14 +386,23 @@ fun NovelLibraryAuroraContent(
                             performanceMode = useLargeGridPerformanceMode,
                         )
                     } else {
-                        val subtitle = if (item.totalChapters > 0) {
-                            stringResource(
+                        val activeNovel = (item as? NovelLibraryItem.Single)?.libraryNovel
+                            ?: (item as? NovelLibraryItem.Series)?.librarySeries?.let { s ->
+                                s.entries.firstOrNull { it.novel.id == s.activeNovel?.id } ?: s.entries.firstOrNull()
+                            }
+                        val activeChapterText = formatRecognizedChapterNumberOrNull(activeNovel?.activeChapterNumber)?.let {
+                            stringResource(AYMR.strings.aurora_library_reading_chapter, it)
+                        }
+                        val subtitle = when {
+                            activeChapterText != null && item.totalChapters > 0 ->
+                                "$activeChapterText · ${item.readCount}/${item.totalChapters}"
+                            activeChapterText != null -> activeChapterText
+                            item.totalChapters > 0 -> stringResource(
                                 AYMR.strings.novel_series_chapters_progress,
                                 item.readCount,
                                 item.totalChapters,
                             )
-                        } else {
-                            null
+                            else -> null
                         }
                         val seriesHeaderText = if (item is NovelLibraryItem.Series) {
                             stringResource(AYMR.strings.series_caption_label)
@@ -426,6 +436,9 @@ fun NovelLibraryAuroraContent(
                                     resolveNovelLibraryCardProgressPercent(
                                         readCount = item.readCount,
                                         totalCount = item.totalChapters,
+                                        bookFraction = (item as? NovelLibraryItem.Single)?.libraryNovel?.bookProgressFraction,
+                                        lastPageRead = activeNovel?.lastReadChapterLastPage ?: 0L,
+                                        isActiveUnread = activeNovel?.activeChapterNumber != null,
                                     )
                                 } else {
                                     null
@@ -678,12 +691,20 @@ private fun NovelLibraryAuroraCard(
     performanceMode: Boolean = false,
 ) {
     val useGlowContourCards = cardStyle == AuroraLibraryCardStyle.GlowContour
-    val progressText = if (showMetadata && item.totalChapters > 0) {
-        "${item.totalChapters - item.unreadCount}/${item.totalChapters} ${stringResource(
+    val activeNovel = (item as? NovelLibraryItem.Single)?.libraryNovel
+        ?: (item as? NovelLibraryItem.Series)?.librarySeries?.let { s ->
+            s.entries.firstOrNull { it.novel.id == s.activeNovel?.id } ?: s.entries.firstOrNull()
+        }
+    val activeChapterText = formatRecognizedChapterNumberOrNull(activeNovel?.activeChapterNumber)?.let {
+        stringResource(AYMR.strings.aurora_library_reading_chapter, it)
+    }
+    val progressText = when {
+        !showMetadata -> null
+        activeChapterText != null -> activeChapterText
+        item.totalChapters > 0 -> "${item.totalChapters - item.unreadCount}/${item.totalChapters} ${stringResource(
             MR.strings.chapters,
         )}"
-    } else {
-        null
+        else -> null
     }
     val seriesHeaderText = if (item is NovelLibraryItem.Series) {
         stringResource(AYMR.strings.series_caption_label)
@@ -693,6 +714,9 @@ private fun NovelLibraryAuroraCard(
     val progressPercent = resolveNovelLibraryCardProgressPercent(
         readCount = item.readCount,
         totalCount = item.totalChapters,
+        bookFraction = (item as? NovelLibraryItem.Single)?.libraryNovel?.bookProgressFraction,
+        lastPageRead = activeNovel?.lastReadChapterLastPage ?: 0L,
+        isActiveUnread = activeNovel?.activeChapterNumber != null,
     )
     // H8: was allocated per item; the anime side resolves it once at grid level.
     val textSpec = remember(glowDisplayMode) { resolveGlowContourLibraryTextSpec(glowDisplayMode) }

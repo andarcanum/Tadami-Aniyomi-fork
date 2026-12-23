@@ -16,16 +16,38 @@ SELECT
 FROM novels
 JOIN novel_chapters
 ON novels._id = novel_chapters.novel_id
+LEFT JOIN novel_excluded_scanlators
+ON novel_chapters.novel_id = novel_excluded_scanlators.novel_id
+AND novel_chapters.scanlator = novel_excluded_scanlators.scanlator
 JOIN novel_history
 ON novel_chapters._id = novel_history.chapter_id
 JOIN (
-    SELECT novel_chapters.novel_id, novel_chapters._id AS chapter_id, MAX(novel_history.last_read) AS last_read
-    FROM novel_chapters JOIN novel_history
-    ON novel_chapters._id = novel_history.chapter_id
-    WHERE novel_history.last_read > 0
-    GROUP BY novel_chapters.novel_id
+    SELECT
+        novel_id,
+        chapter_id,
+        last_read
+    FROM (
+        SELECT
+            novel_chapters.novel_id AS novel_id,
+            novel_chapters._id AS chapter_id,
+            novel_history.last_read AS last_read,
+            ROW_NUMBER() OVER (
+                PARTITION BY novel_chapters.novel_id
+                ORDER BY novel_history.last_read DESC, novel_history._id DESC
+            ) AS rn
+        FROM novel_chapters
+        JOIN novel_history
+        ON novel_chapters._id = novel_history.chapter_id
+        LEFT JOIN novel_excluded_scanlators
+        ON novel_chapters.novel_id = novel_excluded_scanlators.novel_id
+        AND novel_chapters.scanlator = novel_excluded_scanlators.scanlator
+        WHERE novel_history.last_read > 0
+        AND novel_excluded_scanlators.scanlator IS NULL
+    )
+    WHERE rn = 1
 ) AS max_last_read
-ON novel_chapters.novel_id = max_last_read.novel_id;
+ON novel_chapters.novel_id = max_last_read.novel_id
+WHERE novel_excluded_scanlators.scanlator IS NULL;
 
 history:
 SELECT
@@ -62,8 +84,12 @@ novel_history.time_read AS readDuration
 FROM novel_history
 JOIN novel_chapters
 ON novel_chapters._id = novel_history.chapter_id
+LEFT JOIN novel_excluded_scanlators
+ON novel_chapters.novel_id = novel_excluded_scanlators.novel_id
+AND novel_chapters.scanlator = novel_excluded_scanlators.scanlator
 JOIN novels
 ON novels._id = novel_chapters.novel_id
 WHERE novel_history.last_read > 0
+AND novel_excluded_scanlators.scanlator IS NULL
 ORDER BY novel_history.last_read DESC
 LIMIT 1;

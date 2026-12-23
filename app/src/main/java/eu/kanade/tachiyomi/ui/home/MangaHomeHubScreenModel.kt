@@ -107,6 +107,12 @@ internal class MangaHomeHubScreenModel private constructor(
     @Volatile
     private var originalHeroChapterId: Long? = null
 
+    @Volatile
+    private var lastHeroReloadKey: String? = null
+
+    @Volatile
+    private var lastResolvedHeroProgressNumber: Double? = null
+
     private var heroLoadJob: Job? = null
 
     override fun updateCacheUserName(name: String) {
@@ -225,6 +231,31 @@ internal class MangaHomeHubScreenModel private constructor(
 
                 val previousHero = state.value.hero
                 val previousHeroChapterId = originalHeroChapterId
+                val historyByMangaId = filteredHistory.associateBy { it.mangaId }
+                val heroLibraryEntry = hero?.let { h ->
+                    filteredManga.firstOrNull { it.manga.id == h.mangaId }
+                }
+                val currentHeroReloadKey = hero?.let { h ->
+                    "${h.mangaId}:${h.chapterId}:${heroLibraryEntry?.readCount ?: -1}:${heroLibraryEntry?.inProgressCount ?: -1}"
+                }
+                val shouldReloadHero = hero != null && (
+                    shouldReloadMangaHomeHeroChapter(
+                        previousHeroMangaId = previousHero?.entryId,
+                        previousHeroChapterId = previousHeroChapterId,
+                        currentHeroMangaId = hero.mangaId,
+                        currentHeroChapterId = hero.chapterId,
+                    ) || lastHeroReloadKey != currentHeroReloadKey
+                    )
+                val displayedHeroProgressNumber = when {
+                    hero != null &&
+                        !shouldReloadHero &&
+                        lastHeroReloadKey == currentHeroReloadKey &&
+                        lastResolvedHeroProgressNumber != null -> lastResolvedHeroProgressNumber!!
+                    hero != null &&
+                        hero.mangaId == previousHero?.entryId &&
+                        previousHero.progressNumber.isFinite() -> previousHero.progressNumber
+                    else -> hero?.chapterNumber ?: 0.0
+                }
 
                 originalHeroChapterId = hero?.chapterId
 
@@ -238,7 +269,7 @@ internal class MangaHomeHubScreenModel private constructor(
                             HomeHubHero(
                                 entryId = h.mangaId,
                                 title = h.title,
-                                progressNumber = h.chapterNumber,
+                                progressNumber = displayedHeroProgressNumber,
                                 coverData = h.coverData,
                             )
                         },
@@ -252,6 +283,11 @@ internal class MangaHomeHubScreenModel private constructor(
                             )
                         },
                         recommendations = mangaRecommendations.map { m ->
+                            val activeNumber = m.activeChapterNumber
+                                ?: historyByMangaId[m.manga.id]
+                                    ?.takeIf { m.lastReadChapterRead.not() }
+                                    ?.chapterNumber
+                                    ?.takeIf { it.isFinite() && it >= 0.0 }
                             HomeHubRecommendation(
                                 entryId = m.manga.id,
                                 title = m.manga.title,
@@ -265,6 +301,7 @@ internal class MangaHomeHubScreenModel private constructor(
                                 section = HomeHubSection.Manga,
                                 progressNumerator = m.totalChapters - m.unreadCount,
                                 progressDenominator = m.totalChapters,
+                                activeNumber = activeNumber,
                             )
                         },
                         userName = data.name,
@@ -284,17 +321,14 @@ internal class MangaHomeHubScreenModel private constructor(
                     heroLoadJob?.cancel()
                     heroLoadJob = null
                     heroChapter = null
-                } else if (
-                    shouldReloadMangaHomeHeroChapter(
-                        previousHeroMangaId = previousHero?.entryId,
-                        previousHeroChapterId = previousHeroChapterId,
-                        currentHeroMangaId = hero.mangaId,
-                        currentHeroChapterId = hero.chapterId,
-                    )
-                ) {
+                    lastHeroReloadKey = null
+                    lastResolvedHeroProgressNumber = null
+                } else if (shouldReloadHero) {
                     if (hero.mangaId != previousHero?.entryId) {
                         heroChapter = null
+                        lastResolvedHeroProgressNumber = null
                     }
+                    lastHeroReloadKey = currentHeroReloadKey
                     heroLoadJob?.cancel()
                     heroLoadJob = screenModelScope.launchIO {
                         loadHeroChapter(hero.mangaId, hero.chapterId)
@@ -320,6 +354,18 @@ internal class MangaHomeHubScreenModel private constructor(
         val resolved = resolveMangaResumeChapter(manga, chapters, chapterId)
         if (state.value.hero?.entryId == mangaId) {
             heroChapter = resolved
+            if (resolved != null) {
+                lastResolvedHeroProgressNumber = resolved.chapterNumber
+                val updated = state.value.hero?.progressNumber != resolved.chapterNumber
+                if (updated) {
+                    mutableState.update { current ->
+                        val h = current.hero ?: return@update current
+                        if (h.entryId != mangaId) return@update current
+                        current.copy(hero = h.copy(progressNumber = resolved.chapterNumber))
+                    }
+                    saveCache()
+                }
+            }
         }
     }
 
@@ -366,6 +412,7 @@ internal class MangaHomeHubScreenModel private constructor(
                         favorite = (r.coverData as? MangaCover)?.isMangaFavorite ?: false,
                         totalCount = r.progressDenominator,
                         progressCount = r.progressNumerator,
+                        activeNumber = r.activeNumber,
                     )
                 },
                 discovery = currentState.discovery.map { it.toCachedDiscoveryItem() },
@@ -463,6 +510,7 @@ private fun createMangaInitialState(
                     section = HomeHubSection.Manga,
                     progressNumerator = r.progressNumerator,
                     progressDenominator = r.totalCount,
+                    activeNumber = r.activeNumber,
                 )
             },
             userName = cached.userName,

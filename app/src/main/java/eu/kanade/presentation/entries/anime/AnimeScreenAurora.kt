@@ -104,6 +104,8 @@ import eu.kanade.presentation.entries.anime.components.aurora.AnimeStatsCard
 import eu.kanade.presentation.entries.anime.components.aurora.EpisodesHeader
 import eu.kanade.presentation.entries.anime.components.aurora.FullscreenPosterBackground
 import eu.kanade.presentation.entries.anime.components.aurora.resolveAnimeDetailsSnapshot
+import eu.kanade.presentation.series.anime.resolveAnimeResumeEpisode
+import eu.kanade.presentation.util.formatRecognizedEpisodeNumberOrNull
 import eu.kanade.presentation.entries.anime.components.resolveAnimeSeasonSwitcherItems
 import eu.kanade.presentation.entries.components.AuroraEntryDropdownMenu
 import eu.kanade.presentation.entries.components.AuroraEntryDropdownMenuItem
@@ -653,26 +655,24 @@ fun AnimeScreenAuroraImpl(
         }
     }
 
-    // Check if user already has any watching progress
-    val hasWatchingProgress = remember(episodes) {
-        episodes.any { episodeItem ->
-            val episode = (episodeItem as? EpisodeList.Item)?.episode ?: return@any false
-            episode.seen || episode.lastSecondSeen > 0L
-        }
+    // Check if user already has any watching progress against the full unfiltered episode list
+    // so active filters (e.g. Unseen / Bookmarked) never desync the CTA label from click behavior.
+    val allEpisodeModels = remember(state.episodes) {
+        state.episodes.map { it.episode }
     }
-    val nextEpisodeNum = remember(animeDetailsSnapshot.progress) {
-        val watched = animeDetailsSnapshot.progress?.watchedCount ?: 0
-        val total = animeDetailsSnapshot.progress?.totalEpisodes ?: 0
-        if (watched in 1 until total) {
-            watched + 1
-        } else if (watched == total && total > 0) {
-            total
-        } else {
-            null
-        }
+    val hasWatchingProgress = remember(allEpisodeModels, state.resumeEpisodeId) {
+        allEpisodeModels.any { episode ->
+            episode.seen || episode.lastSecondSeen > 0L
+        } || state.resumeEpisodeId != null
+    }
+    val continueTargetEpisode = remember(allEpisodeModels, state.resumeEpisodeId) {
+        resolveAnimeResumeEpisode(
+            episodes = allEpisodeModels,
+            fromEpisodeId = state.resumeEpisodeId,
+        )
     }
     val animeActionResumeText = stringResource(MR.strings.action_resume)
-    val animeHeroTargetEpText = nextEpisodeNum?.takeIf { it > 0 }?.let {
+    val animeHeroTargetEpText = formatRecognizedEpisodeNumberOrNull(continueTargetEpisode?.episodeNumber)?.let {
         stringResource(AYMR.strings.aurora_hero_cta_episode, it)
     }
     val animeHeroActionLabel = remember(hasWatchingProgress, animeHeroTargetEpText, animeActionResumeText) {

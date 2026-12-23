@@ -2870,13 +2870,15 @@
     <string name="aurora_continue">CONTINUAR</string>
     <string name="aurora_episodes_header">Episodios</string>
     <string name="aurora_episode_count">%d ep.</string>
-    <string name="aurora_hero_cta_episode">%d ep.</string>
+    <string name="aurora_hero_cta_episode">%s ep.</string>
     <string name="copy_title">Copiar título</string>
     <string name="aurora_episode_badge_filler">Relleno</string>
     <string name="aurora_episode_badge_seen">Visto</string>
     <string name="aurora_chapters">CAPÍTULOS</string>
     <string name="aurora_chapter_count">%d cap.</string>
-    <string name="aurora_hero_cta_chapter">%d cap.</string>
+    <string name="aurora_hero_cta_chapter">%s cap.</string>
+    <string name="aurora_library_reading_chapter">Cap. %s</string>
+    <string name="aurora_library_watching_episode">Ep. %s</string>
     <string name="aurora_progress">PROGRESO</string>
     <string name="aurora_select_dubbing">Seleccionar doblaje</string>
     <string name="aurora_no_description">Sin descripción</string>

@@ -2,11 +2,18 @@ package eu.kanade.tachiyomi.ui.novel
 
 import tachiyomi.domain.book.novel.model.NovelBookState
 import tachiyomi.domain.items.novelchapter.model.NovelChapter
+import tachiyomi.domain.progress.model.BookAnchor
+import tachiyomi.domain.progress.model.HistoryAnchor
+import tachiyomi.domain.progress.model.ProgressUnit
+import tachiyomi.domain.progress.model.ResolveMediaProgress
+import tachiyomi.domain.progress.model.canonicalReadingOrderComparator
 
-internal val novelReadingOrderComparator =
-    compareBy<NovelChapter> { it.chapterNumber }
-        .thenBy { it.sourceOrder }
-        .thenBy { it.id }
+internal val novelReadingOrderComparator: Comparator<NovelChapter> =
+    canonicalReadingOrderComparator(
+        numberSelector = { it.chapterNumber },
+        sourceOrderSelector = { it.sourceOrder },
+        idSelector = { it.id },
+    )
 
 internal fun List<NovelChapter>.sortedByNovelReadingOrder(): List<NovelChapter> {
     return sortedWith(novelReadingOrderComparator)
@@ -31,29 +38,30 @@ internal fun resolveNovelResumeChapter(
     fromChapterId: Long?,
     bookState: NovelBookState?,
 ): NovelChapter? {
-    if (bookState?.enabled == true) {
-        bookState.lastChapterId?.let { bookChapterId ->
-            chapters.firstOrNull { it.id == bookChapterId }?.let { return it }
-        }
-    }
-
     val sortedChapters = chapters.sortedByNovelReadingOrder()
     if (sortedChapters.isEmpty()) return null
-
-    if (fromChapterId != null) {
-        val currentIndex = sortedChapters.indexOfFirst { it.id == fromChapterId }
-        if (currentIndex >= 0) {
-            return sortedChapters[currentIndex]
-        }
+    val units = sortedChapters.map { ch ->
+        ProgressUnit(
+            id = ch.id,
+            number = ch.chapterNumber,
+            name = ch.name,
+            sourceOrder = ch.sourceOrder,
+            isCompleted = ch.read,
+            itemFraction = if (!ch.read && ch.lastPageRead > 0L) 0.01f else null,
+        )
     }
-
-    sortedChapters.firstOrNull { it.lastPageRead > 0L && !it.read }?.let { return it }
-
-    val lastReadIndex = sortedChapters.indexOfLast { it.read || it.lastPageRead > 0L }
-    if (lastReadIndex >= 0) {
-        sortedChapters.drop(lastReadIndex + 1).firstOrNull { !it.read }?.let { return it }
-        return sortedChapters[lastReadIndex]
-    }
-
-    return sortedChapters.firstOrNull { !it.read } ?: sortedChapters.firstOrNull()
+    val summary = ResolveMediaProgress.resolve(
+        sortedUnits = units,
+        lastHistory = fromChapterId?.let { HistoryAnchor(itemId = it, readAtMillis = 1L) },
+        bookAnchor = bookState?.let {
+            BookAnchor(
+                enabled = it.enabled,
+                lastChapterId = it.lastChapterId,
+                charOffset = it.charOffset,
+                totalChars = it.totalChars,
+            )
+        },
+    )
+    val targetId = summary.activeItem?.itemId ?: return null
+    return sortedChapters.firstOrNull { it.id == targetId }
 }

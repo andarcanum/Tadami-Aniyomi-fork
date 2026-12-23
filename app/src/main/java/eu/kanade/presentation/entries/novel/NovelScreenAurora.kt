@@ -124,6 +124,8 @@ import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
 import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.presentation.util.formatChapterNumber
+import eu.kanade.presentation.util.formatRecognizedChapterNumberOrNull
+import eu.kanade.tachiyomi.ui.novel.resolveNovelResumeChapter
 import eu.kanade.tachiyomi.novelsource.online.HttpNovelSource
 import eu.kanade.tachiyomi.novelsource.online.NovelHttpSource
 import eu.kanade.tachiyomi.source.model.SManga
@@ -250,21 +252,15 @@ fun NovelScreenAuroraImpl(
     val posterLongPressModifier = onPosterLongClicked?.let { Modifier.auroraPosterLongPress(it) } ?: Modifier
     val chapters = state.processedChapters
     val readChapterCount = remember(state.chapters) { state.chapters.count { it.read } }
-    val nextNovelChapterNum = remember(readChapterCount, state.chapters.size) {
-        if (readChapterCount in
-            1 until state.chapters.size
-        ) {
-            readChapterCount + 1
-        } else if (readChapterCount == state.chapters.size &&
-            state.chapters.isNotEmpty()
-        ) {
-            state.chapters.size
-        } else {
-            null
-        }
+    val continueTargetChapter = remember(state.chapters, state.resumeChapterId, state.bookState) {
+        resolveNovelResumeChapter(
+            chapters = state.chapters,
+            fromChapterId = state.resumeChapterId,
+            bookState = state.bookState,
+        )
     }
     val novelActionResumeText = stringResource(MR.strings.action_resume)
-    val novelHeroTargetChText = nextNovelChapterNum?.takeIf { it > 0 }?.let {
+    val novelHeroTargetChText = formatRecognizedChapterNumberOrNull(continueTargetChapter?.chapterNumber)?.let {
         stringResource(MR.strings.aurora_hero_cta_chapter, it)
     }
     val novelHeroActionLabel = remember(isReading, novelHeroTargetChText, novelActionResumeText) {
@@ -370,6 +366,7 @@ fun NovelScreenAuroraImpl(
     val showFinishedStamp = finishedStampEnabled &&
         novel.displayStatus == SManga.COMPLETED.toLong() &&
         state.chapters.isNotEmpty() &&
+        (!state.chapterPageEnabled || state.chapters.size >= state.chapterPageEstimatedTotal) &&
         readChapterCount >= state.chapters.size
     val finishedStampDate = remember(novel.completedAt) {
         novel.completedAt?.let { DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it)) }

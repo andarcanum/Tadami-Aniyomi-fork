@@ -519,8 +519,9 @@ private fun MangaScreenSmallImpl(
             ) {
                 ExtendedFloatingActionButton(
                     text = {
-                        val isReading = remember(state.chapters) {
-                            state.chapters.fastAny { it.chapter.read || it.chapter.lastPageRead > 0L }
+                        val isReading = remember(state.chapters, state.resumeChapterId) {
+                            state.chapters.fastAny { it.chapter.read || it.chapter.lastPageRead > 0L } ||
+                                state.resumeChapterId != null
                         }
                         Text(
                             text = stringResource(if (isReading) MR.strings.action_resume else MR.strings.action_start),
@@ -843,8 +844,9 @@ fun MangaScreenLargeImpl(
             ) {
                 ExtendedFloatingActionButton(
                     text = {
-                        val isReading = remember(state.chapters) {
-                            state.chapters.fastAny { it.chapter.read || it.chapter.lastPageRead > 0L }
+                        val isReading = remember(state.chapters, state.resumeChapterId) {
+                            state.chapters.fastAny { it.chapter.read || it.chapter.lastPageRead > 0L } ||
+                                state.resumeChapterId != null
                         }
                         Text(
                             text = stringResource(

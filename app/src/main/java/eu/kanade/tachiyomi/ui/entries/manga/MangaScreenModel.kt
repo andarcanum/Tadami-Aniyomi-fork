@@ -502,6 +502,10 @@ class MangaScreenModel(
                         previousManga.initialized != manga.initialized ||
                         previousManga.author != manga.author ||
                         previousManga.genre != manga.genre
+                    val resumeChapterId = mangaHistoryRepository.getHistoryByMangaId(mangaId)
+                        .filter { (it.readAt?.time ?: 0L) > 0L }
+                        .maxByOrNull { it.readAt?.time ?: 0L }
+                        ?.chapterId
 
                     updateSuccessState { current ->
                         val mappedChapters = mapChaptersPreservingDownloadState(
@@ -524,6 +528,7 @@ class MangaScreenModel(
                         current.copy(
                             manga = manga,
                             chapters = mappedChapters,
+                            resumeChapterId = resumeChapterId,
                             chapterSourcePreview = null, // real persisted data arrived, clear preview
                         )
                     }
@@ -1564,7 +1569,8 @@ class MangaScreenModel(
     suspend fun getContinueChapter(): Chapter? = withIOContext {
         val successState = successState ?: return@withIOContext null
         val historyChapterId = mangaHistoryRepository.getHistoryByMangaId(mangaId)
-            .maxByOrNull { it.readAt?.time ?: Long.MIN_VALUE }
+            .filter { (it.readAt?.time ?: 0L) > 0L }
+            .maxByOrNull { it.readAt?.time ?: 0L }
             ?.chapterId
         resolveMangaResumeChapterFromSorted(
             sortedChapters = resumeChapterCache.get(successState.chapters, successState.manga),
@@ -2176,6 +2182,7 @@ class MangaScreenModel(
             val source: MangaSource,
             val isFromSource: Boolean,
             val chapters: List<ChapterList.Item>,
+            val resumeChapterId: Long? = null,
             val availableScanlators: Set<String>,
             val scanlatorChapterCounts: Map<String, Int>,
             val excludedScanlators: Set<String>,

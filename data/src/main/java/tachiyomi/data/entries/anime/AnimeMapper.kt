@@ -145,6 +145,12 @@ object AnimeMapper {
         bookmarkCount: Double,
         fillermarkCount: Double,
         category: Long,
+        inProgressCount: Long,
+        lastSeenEpisodeId: Long?,
+        lastSeenEpisodeNumber: Double?,
+        lastSeenEpisodeSeen: Long,
+        lastSeenEpisodeLastSecond: Long,
+        lastSeenEpisodeTotalSeconds: Long,
     ): LibraryAnime = LibraryAnime(
         anime = mapAnime(
             id,
@@ -197,6 +203,12 @@ object AnimeMapper {
         latestUpload = latestUpload,
         episodeFetchedAt = episodeFetchedAt,
         lastSeen = lastSeen,
+        inProgressCount = inProgressCount,
+        lastSeenEpisodeId = lastSeenEpisodeId,
+        lastSeenEpisodeNumber = lastSeenEpisodeNumber,
+        lastSeenEpisodeSeen = lastSeenEpisodeSeen != 0L,
+        lastSeenEpisodeLastSecond = lastSeenEpisodeLastSecond,
+        lastSeenEpisodeTotalSeconds = lastSeenEpisodeTotalSeconds,
     )
 
     fun mapSeasonAnime(

@@ -114,6 +114,12 @@ internal class NovelHomeHubScreenModel private constructor(
     @Volatile
     private var originalHeroChapterId: Long? = null
 
+    @Volatile
+    private var lastHeroReloadKey: String? = null
+
+    @Volatile
+    private var lastResolvedHeroProgressNumber: Double? = null
+
     private var heroLoadJob: Job? = null
 
     override fun updateCacheUserName(name: String) {
@@ -257,6 +263,31 @@ internal class NovelHomeHubScreenModel private constructor(
 
                     val previousHero = state.value.hero
                     val previousHeroChapterId = originalHeroChapterId
+                    val historyByNovelId = filteredHistory.associateBy { it.novelId }
+                    val heroLibraryEntry = hero?.let { h ->
+                        filteredNovel.firstOrNull { it.novel.id == h.novelId }
+                    }
+                    val currentHeroReloadKey = hero?.let { h ->
+                        "${h.novelId}:${h.chapterId}:${heroLibraryEntry?.readCount ?: -1}:${heroLibraryEntry?.inProgressCount ?: -1}:${heroLibraryEntry?.bookChapterId ?: -1}"
+                    }
+                    val shouldReloadHero = hero != null && (
+                        shouldReloadNovelHomeHeroChapterId(
+                            previousHeroNovelId = previousHero?.entryId,
+                            previousHeroChapterId = previousHeroChapterId,
+                            currentHeroNovelId = hero.novelId,
+                            currentHeroChapterId = hero.chapterId,
+                        ) || lastHeroReloadKey != currentHeroReloadKey
+                        )
+                    val displayedHeroProgressNumber = when {
+                        hero != null &&
+                            !shouldReloadHero &&
+                            lastHeroReloadKey == currentHeroReloadKey &&
+                            lastResolvedHeroProgressNumber != null -> lastResolvedHeroProgressNumber!!
+                        hero != null &&
+                            hero.novelId == previousHero?.entryId &&
+                            previousHero.progressNumber.isFinite() -> previousHero.progressNumber
+                        else -> hero?.chapterNumber ?: 0.0
+                    }
 
                     originalHeroChapterId = hero?.chapterId
 
@@ -270,7 +301,7 @@ internal class NovelHomeHubScreenModel private constructor(
                                 HomeHubHero(
                                     entryId = h.novelId,
                                     title = h.title,
-                                    progressNumber = h.chapterNumber,
+                                    progressNumber = displayedHeroProgressNumber,
                                     coverData = h.coverData,
                                 )
                             },
@@ -284,6 +315,11 @@ internal class NovelHomeHubScreenModel private constructor(
                                 )
                             },
                             recommendations = novelRecommendations.map { n ->
+                                val activeNumber = n.activeChapterNumber
+                                    ?: historyByNovelId[n.novel.id]
+                                        ?.takeIf { n.lastReadChapterRead.not() }
+                                        ?.chapterNumber
+                                        ?.takeIf { it.isFinite() && it >= 0.0 }
                                 HomeHubRecommendation(
                                     entryId = n.novel.id,
                                     title = n.novel.title,
@@ -297,6 +333,7 @@ internal class NovelHomeHubScreenModel private constructor(
                                     section = HomeHubSection.Novel,
                                     progressNumerator = n.readCount,
                                     progressDenominator = n.totalChapters,
+                                    activeNumber = activeNumber,
                                 )
                             },
                             userName = data.name,
@@ -316,17 +353,14 @@ internal class NovelHomeHubScreenModel private constructor(
                         heroLoadJob?.cancel()
                         heroLoadJob = null
                         lastResolvedHeroChapterId = null
-                    } else if (
-                        shouldReloadNovelHomeHeroChapterId(
-                            previousHeroNovelId = previousHero?.entryId,
-                            previousHeroChapterId = previousHeroChapterId,
-                            currentHeroNovelId = hero.novelId,
-                            currentHeroChapterId = hero.chapterId,
-                        )
-                    ) {
+                        lastHeroReloadKey = null
+                        lastResolvedHeroProgressNumber = null
+                    } else if (shouldReloadHero) {
                         if (hero.novelId != previousHero?.entryId) {
                             lastResolvedHeroChapterId = null
+                            lastResolvedHeroProgressNumber = null
                         }
+                        lastHeroReloadKey = currentHeroReloadKey
                         heroLoadJob?.cancel()
                         heroLoadJob = screenModelScope.launchIO {
                             loadHeroChapterId(hero.novelId, hero.chapterId)
@@ -351,8 +385,21 @@ internal class NovelHomeHubScreenModel private constructor(
         val bookState = getNovelBookState.await(novelId)
         currentCoroutineContext().ensureActive()
         val resolvedId = resolveNovelHomeHeroChapterId(chapters, fromChapterId, bookState)
+        val resolved = resolvedId?.let { id -> chapters.firstOrNull { it.id == id } }
         if (state.value.hero?.entryId == novelId) {
             lastResolvedHeroChapterId = resolvedId
+            if (resolved != null) {
+                lastResolvedHeroProgressNumber = resolved.chapterNumber
+                val updated = state.value.hero?.progressNumber != resolved.chapterNumber
+                if (updated) {
+                    mutableState.update { current ->
+                        val h = current.hero ?: return@update current
+                        if (h.entryId != novelId) return@update current
+                        current.copy(hero = h.copy(progressNumber = resolved.chapterNumber))
+                    }
+                    saveCache()
+                }
+            }
         }
     }
 
@@ -397,6 +444,7 @@ internal class NovelHomeHubScreenModel private constructor(
                         favorite = (r.coverData as? NovelCover)?.isNovelFavorite ?: false,
                         totalCount = r.progressDenominator,
                         progressCount = r.progressNumerator,
+                        activeNumber = r.activeNumber,
                     )
                 },
                 discovery = currentState.discovery.map { it.toCachedDiscoveryItem() },
@@ -542,6 +590,7 @@ private fun createNovelInitialState(
                         section = HomeHubSection.Novel,
                         progressNumerator = r.progressNumerator,
                         progressDenominator = r.totalCount,
+                        activeNumber = r.activeNumber,
                     )
                 },
             userName = cached.userName,

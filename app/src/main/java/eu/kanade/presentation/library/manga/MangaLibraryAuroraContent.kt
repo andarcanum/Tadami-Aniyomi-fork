@@ -43,6 +43,7 @@ import eu.kanade.presentation.library.resolveMangaLibraryCardProgressPercent
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
+import eu.kanade.presentation.util.formatRecognizedChapterNumberOrNull
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryItem
 import tachiyomi.domain.entries.manga.model.MangaCover
@@ -325,14 +326,19 @@ private fun MangaLibraryAuroraList(
             }
             val manga = libraryItem.coverManga ?: targetManga.manga
             val title = if (isSeries) libraryItem.title else manga.displayTitle
-            val subtitle = if (libraryItem.totalChapters > 0) {
-                stringResource(
+            val activeChapterText = formatRecognizedChapterNumberOrNull(targetManga.activeChapterNumber)?.let {
+                stringResource(AYMR.strings.aurora_library_reading_chapter, it)
+            }
+            val subtitle = when {
+                activeChapterText != null && libraryItem.totalChapters > 0 ->
+                    "$activeChapterText · ${libraryItem.readCount}/${libraryItem.totalChapters}"
+                activeChapterText != null -> activeChapterText
+                libraryItem.totalChapters > 0 -> stringResource(
                     AYMR.strings.manga_series_chapters_progress,
                     libraryItem.readCount,
                     libraryItem.totalChapters,
                 )
-            } else {
-                null
+                else -> null
             }
             val visibleUnreadCount = libraryItem.unreadCount.takeIf { showUnreadBadge && it > 0 }
             val hasBadge = libraryItem.downloadCount > 0 ||
@@ -464,6 +470,8 @@ private fun MangaLibraryAuroraList(
                             resolveMangaLibraryCardProgressPercent(
                                 readCount = libraryItem.readCount,
                                 totalCount = libraryItem.totalChapters,
+                                lastPageRead = targetManga.lastReadChapterLastPage,
+                                isActiveUnread = targetManga.activeChapterNumber != null,
                             )
                         } else {
                             null
@@ -558,14 +566,18 @@ private fun MangaLibraryAuroraCardGrid(
             }
             val manga = libraryItem.coverManga ?: targetManga.manga
             val title = if (isSeries) libraryItem.title else manga.displayTitle
-            val subtitle = if (showMetadata && libraryItem.totalChapters > 0) {
-                stringResource(
+            val activeChapterText = formatRecognizedChapterNumberOrNull(targetManga.activeChapterNumber)?.let {
+                stringResource(AYMR.strings.aurora_library_reading_chapter, it)
+            }
+            val subtitle = when {
+                !showMetadata -> null
+                activeChapterText != null -> activeChapterText
+                libraryItem.totalChapters > 0 -> stringResource(
                     AYMR.strings.manga_series_chapters_progress,
                     libraryItem.readCount,
                     libraryItem.totalChapters,
                 )
-            } else {
-                null
+                else -> null
             }
             val seriesHeaderText = if (isSeries) {
                 stringResource(AYMR.strings.manga_series_caption_label)
@@ -582,6 +594,8 @@ private fun MangaLibraryAuroraCardGrid(
             val progressPercent = resolveMangaLibraryCardProgressPercent(
                 readCount = libraryItem.readCount,
                 totalCount = libraryItem.totalChapters,
+                lastPageRead = targetManga.lastReadChapterLastPage,
+                isActiveUnread = targetManga.activeChapterNumber != null,
             )
             val cornerIndicatorState = resolveGlowContourCornerIndicatorState(
                 hasContinueAction = onClickContinueReading != null,

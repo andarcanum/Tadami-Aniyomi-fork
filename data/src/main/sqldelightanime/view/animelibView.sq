@@ -29,13 +29,25 @@ SELECT
         WHEN 1 THEN coalesce(ES.fillermarkCount, 0)
         WHEN 0 THEN coalesce(ASS.total_fillermarks, 0)
     END AS fillermarkCount,
-    coalesce(MC.category_id, 0) AS category
+    coalesce(MC.category_id, 0) AS category,
+    CAST(
+        CASE M.fetch_type
+            WHEN 1 THEN coalesce(ES.inProgressCount, 0)
+            WHEN 0 THEN coalesce(ASS.total_in_progress, 0)
+        END AS INTEGER
+    ) AS inProgressCount,
+    LH.episodeId AS lastSeenEpisodeId,
+    LH.episodeNumber AS lastSeenEpisodeNumber,
+    CAST(coalesce(LH.episodeSeen, 0) AS INTEGER) AS lastSeenEpisodeSeen,
+    CAST(coalesce(LH.episodeLastSecond, 0) AS INTEGER) AS lastSeenEpisodeLastSecond,
+    CAST(coalesce(LH.episodeTotalSeconds, 0) AS INTEGER) AS lastSeenEpisodeTotalSeconds
 FROM animes M
 LEFT JOIN (
     SELECT
         episodes.anime_id,
         count(*) AS total,
         sum(seen) AS seenCount,
+        sum(CASE WHEN episodes.seen = 0 AND episodes.last_second_seen > 0 THEN 1 ELSE 0 END) AS inProgressCount,
         coalesce(max(episodes.date_upload), 0) AS latestUpload,
         coalesce(max(episodes.date_fetch), 0) AS fetchedAt,
         sum(episodes.bookmark) AS bookmarkCount,
@@ -54,25 +66,55 @@ LEFT JOIN (
     AND episodes.anime_id IN (SELECT _id FROM animes WHERE favorite = 1 AND fetch_type = 1)
     GROUP BY episodes.anime_id
 ) AS AHS ON M._id = AHS.anime_id
+LEFT JOIN (
+    SELECT
+        animeId,
+        episodeId,
+        episodeNumber,
+        episodeSeen,
+        episodeLastSecond,
+        episodeTotalSeconds
+    FROM (
+        SELECT
+            episodes.anime_id AS animeId,
+            episodes._id AS episodeId,
+            episodes.episode_number AS episodeNumber,
+            episodes.seen AS episodeSeen,
+            episodes.last_second_seen AS episodeLastSecond,
+            episodes.total_seconds AS episodeTotalSeconds,
+            ROW_NUMBER() OVER (
+                PARTITION BY episodes.anime_id
+                ORDER BY ah.last_seen DESC, ah._id DESC
+            ) AS rn
+        FROM episodes
+        INNER JOIN animehistory AS ah ON episodes._id = ah.episode_id
+        WHERE ah.last_seen > 0
+        AND episodes.anime_id IN (SELECT _id FROM animes WHERE favorite = 1 AND fetch_type = 1)
+    )
+    WHERE rn = 1
+) AS LH ON M._id = LH.animeId
 LEFT JOIN animes_categories AS MC ON MC.anime_id = M._id
 LEFT JOIN (
     SELECT
         season.parent_id,
         count(*) AS child_count,
         sum(CASE WHEN season.fetch_type = 1 AND
+                     coalesce(SES.total, 0) > 0 AND
                      coalesce(SES.total, 0) = coalesce(SES.seenCount, 0)
                 THEN 1 ELSE 0 END) AS fully_seen_seasons,
         max(coalesce(SES.latestUpload, 0)) AS max_latest_upload,
         max(coalesce(SES.fetchedAt, 0)) AS max_fetched_at,
         max(coalesce(SAHS.lastSeen, 0)) AS max_last_seen,
         sum(coalesce(SES.bookmarkCount, 0)) AS total_bookmarks,
-        sum(coalesce(SES.fillermarkCount, 0)) AS total_fillermarks
+        sum(coalesce(SES.fillermarkCount, 0)) AS total_fillermarks,
+        sum(coalesce(SES.inProgressCount, 0)) AS total_in_progress
     FROM animes season
     LEFT JOIN (
         SELECT
             episodes.anime_id,
             count(*) AS total,
             sum(seen) AS seenCount,
+            sum(CASE WHEN episodes.seen = 0 AND episodes.last_second_seen > 0 THEN 1 ELSE 0 END) AS inProgressCount,
             coalesce(max(episodes.date_upload), 0) AS latestUpload,
             coalesce(max(episodes.date_fetch), 0) AS fetchedAt,
             sum(episodes.bookmark) AS bookmarkCount,

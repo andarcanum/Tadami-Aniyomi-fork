@@ -123,6 +123,11 @@ object MangaMapper {
         lastRead: Long,
         bookmarkCount: Double,
         category: Long,
+        inProgressCount: Long,
+        lastReadChapterId: Long?,
+        lastReadChapterNumber: Double?,
+        lastReadChapterRead: Long,
+        lastReadChapterLastPage: Long,
     ): LibraryManga = LibraryManga(
         manga = mapManga(
             id,
@@ -168,5 +173,10 @@ object MangaMapper {
         latestUpload = latestUpload,
         chapterFetchedAt = chapterFetchedAt,
         lastRead = lastRead,
+        inProgressCount = inProgressCount,
+        lastReadChapterId = lastReadChapterId,
+        lastReadChapterNumber = lastReadChapterNumber,
+        lastReadChapterRead = lastReadChapterRead != 0L,
+        lastReadChapterLastPage = lastReadChapterLastPage,
     )
 }
