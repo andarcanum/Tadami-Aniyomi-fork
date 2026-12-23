@@ -1098,7 +1098,9 @@ class AiTranslationSettingsScreenModel(
                     ownedRunAction?.invoke(run, request.command) ?: when (request.command) {
                         AiTranslationJobCommand.PAUSE -> queue.pauseImplicitOwner(run.chapterId, run.generation)
                         AiTranslationJobCommand.CANCEL -> queue.detachImplicitOwner(run.chapterId, run.generation)
-                        else -> false
+                        AiTranslationJobCommand.RESUME,
+                        AiTranslationJobCommand.RETRY_MISSING,
+                        -> false
                     }
                 } else {
                     if (run.batchToken.isBlank()) {
@@ -1109,7 +1111,7 @@ class AiTranslationSettingsScreenModel(
                                 AiTranslationJobCommand.PAUSE -> queue.pauseBatch(run.batchToken)
                                 AiTranslationJobCommand.RESUME -> queue.resumeBatch(run.batchToken)
                                 AiTranslationJobCommand.CANCEL -> queue.cancelBatch(run.batchToken)
-                                else -> false
+                                AiTranslationJobCommand.RETRY_MISSING -> false
                             }
                         }
                     }

@@ -245,7 +245,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
         if (tileLoadErrorDispatched) return
         tileLoadErrorDispatched = true
         (pageView as? SubsamplingScaleImageView)?.let { view ->
-            view.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW)
+            view.trimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
             if (view.isHardwareTilesEnabled) {
                 view.setHardwareTilesEnabled(false)
             }

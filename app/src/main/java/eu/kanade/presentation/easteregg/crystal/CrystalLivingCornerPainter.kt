@@ -781,7 +781,7 @@ internal class CrystalLivingCornerPainter(private val artwork: CrystalLivingArtw
     private fun geometry(node: CrystalLivingSvgNode): Path? {
         fun n(name: String, default: Float = 0f) = node.number(name, default)
         return when (node.tag) {
-            "path" -> PathParser.createPathFromPathData(node.properties["d"].orEmpty()) ?: Path()
+            "path" -> PathParser.createPathFromPathData(node.properties["d"].orEmpty())
             "circle" -> Path().apply { addCircle(n("cx"), n("cy"), n("r").coerceAtLeast(0f), Path.Direction.CW) }
             "ellipse" -> Path().apply {
                 addOval(

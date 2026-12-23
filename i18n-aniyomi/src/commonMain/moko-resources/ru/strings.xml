@@ -1799,8 +1799,8 @@
     <string name="aurora_chapters">ГЛАВЫ</string>
     <string name="aurora_chapter_count">%d гл.</string>
     <string name="aurora_hero_cta_chapter">%s гл.</string>
-    <string name="aurora_library_reading_chapter">Чит. %s</string>
-    <string name="aurora_library_watching_episode">См. %s</string>
+    <string name="aurora_library_reading_chapter">Читаю %s</string>
+    <string name="aurora_library_watching_episode">Смотрю %s</string>
     <string name="aurora_episode_progress_format">%1$d/%2$d Эпизодов</string>
     <string name="aurora_chapter_progress_format">%1$d/%2$d Глав</string>
     <string name="aurora_chapter_progress">Глава %s</string>

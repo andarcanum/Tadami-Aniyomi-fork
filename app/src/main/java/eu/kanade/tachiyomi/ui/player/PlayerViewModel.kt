@@ -2303,7 +2303,7 @@ class PlayerViewModel @JvmOverloads constructor(
             }
 
             try {
-                if (hasValidPreselection && preselectedVideo != null) {
+                if (hasValidPreselection) {
                     logcat(LogPriority.DEBUG) { "loadHosters: Using preselected video: ${preselectedVideo.videoTitle}" }
                     hasFoundPreferredVideo.set(true)
                     loadVideo(

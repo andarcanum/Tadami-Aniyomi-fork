@@ -106,8 +106,8 @@ private fun CrystalCollectionRoomSystemBars(dark: Boolean) {
         controller?.isAppearanceLightStatusBars = !dark
         controller?.isAppearanceLightNavigationBars = !dark
         onDispose {
-            if (status != null) controller?.isAppearanceLightStatusBars = status
-            if (navigation != null) controller?.isAppearanceLightNavigationBars = navigation
+            if (status != null) controller.isAppearanceLightStatusBars = status
+            if (navigation != null) controller.isAppearanceLightNavigationBars = navigation
         }
     }
 }

@@ -2877,8 +2877,8 @@
     <string name="aurora_chapters">CAPÍTULOS</string>
     <string name="aurora_chapter_count">%d cap.</string>
     <string name="aurora_hero_cta_chapter">%s cap.</string>
-    <string name="aurora_library_reading_chapter">Cap. %s</string>
-    <string name="aurora_library_watching_episode">Ep. %s</string>
+    <string name="aurora_library_reading_chapter">Leyendo %s</string>
+    <string name="aurora_library_watching_episode">Viendo %s</string>
     <string name="aurora_progress">PROGRESO</string>
     <string name="aurora_select_dubbing">Seleccionar doblaje</string>
     <string name="aurora_no_description">Sin descripción</string>

@@ -539,7 +539,7 @@ internal class NovelAiProviderController(
                 } catch (error: Exception) {
                     Result.failure(error)
                 } finally {
-                    carrier?.close()
+                    carrier.close()
                 }
             }
             if (generation != geminiModelsRefreshGeneration) return@launch

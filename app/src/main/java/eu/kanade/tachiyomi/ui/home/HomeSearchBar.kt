@@ -855,7 +855,7 @@ private fun HomeSourceIcon(
                 val drawable = when (section) {
                     HomeHubSection.Anime -> Injekt.get<AnimeExtensionManager>().getAppIconForSource(item.id)
                     HomeHubSection.Manga -> Injekt.get<MangaExtensionManager>().getAppIconForSource(item.id)
-                    HomeHubSection.Novel, null -> null
+                    HomeHubSection.Novel -> null
                 }
                 drawable?.toBitmap(width = iconPx, height = iconPx)?.asImageBitmap()
             }.getOrNull()

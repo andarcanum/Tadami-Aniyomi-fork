@@ -557,7 +557,7 @@ fun LibraryBottomActionMenu(
                                 leadingIcon = Icons.AutoMirrored.Outlined.MenuBook,
                                 onClick = {
                                     overflowMenuOpen = false
-                                    onSeriesClicked?.invoke()
+                                    onSeriesClicked()
                                 },
                             )
                         }
@@ -642,7 +642,7 @@ fun LibraryBottomActionMenu(
                                 onClick = {
                                     appHaptics.tap()
                                     overflowMenuOpen = false
-                                    onSeriesClicked?.invoke()
+                                    onSeriesClicked()
                                 },
                             )
                         }

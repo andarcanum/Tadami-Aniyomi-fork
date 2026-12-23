@@ -2427,7 +2427,7 @@ class NovelScreenModel(
                     ),
                 )
                 if (shouldEmitCompletion) {
-                    if (stateSnapshot?.novel?.completedAt == null) {
+                    if (stateSnapshot.novel.completedAt == null) {
                         runCatching {
                             novelRepository.updateNovel(
                                 tachiyomi.domain.entries.novel.model.NovelUpdate(

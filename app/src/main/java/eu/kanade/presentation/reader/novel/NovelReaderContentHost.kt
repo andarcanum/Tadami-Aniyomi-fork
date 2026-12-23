@@ -6081,17 +6081,15 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                             onComplete = { restored ->
                                 params.shouldRestoreWebScrollRef[0] = resolveWebViewRestoreGate(restored)
                                 if (restored) {
-                                    if (view != null) {
-                                        params.anchoredWebViewWidthPx[0] = view.width
-                                        val total = resolveWebViewTotalScrollablePx(
-                                            contentHeightPx = view.resolveWebViewContentHeightPx(),
-                                            viewHeightPx = view.height,
-                                        )
-                                        params.lastWebScrollFraction[0] = if (total > 0) {
-                                            (view.scrollY.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-                                        } else {
-                                            0f
-                                        }
+                                    params.anchoredWebViewWidthPx[0] = view.width
+                                    val total = resolveWebViewTotalScrollablePx(
+                                        contentHeightPx = view.resolveWebViewContentHeightPx(),
+                                        viewHeightPx = view.height,
+                                    )
+                                    params.lastWebScrollFraction[0] = if (total > 0) {
+                                        (view.scrollY.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                                    } else {
+                                        0f
                                     }
                                     val settledProgress = view.resolveCurrentWebViewProgressPercent()
                                     if (shouldDispatchWebProgressUpdate(
@@ -6187,7 +6185,7 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                         override fun onSingleTapConfirmed(e: MotionEvent): Boolean {
                             // Let the WebView open links itself: a tap on an anchor must
                             // not also run the configured tap zone action.
-                            val hitResultType = hitTestResult?.type
+                            val hitResultType = hitTestResult.type
                             if (
                                 hitResultType == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
                                 hitResultType == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE

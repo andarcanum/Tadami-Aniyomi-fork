@@ -345,7 +345,7 @@ private fun QuickBasicsTab(
             }
             val onPrimary = {
                 when {
-                    paused && job != null -> onAction(
+                    paused -> onAction(
                         AiTranslationAction.RequestJobCommand(job.id, AiTranslationJobCommand.RESUME),
                     )
                     active && job != null -> onAction(
@@ -354,7 +354,7 @@ private fun QuickBasicsTab(
                     isCompletedSameProfile && profile != null -> onAction(
                         AiTranslationAction.TranslateCurrentChapter(profile.id, forceRetranslate = true),
                     )
-                    canRetrySameProfile && job != null -> onAction(
+                    canRetrySameProfile -> onAction(
                         AiTranslationAction.RequestJobCommand(job.id, AiTranslationJobCommand.RETRY_MISSING),
                     )
                     profile != null -> onAction(

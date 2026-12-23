@@ -2170,8 +2170,8 @@
     <string name="aurora_chapters">CHAPTERS</string>
     <string name="aurora_chapter_count">%d chs</string>
     <string name="aurora_hero_cta_chapter">%s Ch.</string>
-    <string name="aurora_library_reading_chapter">Ch. %s</string>
-    <string name="aurora_library_watching_episode">Ep. %s</string>
+    <string name="aurora_library_reading_chapter">Reading %s</string>
+    <string name="aurora_library_watching_episode">Watching %s</string>
     <string name="aurora_episode_progress_format">%1$d/%2$d Episode</string>
     <string name="aurora_chapter_progress_format">%1$d/%2$d Chapter</string>
     <string name="aurora_chapter_progress">Chapter %s</string>
