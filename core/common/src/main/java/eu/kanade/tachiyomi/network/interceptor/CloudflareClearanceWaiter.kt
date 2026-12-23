@@ -20,6 +20,7 @@ internal class CloudflareClearanceWaiter(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     /** True once the clearance cookie has been observed. */
+    @Volatile
     var bypassed: Boolean = false
         private set
 

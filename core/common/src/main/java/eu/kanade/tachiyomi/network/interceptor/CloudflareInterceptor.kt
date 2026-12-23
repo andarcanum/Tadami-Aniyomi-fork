@@ -78,6 +78,7 @@ class CloudflareInterceptor(
                 if (CloudflareInteractiveChallengeTracker.freshEntry(host, clock) != null) {
                     throw IOException(
                         context.stringResource(MR.strings.information_cloudflare_interactive_challenge),
+                        CloudflareInteractiveChallengeException(),
                     )
                 }
                 val oldCookie = cookieManager.get(request.url)

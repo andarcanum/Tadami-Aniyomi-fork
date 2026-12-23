@@ -56,6 +56,8 @@ fun Call.asObservable(): Observable<Response> {
                     if (!subscriber.isUnsubscribed) {
                         subscriber.onNext(response)
                         subscriber.onCompleted()
+                    } else {
+                        response.close()
                     }
                 } catch (e: Exception) {
                     if (!subscriber.isUnsubscribed) {

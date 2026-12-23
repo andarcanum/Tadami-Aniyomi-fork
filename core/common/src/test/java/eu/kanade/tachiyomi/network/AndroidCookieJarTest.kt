@@ -65,6 +65,38 @@ class AndroidCookieJarTest {
             .map { "${it.name}=${it.value}" } shouldBe listOf("a=1", "b=2")
     }
 
+    @Test
+    fun `remove trims leading whitespace after semicolon and flushes`() {
+        val manager = mockk<CookieManager>(relaxed = true)
+        every { CookieManager.getInstance() } returns manager
+        every { manager.getCookie("https://example.org/") } returns "__cf_bm=abc; cf_clearance=xyz"
+        val jar = AndroidCookieJar()
+
+        val removed = jar.remove("https://example.org/".toHttpUrl(), listOf("cf_clearance"), maxAge = 0)
+
+        removed shouldBe 1
+        verify(exactly = 1) { manager.setCookie("https://example.org/", "cf_clearance=;Max-Age=0") }
+        verify(exactly = 1) { manager.flush() }
+    }
+
+    @Test
+    fun `remove skips empty names from blank or trailing semicolon cookie headers`() {
+        val manager = mockk<CookieManager>(relaxed = true)
+        every { CookieManager.getInstance() } returns manager
+        val jar = AndroidCookieJar()
+        val url = "https://example.org/".toHttpUrl()
+
+        every { manager.getCookie("https://example.org/") } returns "   "
+        jar.remove(url) shouldBe 0
+        verify(exactly = 0) { manager.setCookie(any(), any()) }
+        verify(exactly = 0) { manager.flush() }
+
+        every { manager.getCookie("https://example.org/") } returns "a=1; "
+        jar.remove(url) shouldBe 1
+        verify(exactly = 1) { manager.setCookie("https://example.org/", "a=;Max-Age=-1") }
+        verify(exactly = 1) { manager.flush() }
+    }
+
     private fun cookie(name: String, value: String): okhttp3.Cookie =
         okhttp3.Cookie.Builder().name(name).value(value).domain("example.org").build()
 }

@@ -133,7 +133,7 @@ fun OkHttpClient.Builder.dohQuad101() = dns(
  */
 fun OkHttpClient.Builder.dohMullvad() = dns(
     DnsOverHttps.Builder().client(build())
-        .url(" https://dns.mullvad.net/dns-query".toHttpUrl())
+        .url("https://dns.mullvad.net/dns-query".toHttpUrl())
         .bootstrapDnsHosts(
             InetAddress.getByName("194.242.2.2"),
             InetAddress.getByName("2a07:e340::2"),

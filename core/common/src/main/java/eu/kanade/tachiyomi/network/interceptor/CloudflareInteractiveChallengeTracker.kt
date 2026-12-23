@@ -3,7 +3,9 @@ package eu.kanade.tachiyomi.network.interceptor
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.Locale
 
 /**
  * P6/P3: process-wide record of hosts whose latest Cloudflare solve ended in an INTERACTIVE
@@ -27,7 +29,7 @@ object CloudflareInteractiveChallengeTracker {
 
     fun record(url: String, atMs: Long) {
         val host = url.toHttpUrlOrNull()?.host ?: return
-        entries.value = entries.value + (host to Entry(host, url, atMs))
+        entries.update { it + (host to Entry(host, url, atMs)) }
     }
 
     /**
@@ -36,13 +38,14 @@ object CloudflareInteractiveChallengeTracker {
      * not pay for it on the cache-free fast path.
      */
     fun freshEntry(host: String, clock: () -> Long): Entry? =
-        entries.value[host]?.takeIf { clock() - it.atMs < NEGATIVE_TTL_MS }
+        entries.value[host.lowercase(Locale.ROOT)]?.takeIf { clock() - it.atMs < NEGATIVE_TTL_MS }
 
     fun freshEntries(clockMs: Long): List<Entry> =
         entries.value.values.filter { clockMs - it.atMs < NEGATIVE_TTL_MS }
 
     fun clear(host: String) {
-        entries.value = entries.value - host
+        val key = host.lowercase(Locale.ROOT)
+        entries.update { it - key }
     }
 
     fun clearAll() {

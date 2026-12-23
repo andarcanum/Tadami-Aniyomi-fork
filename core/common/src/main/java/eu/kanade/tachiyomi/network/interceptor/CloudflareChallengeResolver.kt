@@ -13,7 +13,6 @@ import android.webkit.WebViewClient
 import android.widget.Toast
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import eu.kanade.tachiyomi.util.system.toast
-import logcat.logcat
 import okhttp3.Cookie
 import okhttp3.Headers
 import okhttp3.HttpUrl
@@ -22,6 +21,8 @@ import tachiyomi.i18n.MR
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 interface CloudflareChallengeResolver {
     fun resolve(originalRequest: Request, oldCookie: Cookie?)
@@ -44,23 +45,21 @@ internal class WebViewCloudflareChallengeResolver(
         // the same constant so they can never drift apart.
         val waiter = CloudflareClearanceWaiter(maxWaitMs = CHALLENGE_RESOLVE_TIMEOUT_MS)
 
-        var webview: WebView? = null
-        var hasInteractiveWidget = false
-        var isWebViewOutdatedNow = false
-        var released = false
+        val webview = AtomicReference<WebView?>(null)
+        val hasInteractiveWidget = AtomicBoolean(false)
+        val released = AtomicBoolean(false)
         var pollingScheduled = false
         // Fingerprint-mismatch signal: the hidden WebView finished at least one main-frame
         // load. If it shows a clean page (no widget, no challenge markers) yet no clearance
         // appears, OkHttp is fingerprinted but the WebView is trusted - a manual solve cannot
         // help (there is no captcha in the visible WebView either), only the WebView bridge can.
-        var pageFinishedOnce = false
+        val pageFinishedOnce = AtomicBoolean(false)
 
         val origRequestUrl = originalRequest.url.toString()
         val headers = parseHeaders(originalRequest.headers)
 
         fun release() {
-            if (released) return
-            released = true
+            if (!released.compareAndSet(false, true)) return
             handler.removeCallbacksAndMessages(null)
             latch.countDown()
         }
@@ -74,7 +73,7 @@ internal class WebViewCloudflareChallengeResolver(
         // single onPageFinished check is not enough -- we must keep probing.
         val poller = object : Runnable {
             override fun run() {
-                if (released) return
+                if (released.get()) return
                 if (waiter.tick(::cookiePresent)) {
                     CookieManager.getInstance().flush()
                     release()
@@ -89,18 +88,18 @@ internal class WebViewCloudflareChallengeResolver(
         }
 
         fun schedulePolling() {
-            if (released || pollingScheduled) return
+            if (released.get() || pollingScheduled) return
             pollingScheduled = true
             handler.post(poller)
         }
 
         mainExecutor.execute {
             val createdWebView = createWebView(originalRequest)
-            webview = createdWebView
+            webview.set(createdWebView)
 
             createdWebView.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
-                    pageFinishedOnce = true
+                    pageFinishedOnce.set(true)
                     // Success is signaled only by the presence of the cf_clearance cookie, not by
                     // the page finishing loading. The challenge JS runs after this callback, so
                     // releasing here (the old behaviour) killed the WebView mid-solve and the
@@ -143,7 +142,8 @@ internal class WebViewCloudflareChallengeResolver(
         }
 
         var isFingerprintMismatch = false
-        var isDestroyed = false
+        var interrupted = false
+        val isDestroyed = AtomicBoolean(false)
 
         // Stage 1 -- optimistic wait. Most managed challenges self-solve within a couple of
         // seconds, so we first wait only up to the *soft* limit; the poller keeps running in
@@ -156,53 +156,69 @@ internal class WebViewCloudflareChallengeResolver(
             // challenge will never self-solve, so fail it here instead of sitting out the full
             // timeout. Widget-free challenges (or a cookie that appears during the probe) keep
             // their remaining time below, so slow auto-solves are not aborted.
-            if (!waiter.bypassed && !hasInteractiveWidget && detectInteractiveWidgetSync(webview, isDestroyed)) {
-                hasInteractiveWidget = true
+            val shouldCheckWidget = !waiter.bypassed && !hasInteractiveWidget.get()
+            if (shouldCheckWidget && detectInteractiveWidgetSync(webview.get(), isDestroyed)) {
+                hasInteractiveWidget.set(true)
                 release()
             } else if (!waiter.bypassed) {
                 // Fast-fail fingerprint mismatches too: the hidden WebView already finished a
                 // clean page (no widget, no challenge markers) yet no clearance appeared, so the
                 // remaining wait would only burn ~21s for a cookie that is never issued - the
                 // caller routes these hosts via the WebView bridge instead.
-                if (pageFinishedOnce && !detectChallengeMarkersSync(webview, isDestroyed)) {
+                if (pageFinishedOnce.get() && !detectChallengeMarkersSync(webview.get(), isDestroyed)) {
                     isFingerprintMismatch = true
                     release()
                 } else {
                     // Stage 3 -- give a widget-free auto-solve the rest of the window up to the hard cap.
                     latch.await(CHALLENGE_RESOLVE_TIMEOUT_MS - waiter.softLimitMs, TimeUnit.MILLISECONDS)
-                    if (!waiter.bypassed && pageFinishedOnce && !detectChallengeMarkersSync(webview, isDestroyed)) {
+                    val stillUnbypassed = !waiter.bypassed && pageFinishedOnce.get()
+                    if (stillUnbypassed && !detectChallengeMarkersSync(webview.get(), isDestroyed)) {
                         isFingerprintMismatch = true
                     }
                 }
             }
+        } catch (e: InterruptedException) {
+            interrupted = true
+            throw e
         } finally {
             // P5: stop the poller the moment the wait ends - with a congested main thread the
             // poller used to outlive the resolve (running sync cookie probes on main) long
             // after the WebView was destroyed.
             release()
-            isDestroyed = true
+            isDestroyed.set(true)
+            val interactiveAtTeardown = hasInteractiveWidget.get()
             // Guaranteed teardown: an interrupted worker thread used to unwind before this
             // block ran, leaking the created WebView (an OOM driver on low-heap devices).
             mainExecutor.execute {
-                if (!waiter.bypassed) {
-                    isWebViewOutdatedNow = webview?.let(isWebViewOutdated) == true
-                }
-
-                webview?.run {
-                    stopLoading()
-                    // The solve WebView may be attached behind the activity's content in a
-                    // HiddenWebViewHost; destroying it while attached leaks the view hierarchy reference.
-                    detachWebViewFromWindow(this)
-                    destroy()
+                val createdWebView = webview.get()
+                try {
+                    if (!interrupted && !waiter.bypassed) {
+                        runCatching {
+                            val outdated = createdWebView?.let(isWebViewOutdated) == true
+                            if (outdated) {
+                                context.toast(MR.strings.information_webview_outdated, Toast.LENGTH_LONG)
+                            } else if (interactiveAtTeardown) {
+                                context.toast(
+                                    MR.strings.information_cloudflare_interactive_challenge,
+                                    Toast.LENGTH_LONG,
+                                )
+                            }
+                        }
+                    }
+                } finally {
+                    createdWebView?.run {
+                        stopLoading()
+                        // The solve WebView may be attached behind the activity's content in a
+                        // HiddenWebViewHost; destroying it while attached leaks the view hierarchy reference.
+                        detachWebViewFromWindow(this)
+                        destroy()
+                    }
                 }
             }
         }
 
         if (!waiter.bypassed) {
-            if (isWebViewOutdatedNow) {
-                context.toast(MR.strings.information_webview_outdated, Toast.LENGTH_LONG)
-            } else if (hasInteractiveWidget) {
-                context.toast(MR.strings.information_cloudflare_interactive_challenge, Toast.LENGTH_LONG)
+            if (hasInteractiveWidget.get()) {
                 throw CloudflareInteractiveChallengeException()
             }
 
@@ -226,18 +242,18 @@ internal class WebViewCloudflareChallengeResolver(
         )
     }
 
-    private fun detectInteractiveWidgetSync(webview: WebView?, isDestroyed: Boolean): Boolean {
-        if (webview == null || isDestroyed) return false
+    private fun detectInteractiveWidgetSync(webview: WebView?, isDestroyed: AtomicBoolean): Boolean {
+        if (webview == null || isDestroyed.get()) return false
         val checkLatch = CountDownLatch(1)
-        var detected = false
+        val detected = AtomicBoolean(false)
         mainExecutor.execute {
-            if (isDestroyed) {
+            if (isDestroyed.get()) {
                 checkLatch.countDown()
                 return@execute
             }
             try {
                 webview.evaluateJavascript(INTERACTIVE_WIDGET_PROBE) { result ->
-                    detected = result == "true"
+                    detected.set(result == "true")
                     checkLatch.countDown()
                 }
             } catch (_: Throwable) {
@@ -245,22 +261,22 @@ internal class WebViewCloudflareChallengeResolver(
             }
         }
         checkLatch.await(2, TimeUnit.SECONDS)
-        return detected
+        return detected.get()
     }
 
-    private fun detectChallengeMarkersSync(webview: WebView?, isDestroyed: Boolean): Boolean {
-        if (webview == null || isDestroyed) return true
+    private fun detectChallengeMarkersSync(webview: WebView?, isDestroyed: AtomicBoolean): Boolean {
+        if (webview == null || isDestroyed.get()) return true
         val checkLatch = CountDownLatch(1)
-        var detected = true
+        val detected = AtomicBoolean(true)
         mainExecutor.execute {
-            if (isDestroyed) {
+            if (isDestroyed.get()) {
                 checkLatch.countDown()
                 return@execute
             }
             try {
                 webview.evaluateJavascript(CHALLENGE_MARKERS_PROBE) { result ->
                     // "true" = challenge markers present, "false" = clean page, null = unknown.
-                    detected = result != "false"
+                    detected.set(result != "false")
                     checkLatch.countDown()
                 }
             } catch (_: Throwable) {
@@ -268,7 +284,7 @@ internal class WebViewCloudflareChallengeResolver(
             }
         }
         checkLatch.await(2, TimeUnit.SECONDS)
-        return detected
+        return detected.get()
     }
 }
 
@@ -299,8 +315,8 @@ internal fun hasNewCloudflareClearance(
 
 private const val CHALLENGE_RESOLVE_TIMEOUT_MS = 30_000L
 
-internal open class CloudflareBypassException : Exception()
-internal class CloudflareInteractiveChallengeException : CloudflareBypassException()
+open class CloudflareBypassException : Exception()
+class CloudflareInteractiveChallengeException : CloudflareBypassException()
 
 /**
  * OkHttp is challenged but the hidden WebView loads a clean page (no widget, no challenge
@@ -309,4 +325,4 @@ internal class CloudflareInteractiveChallengeException : CloudflareBypassExcepti
  * the host must be served via the WebView bridge instead. Handled separately from
  * [CloudflareBypassException] so no dead-end manual-solve prompt is registered.
  */
-internal class CloudflareFingerprintMismatchException : CloudflareBypassException()
+class CloudflareFingerprintMismatchException : CloudflareBypassException()

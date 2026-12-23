@@ -49,11 +49,16 @@ class AndroidCookieJar : CookieJar {
             }
         }
 
-        return cookies.split(";")
-            .map { it.substringBefore("=") }
+        val removed = cookies.split(";")
+            .map { it.substringBefore("=").trim() }
+            .filter { it.isNotEmpty() }
             .filterNames()
             .onEach { manager.setCookie(urlString, "$it=;Max-Age=$maxAge") }
             .count()
+        if (removed > 0) {
+            manager.flush()
+        }
+        return removed
     }
 
     fun removeAll() {
