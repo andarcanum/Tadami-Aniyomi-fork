@@ -58,6 +58,9 @@ internal fun NovelReaderDialogHost(
     usePageReader: Boolean,
     ttsPlacement: NovelReaderTtsSettingsPlacementSnapshot,
     actions: NovelReaderDialogActions,
+    lastCustomJsError: String? = null,
+    onDismissCustomJsError: () -> Unit = {},
+    onReRunCustomJs: () -> Unit = {},
 ) {
     val onDismissSettings = actions.onDismissSettings
     val onDismissChapterList = actions.onDismissChapterList
@@ -102,6 +105,9 @@ internal fun NovelReaderDialogHost(
             prepareBookInProgress = state.bookMode.isPreparingWholeBook,
             preparedChapterCount = state.bookMode.preparedChapterCount,
             totalChapterCount = state.bookMode.totalChapterCount,
+            lastCustomJsError = lastCustomJsError,
+            onDismissCustomJsError = onDismissCustomJsError,
+            onReRunCustomJs = onReRunCustomJs,
         )
     }
     if (showChapterList) {

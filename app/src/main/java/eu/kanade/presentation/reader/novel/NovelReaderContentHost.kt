@@ -288,6 +288,20 @@ internal fun NovelReaderContentHost(
             showTtsBehaviorSettings = false
         }
     }
+    val hasCustomWebCode = state.readerSettings.customCSS.isNotBlank() ||
+        state.readerSettings.customJS.isNotBlank()
+    var lastCustomJsError by remember { mutableStateOf<String?>(null) }
+    var customJsRunNonce by remember { mutableIntStateOf(0) }
+    LaunchedEffect(state.readerSettings.customJS) {
+        if (state.readerSettings.customJS.isBlank()) {
+            lastCustomJsError = null
+        }
+    }
+    val onCustomJsStatusCallback: (Boolean, String?) -> Unit = remember {
+        { ok, errorMessage ->
+            lastCustomJsError = if (ok) null else errorMessage?.takeIf { it.isNotBlank() }
+        }
+    }
     // A seamless in-place chapter switch reuses this composition, so the renderer that is already
     // mounted must not change while the chapter content is swapped: detaching the reader WebView in
     // the same pass that mounts the native lazy list makes Android restart a focus search from the
@@ -296,12 +310,34 @@ internal fun NovelReaderContentHost(
     // reader screen itself is recreated or the reader settings change.
     val mountedReaderRenderer = remember { arrayOfNulls<Boolean>(1) }
     val mountedRendererSwitchToken = remember { longArrayOf(state.seamlessSwitchToken) }
+    val settingsRoutingKey = remember(
+        state.readerSettings.preferWebViewRenderer,
+        state.readerSettings.richNativeRendererExperimental,
+        state.readerSettings.pageReader,
+        hasCustomWebCode,
+        isBookMode,
+    ) {
+        listOf(
+            state.readerSettings.preferWebViewRenderer,
+            state.readerSettings.richNativeRendererExperimental,
+            state.readerSettings.pageReader,
+            hasCustomWebCode,
+            isBookMode,
+        )
+    }
+    val mountedSettingsRoutingKey = remember { arrayOf<Any?>(settingsRoutingKey) }
+    val settingsRoutingChanged = mountedSettingsRoutingKey[0] != settingsRoutingKey
     val seamlessRendererSwap = mountedReaderRenderer[0] != null &&
+        !settingsRoutingChanged &&
         state.seamlessSwitchToken != mountedRendererSwitchToken[0]
     var requestedShowWebView by remember(
         state.chapter.id,
         state.readerSettings.preferWebViewRenderer,
+        state.readerSettings.richNativeRendererExperimental,
+        state.readerSettings.pageReader,
         state.contentBlocks.size,
+        state.richContentUnsupportedFeaturesDetected,
+        hasCustomWebCode,
         isBookMode,
     ) {
         val resolvedShowWebView = shouldStartInWebView(
@@ -311,6 +347,7 @@ internal fun NovelReaderContentHost(
             contentBlocksCount = state.contentBlocks.size,
             richContentUnsupportedFeaturesDetected = state.richContentUnsupportedFeaturesDetected,
             bookModeEnabled = isBookMode,
+            hasCustomStylesOrScripts = hasCustomWebCode,
         )
         mutableStateOf(
             if (seamlessRendererSwap) {
@@ -333,8 +370,10 @@ internal fun NovelReaderContentHost(
         state.readerSettings.pageReader,
         state.contentBlocks.size,
         state.richContentUnsupportedFeaturesDetected,
+        hasCustomWebCode,
         isBookMode,
     ) {
+        mountedSettingsRoutingKey[0] = settingsRoutingKey
         // Never flip the mounted renderer as part of a seamless chapter swap (see comment above).
         if (seamlessRendererSwap) return@LaunchedEffect
         requestedShowWebView = syncShowWebViewWithReaderSettings(
@@ -345,6 +384,7 @@ internal fun NovelReaderContentHost(
             contentBlocksCount = state.contentBlocks.size,
             richContentUnsupportedFeaturesDetected = state.richContentUnsupportedFeaturesDetected,
             bookModeEnabled = isBookMode,
+            hasCustomStylesOrScripts = hasCustomWebCode,
         )
     }
     val readerPreferences = remember { Injekt.get<NovelReaderPreferences>() }
@@ -663,8 +703,7 @@ internal fun NovelReaderContentHost(
             richNativeRendererExperimentalEnabled = state.readerSettings.richNativeRendererExperimental,
             bionicReadingEnabled = state.readerSettings.bionicReading,
             preferWebViewRenderer = state.readerSettings.preferWebViewRenderer,
-            customStylesPresent = state.readerSettings.customCSS.isNotBlank() ||
-                state.readerSettings.customJS.isNotBlank(),
+            customStylesPresent = hasCustomWebCode,
             richContentUnsupportedFeaturesDetected = state.richContentUnsupportedFeaturesDetected,
         )
     }
@@ -1062,6 +1101,8 @@ internal fun NovelReaderContentHost(
             onOpenFootnoteDialog = { activeFootnoteDialog = it },
             onOpenImageViewer = { activeImageViewerUrl = it },
             onOpenImageActions = { activeImageActionsUrl = it },
+            customJsRunNonce = customJsRunNonce,
+            onCustomJsStatus = onCustomJsStatusCallback,
             onReaderShortTap = { tapX, tapY, width, height ->
                 latestReaderShortTapHandler(tapX, tapY, width, height)
             },
@@ -1113,6 +1154,8 @@ internal fun NovelReaderContentHost(
             nextSelectedTextSelectionSessionId = nextSelectedTextSelectionSessionId,
             onSelectedTextSelectionChanged = onSelectedTextSelectionChanged,
             onHighlightClicked = { editingHighlightId = it },
+            customJsRunNonce = customJsRunNonce,
+            onCustomJsStatus = onCustomJsStatusCallback,
             getWebViewInstance = { webViewInstance },
             setWebViewInstance = { webViewInstance = it },
             getWebProgressPercent = { webProgressPercent },
@@ -1493,6 +1536,12 @@ internal fun NovelReaderContentHost(
                 onDismissImageViewer = { activeImageViewerUrl = null },
                 activeFootnoteDialog = activeFootnoteDialog,
                 onDismissFootnoteDialog = { activeFootnoteDialog = null },
+                lastCustomJsError = lastCustomJsError,
+                onDismissCustomJsError = { lastCustomJsError = null },
+                onReRunCustomJs = {
+                    lastCustomJsError = null
+                    customJsRunNonce++
+                },
                 coroutineScope = coroutineScope,
             )
         }
@@ -2141,6 +2190,8 @@ private fun rememberNovelReaderLayoutAndPaginationState(
         bionicReadingEnabled = state.readerSettings.bionicReading,
         richContentBlocks = richScrollBlocks,
         richContentUnsupportedFeaturesDetected = state.richContentUnsupportedFeaturesDetected,
+        hasCustomStylesOrScripts = state.readerSettings.customCSS.isNotBlank() ||
+            state.readerSettings.customJS.isNotBlank(),
     )
     val nativeScrollItemsCount = if (useRichNativeScroll) richScrollBlocks.size else scrollContentBlocks.size
 
@@ -4703,6 +4754,9 @@ private fun NovelReaderOverlaysDialogHost(
     onDismissImageViewer: () -> Unit,
     activeFootnoteDialog: NovelFootnoteDialogData?,
     onDismissFootnoteDialog: () -> Unit,
+    lastCustomJsError: String? = null,
+    onDismissCustomJsError: () -> Unit = {},
+    onReRunCustomJs: () -> Unit = {},
     coroutineScope: CoroutineScope,
 ) {
     NovelReaderDialogHost(
@@ -4716,6 +4770,9 @@ private fun NovelReaderOverlaysDialogHost(
         showWebView = showWebView,
         usePageReader = usePageReader,
         ttsPlacement = ttsPlacement,
+        lastCustomJsError = lastCustomJsError,
+        onDismissCustomJsError = onDismissCustomJsError,
+        onReRunCustomJs = onReRunCustomJs,
         actions = NovelReaderDialogActions(
             onDismissSettings = onDismissSettings,
             onDismissChapterList = onDismissChapterList,
@@ -4887,6 +4944,8 @@ private class NovelNativeAndBookReaderParams(
     val onOpenFootnoteDialog: (NovelFootnoteDialogData) -> Unit,
     val onOpenImageViewer: (String) -> Unit,
     val onOpenImageActions: (String) -> Unit,
+    val customJsRunNonce: Int,
+    val onCustomJsStatus: (Boolean, String?) -> Unit,
     val onReaderShortTap: (Float, Float, Float, Float) -> Unit,
     val isBookMode: Boolean,
     val bookEngineSpine: NovelBookSpine,
@@ -5145,39 +5204,67 @@ private fun NovelNativeAndBookReaderContent(params: NovelNativeAndBookReaderPara
         textColor = params.appearance.textColor,
         backgroundColor = params.appearance.textBackground,
     )
+    val useCascadeLayers = remember(context) { resolveUseCascadeLayers(context) }
     val bookReaderSelectedFontFamily = params.appearance.selectedReaderFont.id.takeIf { it.isNotBlank() }
-    val bookReaderBaseCss = buildWebReaderCssText(
-        fontFaceCss = buildNovelReaderFontFaceCss(params.appearance.selectedReaderFont),
-        paddingTop = bookReaderPaddingTop,
-        paddingBottom = bookReaderPaddingBottom,
-        paddingHorizontal = bookReaderPaddingHorizontal,
-        fontSizePx = state.readerSettings.fontSize,
-        lineHeightMultiplier = state.readerSettings.lineHeight,
-        paragraphSpacingPx = bookReaderParagraphSpacingPx,
-        textAlignCss = bookReaderTextAlignCss,
-        firstLineIndentCss = bookReaderFirstLineIndentCss,
-        textColorHex = colorToCssHex(params.appearance.textColor),
-        backgroundHex = colorToCssHex(params.appearance.textBackground),
-        appearanceMode = params.appearance.appearanceMode,
-        backgroundTexture = params.appearance.activeBackgroundTexture,
-        oledEdgeGradient = params.appearance.activeOledEdgeGradient && params.appearance.isDarkTheme,
-        backgroundImageUrl = if (params.appearance.isBackgroundMode) {
-            params.appearance.backgroundModeWebImageUrl
-        } else {
-            null
-        },
-        fontFamilyName = bookReaderSelectedFontFamily,
-        customCss = state.readerSettings.customCSS,
-        textShadowCss = bookReaderTextShadowCss,
-        forceBoldText = state.readerSettings.forceBoldText,
-        forceItalicText = state.readerSettings.forceItalicText,
-    )
+    val bookReaderBaseCss = remember(
+        params.appearance.selectedReaderFont,
+        bookReaderPaddingTop,
+        bookReaderPaddingBottom,
+        bookReaderPaddingHorizontal,
+        state.readerSettings.fontSize,
+        state.readerSettings.lineHeight,
+        bookReaderParagraphSpacingPx,
+        bookReaderTextAlignCss,
+        bookReaderFirstLineIndentCss,
+        params.appearance.textColor,
+        params.appearance.textBackground,
+        params.appearance.appearanceMode,
+        params.appearance.activeBackgroundTexture,
+        params.appearance.activeOledEdgeGradient,
+        params.appearance.isDarkTheme,
+        params.appearance.isBackgroundMode,
+        params.appearance.backgroundModeWebImageUrl,
+        bookReaderSelectedFontFamily,
+        bookReaderTextShadowCss,
+        state.readerSettings.forceBoldText,
+        state.readerSettings.forceItalicText,
+        useCascadeLayers,
+    ) {
+        buildWebReaderCssText(
+            fontFaceCss = buildNovelReaderFontFaceCss(params.appearance.selectedReaderFont),
+            paddingTop = bookReaderPaddingTop,
+            paddingBottom = bookReaderPaddingBottom,
+            paddingHorizontal = bookReaderPaddingHorizontal,
+            fontSizePx = state.readerSettings.fontSize,
+            lineHeightMultiplier = state.readerSettings.lineHeight,
+            paragraphSpacingPx = bookReaderParagraphSpacingPx,
+            textAlignCss = bookReaderTextAlignCss,
+            firstLineIndentCss = bookReaderFirstLineIndentCss,
+            textColorHex = colorToCssHex(params.appearance.textColor),
+            backgroundHex = colorToCssHex(params.appearance.textBackground),
+            appearanceMode = params.appearance.appearanceMode,
+            backgroundTexture = params.appearance.activeBackgroundTexture,
+            oledEdgeGradient = params.appearance.activeOledEdgeGradient && params.appearance.isDarkTheme,
+            backgroundImageUrl = if (params.appearance.isBackgroundMode) {
+                params.appearance.backgroundModeWebImageUrl
+            } else {
+                null
+            },
+            fontFamilyName = bookReaderSelectedFontFamily,
+            customCss = "",
+            textShadowCss = bookReaderTextShadowCss,
+            forceBoldText = state.readerSettings.forceBoldText,
+            forceItalicText = state.readerSettings.forceItalicText,
+            useCascadeLayers = useCascadeLayers,
+        )
+    }
     val bookReaderCss = remember(
         bookReaderBaseCss,
         params.ttsAndProgress.ttsHighlightPalette,
         bookHorizontalCutoutCss,
+        useCascadeLayers,
     ) {
-        withNovelBookReaderContentOverrides(bookReaderBaseCss) +
+        withNovelBookReaderContentOverrides(bookReaderBaseCss, useCascadeLayers = useCascadeLayers) +
             "\n" + params.ttsAndProgress.ttsHighlightPalette.bookEngineOverrideCss() +
             bookHorizontalCutoutCss
     }
@@ -5250,6 +5337,10 @@ private fun NovelNativeAndBookReaderContent(params: NovelNativeAndBookReaderPara
             onShortTap = stableReaderShortTapHandler,
             onSurfaceChanged = { surface -> params.bookContentHandle.surface = surface },
             readerCss = bookReaderCss,
+            customCss = state.readerSettings.customCSS,
+            customJs = state.readerSettings.customJS,
+            customJsRunNonce = params.customJsRunNonce,
+            onCustomJsStatus = params.onCustomJsStatus,
             resolveResource = { requestUrl ->
                 resolveReaderBackgroundWebResourceResponse(
                     requestUrl = requestUrl,
@@ -5531,6 +5622,8 @@ private class NovelWebViewReaderParams(
     val nextSelectedTextSelectionSessionId: () -> Long,
     val onSelectedTextSelectionChanged: (NovelSelectedTextSelection?) -> Unit,
     val onHighlightClicked: (Long) -> Unit,
+    val customJsRunNonce: Int,
+    val onCustomJsStatus: (Boolean, String?) -> Unit,
     val getWebViewInstance: () -> WebView?,
     val setWebViewInstance: (WebView?) -> Unit,
     val getWebProgressPercent: () -> Int,
@@ -5646,34 +5739,62 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
         textColor = params.appearance.textColor,
         backgroundColor = params.appearance.textBackground,
     )
+    val context = LocalContext.current
+    val useCascadeLayers = remember(context) { resolveUseCascadeLayers(context) }
     val paragraphSpacingCssUnits = state.readerSettings.paragraphSpacing
-    val styleFingerprint = buildWebReaderCssFingerprint(
-        chapterId = state.chapter.id,
-        paddingTop = paddingTop,
-        paddingBottom = paddingBottom,
-        paddingHorizontal = paddingHorizontal,
-        fontSizePx = state.readerSettings.fontSize,
-        lineHeightMultiplier = state.readerSettings.lineHeight,
-        paragraphSpacingPx = paragraphSpacingCssUnits,
-        textAlignCss = cssTextAlign,
-        firstLineIndentCss = cssFirstLineIndent,
-        textColorHex = currentTextColorCss,
-        backgroundHex = currentBackgroundCss,
-        appearanceMode = params.appearance.appearanceMode,
-        backgroundTexture = params.appearance.activeBackgroundTexture,
-        oledEdgeGradient = params.appearance.activeOledEdgeGradient && params.appearance.isDarkTheme,
-        backgroundImageIdentity = if (params.appearance.isBackgroundMode) {
-            params.appearance.backgroundModeIdentity
-        } else {
-            null
-        },
-        fontFamilyName = selectedFontFamily,
-        customCss = currentCustomCss,
-        textShadowCss = currentTextShadowCss,
-        forceBoldText = state.readerSettings.forceBoldText,
-        forceItalicText = state.readerSettings.forceItalicText,
-        bionicReadingEnabled = state.readerSettings.bionicReading,
-    )
+    val styleFingerprint = remember(
+        state.chapter.id,
+        paddingTop,
+        paddingBottom,
+        paddingHorizontal,
+        state.readerSettings.fontSize,
+        state.readerSettings.lineHeight,
+        paragraphSpacingCssUnits,
+        cssTextAlign,
+        cssFirstLineIndent,
+        currentTextColorCss,
+        currentBackgroundCss,
+        params.appearance.appearanceMode,
+        params.appearance.activeBackgroundTexture,
+        params.appearance.activeOledEdgeGradient,
+        params.appearance.isDarkTheme,
+        params.appearance.isBackgroundMode,
+        params.appearance.backgroundModeIdentity,
+        selectedFontFamily,
+        currentCustomCss,
+        currentTextShadowCss,
+        state.readerSettings.forceBoldText,
+        state.readerSettings.forceItalicText,
+        state.readerSettings.bionicReading,
+    ) {
+        buildWebReaderCssFingerprint(
+            chapterId = state.chapter.id,
+            paddingTop = paddingTop,
+            paddingBottom = paddingBottom,
+            paddingHorizontal = paddingHorizontal,
+            fontSizePx = state.readerSettings.fontSize,
+            lineHeightMultiplier = state.readerSettings.lineHeight,
+            paragraphSpacingPx = paragraphSpacingCssUnits,
+            textAlignCss = cssTextAlign,
+            firstLineIndentCss = cssFirstLineIndent,
+            textColorHex = currentTextColorCss,
+            backgroundHex = currentBackgroundCss,
+            appearanceMode = params.appearance.appearanceMode,
+            backgroundTexture = params.appearance.activeBackgroundTexture,
+            oledEdgeGradient = params.appearance.activeOledEdgeGradient && params.appearance.isDarkTheme,
+            backgroundImageIdentity = if (params.appearance.isBackgroundMode) {
+                params.appearance.backgroundModeIdentity
+            } else {
+                null
+            },
+            fontFamilyName = selectedFontFamily,
+            customCss = currentCustomCss,
+            textShadowCss = currentTextShadowCss,
+            forceBoldText = state.readerSettings.forceBoldText,
+            forceItalicText = state.readerSettings.forceItalicText,
+            bionicReadingEnabled = state.readerSettings.bionicReading,
+        )
+    }
     val webClientConfig = WebReaderClientConfig(
         chapterId = state.chapter.id,
         shouldEarlyRevealWebView = shouldUseEarlyWebViewReveal(state.html),
@@ -5709,6 +5830,8 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
         styleFingerprint = styleFingerprint,
         restoreProgressPercent = params.initialWebRestoreProgressPercent,
         chapterHighlights = params.chapterHighlightList,
+        isDarkTheme = params.appearance.isDarkTheme,
+        useCascadeLayers = useCascadeLayers,
     )
     val clientConfigRef = remember { AtomicReference(webClientConfig) }
     SideEffect {
@@ -5717,6 +5840,7 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
     val latestNextSelectionSessionId by rememberUpdatedState(params.nextSelectedTextSelectionSessionId)
     val latestOnSelectedTextSelectionChanged by rememberUpdatedState(params.onSelectedTextSelectionChanged)
     val latestOnHighlightClicked by rememberUpdatedState(params.onHighlightClicked)
+    val latestOnCustomJsStatus by rememberUpdatedState(params.onCustomJsStatus)
     val latestSwipeGesturesEnabled by rememberUpdatedState(state.readerSettings.swipeGestures)
     val latestSwipeToNextChapter by rememberUpdatedState(state.readerSettings.swipeToNextChapter)
     val latestSwipeToPrevChapter by rememberUpdatedState(state.readerSettings.swipeToPrevChapter)
@@ -5780,7 +5904,7 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
         }
     }
 
-    val webReaderDocumentTag: Any = state.chapter.id to state.html
+    val webReaderDocumentTag: Any = listOf(state.chapter.id, state.html, currentCustomJs, params.customJsRunNonce)
     AndroidView(
         modifier = Modifier.fillMaxSize(),
         factory = { factoryContext ->
@@ -5807,12 +5931,18 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                         null
                     },
                     fontFamilyName = selectedFontFamily,
-                    customCss = currentCustomCss,
+                    customCss = "",
                     textShadowCss = currentTextShadowCss,
                     forceBoldText = state.readerSettings.forceBoldText,
                     forceItalicText = state.readerSettings.forceItalicText,
+                    useCascadeLayers = useCascadeLayers,
                 ),
                 hideUntilReveal = params.shouldHideWebViewUntilReveal,
+                customCss = currentCustomCss,
+                isDarkTheme = params.appearance.isDarkTheme,
+                mode = "chapter",
+                useCascadeLayers = useCascadeLayers,
+                sanitizePluginJs = !state.enableJs,
             )
             val singleWebViewClient = object : WebViewClient() {
                 private var hasEarlyRevealedPage = false
@@ -5872,6 +6002,12 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     val config = clientConfigRef.get()
                     params.setWebViewPageReadyForAutoScroll(true)
+                    // Order: (1) system CSS + single-pass plugin inline sanitization ->
+                    //        (2) #tadami-custom-css ->
+                    //        (3) Custom JS (on clean DOM before text splitting) ->
+                    //        (4) Bionic Reading ->
+                    //        (5) Highlights ->
+                    //        (6) scroll restore & reveal.
                     view?.applyReaderCss(
                         fontFaceCss = config.fontFaceCss,
                         paddingTop = config.paddingTop,
@@ -5894,21 +6030,35 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                         forceBoldText = config.forceBoldText,
                         forceItalicText = config.forceItalicText,
                         bionicReadingEnabled = config.bionicReading,
+                        isDarkTheme = config.isDarkTheme,
+                        mode = "chapter",
+                        useCascadeLayers = config.useCascadeLayers,
+                        runBionicReading = false,
                     )
                     params.appliedWebCssFingerprintRef[0] = config.styleFingerprint
 
-                    view?.applyNovelHighlightsToPage(config.chapterHighlights)
-
-                    if (config.customJs.isNotEmpty()) {
+                    if (config.customJs.isNotBlank()) {
                         view?.evaluateJavascript(
-                            """
-                        (function() {
-                            ${config.customJs}
-                        })();
-                            """.trimIndent(),
+                            buildCustomJsRunnerScript(
+                                customJs = config.customJs,
+                                mode = "chapter",
+                                bridgeName = WEB_READER_SELECTION_BRIDGE_NAME,
+                                sectionIndex = -1,
+                                chapterId = config.chapterId,
+                            ),
                             null,
                         )
+                    } else {
+                        latestOnCustomJsStatus(true, null)
                     }
+
+                    val bionicJs = buildWebReaderBionicJavascript(config.bionicReading)
+                    view?.evaluateJavascript(
+                        if (bionicJs.isBlank()) buildWebReaderBionicResetJavascript() else bionicJs,
+                        null,
+                    )
+
+                    view?.applyNovelHighlightsToPage(config.chapterHighlights)
 
                     val targetRestorePercent = when {
                         params.scrollTargetPercentAfterReload[0] >= 0 -> {
@@ -6000,13 +6150,18 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                 params.setWebViewInstance(this)
                 setBackgroundColor(backgroundColor)
                 alpha = if (params.shouldHideWebViewUntilReveal) 0f else 1f
-                // This is the chapter WebView; book mode is served by its own host
-                // (NovelBookContentHost) and never mounts this view.
-                settings.javaScriptEnabled = shouldEnableJavaScriptInReaderWebView(
-                    pluginRequestsJavaScript = state.enableJs,
-                    bookModeEnabled = false,
-                )
+                // Chapter WebView always enables JS so reader bridge (CSS, reveal, highlights,
+                // Custom JS) works reliably; when plugin enableJs == false, plugin scripts/handlers
+                // are stripped by sanitizePluginHtmlForDisabledJs before loading.
+                settings.javaScriptEnabled = true
                 settings.domStorageEnabled = false
+                webChromeClient = object : android.webkit.WebChromeClient() {
+                    override fun onConsoleMessage(consoleMessage: android.webkit.ConsoleMessage?): Boolean {
+                        val message = consoleMessage?.message() ?: return false
+                        android.util.Log.i("NovelChapterWebView", message)
+                        return true
+                    }
+                }
                 registerWebReaderSelectionBridge(
                     selectionSessionIdProvider = { latestNextSelectionSessionId() },
                     onSelectedTextSelectionChanged = { selection ->
@@ -6014,6 +6169,9 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                     },
                     onHighlightClicked = { highlightId ->
                         latestOnHighlightClicked(highlightId)
+                    },
+                    onCustomJsStatus = { ok, errorMessage ->
+                        latestOnCustomJsStatus(ok, errorMessage)
                     },
                 )
 
@@ -6208,13 +6366,9 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                 webView.isTranslationEnabled = state.readerSettings.selectedTextTranslationEnabled
             }
             webView.setBackgroundColor(backgroundColor)
-            // Chapter WebView only; book mode never reaches this update block.
-            val jsEnabled = shouldEnableJavaScriptInReaderWebView(
-                pluginRequestsJavaScript = state.enableJs,
-                bookModeEnabled = false,
-            )
-            if (webView.settings.javaScriptEnabled != jsEnabled) {
-                webView.settings.javaScriptEnabled = jsEnabled
+            // Chapter WebView always keeps JS enabled for the reader bridge.
+            if (!webView.settings.javaScriptEnabled) {
+                webView.settings.javaScriptEnabled = true
             }
 
             if (webView.tag != webReaderDocumentTag) {
@@ -6248,15 +6402,21 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                         null
                     },
                     fontFamilyName = selectedFontFamily,
-                    customCss = currentCustomCss,
+                    customCss = "",
                     textShadowCss = currentTextShadowCss,
                     forceBoldText = state.readerSettings.forceBoldText,
                     forceItalicText = state.readerSettings.forceItalicText,
+                    useCascadeLayers = useCascadeLayers,
                 )
                 val initialWebViewHtml = buildInitialWebReaderHtml(
                     rawHtml = state.html,
                     readerCss = currentReaderCss,
                     hideUntilReveal = params.shouldHideWebViewUntilReveal && !seamlessInstantSwap,
+                    customCss = currentCustomCss,
+                    isDarkTheme = params.appearance.isDarkTheme,
+                    mode = "chapter",
+                    useCascadeLayers = useCascadeLayers,
+                    sanitizePluginJs = !state.enableJs,
                 )
                 if (isSeamlessChapterSwap) {
                     // Chapter switch — restore the saved progress position.
@@ -6346,6 +6506,9 @@ private fun NovelWebViewReaderContent(params: NovelWebViewReaderParams) {
                         bionicReadingEnabled = state.readerSettings.bionicReading,
                         preserveScrollFraction = params.webViewPageReadyForAutoScroll &&
                             !params.shouldRestoreWebScrollRef[0],
+                        isDarkTheme = params.appearance.isDarkTheme,
+                        mode = "chapter",
+                        useCascadeLayers = useCascadeLayers,
                     )
                     params.appliedWebCssFingerprintRef[0] = styleFingerprint
                 }
@@ -6885,4 +7048,6 @@ private data class WebReaderClientConfig(
     val styleFingerprint: String,
     val restoreProgressPercent: Int,
     val chapterHighlights: List<NovelHighlight>,
+    val isDarkTheme: Boolean = false,
+    val useCascadeLayers: Boolean = true,
 )

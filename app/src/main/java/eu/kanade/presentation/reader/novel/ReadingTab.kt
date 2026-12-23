@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.FormatAlignJustify
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +55,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.presentation.components.AuroraFrostCancel
+import eu.kanade.presentation.components.AuroraFrostConfirm
+import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.more.settings.widget.EditTextPreferenceWidget
 import eu.kanade.presentation.reader.settings.AuroraFieldLabel
 import eu.kanade.presentation.reader.settings.AuroraGlassSection
@@ -98,6 +100,9 @@ fun ReadingTab(
     currentWebViewActive: Boolean = false,
     currentPageReaderActive: Boolean = false,
     bookModeActive: Boolean = false,
+    lastCustomJsError: String? = null,
+    onDismissCustomJsError: () -> Unit = {},
+    onReRunCustomJs: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
@@ -1022,18 +1027,16 @@ fun ReadingTab(
         }
 
         renameTarget?.let { target ->
-            AlertDialog(
-                onDismissRequest = { renameTarget = null },
-                title = { Text(text = stringResource(AYMR.strings.editor_action_rename)) },
-                text = {
-                    TextField(
-                        value = renameInput,
-                        onValueChange = { renameInput = it },
-                        singleLine = true,
+            AuroraFrostDialog(
+                onDismiss = { renameTarget = null },
+                title = stringResource(AYMR.strings.editor_action_rename),
+                footer = {
+                    AuroraFrostCancel(
+                        label = stringResource(AYMR.strings.novel_reader_background_action_cancel),
+                        onClick = { renameTarget = null },
                     )
-                },
-                confirmButton = {
-                    TextButton(
+                    AuroraFrostConfirm(
+                        label = stringResource(AYMR.strings.editor_action_rename),
                         onClick = {
                             val renamed = renameNovelReaderCustomBackgroundItem(
                                 context = context,
@@ -1047,29 +1050,33 @@ fun ReadingTab(
                                 renameTarget = null
                             }
                         },
-                    ) {
-                        Text(text = stringResource(AYMR.strings.editor_action_rename))
-                    }
+                    )
                 },
-                dismissButton = {
-                    TextButton(onClick = { renameTarget = null }) {
-                        Text(text = stringResource(AYMR.strings.novel_reader_background_action_cancel))
-                    }
-                },
-            )
+            ) {
+                TextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
 
+        val hasCustomStylesOrScripts = settings.customCSS.isNotBlank() || settings.customJS.isNotBlank()
+        val isChapterPageModeActive = currentPageReaderActive && !bookModeActive
         val rendererAvailability = remember(
             currentPageReaderActive,
             currentWebViewActive,
             settings.bionicReading,
             bookModeActive,
+            hasCustomStylesOrScripts,
         ) {
             resolveRendererSettingsAvailability(
                 pageReaderEnabled = currentPageReaderActive,
                 showWebView = currentWebViewActive,
                 bionicReadingEnabled = settings.bionicReading,
                 bookModeEnabled = bookModeActive,
+                hasCustomStylesOrScripts = hasCustomStylesOrScripts,
             )
         }
 
@@ -1108,31 +1115,32 @@ fun ReadingTab(
                     )
                 },
             )
-            EditTextPreferenceWidget(
+            NovelCustomCodePreferenceRow(
                 title = stringResource(AYMR.strings.novel_reader_custom_css),
-                subtitle = stringResource(AYMR.strings.novel_reader_custom_css_hint),
-                icon = null,
                 value = settings.customCSS,
-                onConfirm = {
+                kind = NovelCustomCodeKind.CSS,
+                scopeKey = if (overrideEnabled) "source:$sourceId:css" else "global:css",
+                isSourceOverride = overrideEnabled,
+                isChapterPageModeActive = isChapterPageModeActive,
+                webViewActive = currentWebViewActive || bookModeActive,
+                onSave = {
                     update(it, { o, v -> o.copy(customCSS = v) }, { preferences.customCSS().set(it) })
-                    true
                 },
-                singleLine = false,
-                canBeBlank = true,
-                formatSubtitle = false,
             )
-            EditTextPreferenceWidget(
+            NovelCustomCodePreferenceRow(
                 title = stringResource(AYMR.strings.novel_reader_custom_js),
-                subtitle = stringResource(AYMR.strings.novel_reader_custom_js_hint),
-                icon = null,
                 value = settings.customJS,
-                onConfirm = {
+                kind = NovelCustomCodeKind.JS,
+                scopeKey = if (overrideEnabled) "source:$sourceId:js" else "global:js",
+                isSourceOverride = overrideEnabled,
+                isChapterPageModeActive = isChapterPageModeActive,
+                webViewActive = currentWebViewActive || bookModeActive,
+                lastJsError = lastCustomJsError,
+                onDismissJsError = onDismissCustomJsError,
+                onSave = {
                     update(it, { o, v -> o.copy(customJS = v) }, { preferences.customJS().set(it) })
-                    true
+                    onReRunCustomJs()
                 },
-                singleLine = false,
-                canBeBlank = true,
-                formatSubtitle = false,
             )
         }
     }
@@ -1150,6 +1158,8 @@ private fun resolveRendererSettingSubtitle(
             stringResource(AYMR.strings.novel_reader_renderer_disabled_webview_summary)
         RendererSettingDisableReason.BIONIC_READING ->
             stringResource(AYMR.strings.novel_reader_renderer_disabled_bionic_summary)
+        RendererSettingDisableReason.CUSTOM_STYLES ->
+            stringResource(AYMR.strings.novel_reader_renderer_disabled_custom_styles_summary)
         null -> null
     }
     return if (reasonText != null) "$baseSubtitle\n$reasonText" else baseSubtitle

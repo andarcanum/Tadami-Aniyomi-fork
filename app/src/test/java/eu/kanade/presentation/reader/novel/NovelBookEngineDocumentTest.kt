@@ -35,7 +35,7 @@ class NovelBookEngineDocumentTest {
         html shouldNotContain "body { column-width:"
         // Both flows wrap their content in a section element: it is what lets a position be
         // expressed as (section, offset) and what the stitching addresses.
-        html shouldContain "class=\"an-book-section\""
+        html shouldContain "class=\"an-book-section tadami-chapter\""
     }
 
     @Test
@@ -175,7 +175,7 @@ class NovelBookEngineDocumentTest {
         )
 
         html shouldContain
-            "<section class=\"an-book-section\" data-an-index=\"7\" data-an-chapter=\"91\">"
+            "<section class=\"an-book-section tadami-chapter\" data-an-index=\"7\" data-an-chapter=\"91\">"
         html shouldContain ".an-book-section {"
         html shouldContain "appendSection: appendSection"
         html shouldContain "prependSection: prependSection"

@@ -43,6 +43,10 @@ internal class NovelBookWebViewRenderer(
     private val onDocumentMeasured: (Int, Long, Int) -> Unit = { _, _, _ -> },
     private val onScrollBoundary: (Boolean) -> Unit = {},
     private val readerCss: () -> String = { "" },
+    private val customCss: () -> String = { "" },
+    private val customJs: () -> String = { "" },
+    private val isDarkTheme: () -> Boolean = { false },
+    private val onCustomJsStatus: (Boolean, String?) -> Unit = { _, _ -> },
     private val resolveResource: (String) -> WebResourceResponse? = { null },
     private val operationTimeoutMillis: Long = DEFAULT_OPERATION_TIMEOUT_MILLIS,
 ) : NovelBookEngineRenderer {
@@ -163,6 +167,10 @@ internal class NovelBookWebViewRenderer(
             flow = flow,
             documentGeneration = generation,
             readerCss = readerCss(),
+            customCss = customCss(),
+            customJs = customJs(),
+            isDarkTheme = isDarkTheme(),
+            useCascadeLayers = resolveUseCascadeLayers(webView.context),
         )
         withContext(Dispatchers.Main.immediate) {
             webView.loadDataWithBaseURL(
@@ -242,7 +250,8 @@ internal class NovelBookWebViewRenderer(
         location: NovelBookLocation,
     ): NovelBookPageTurnResult = evaluatePageTurn(
         "window.__anBookEngine && window.__anBookEngine.applyReaderCss(" +
-            "${JsonPrimitive(css)}, ${location.sectionIndex}, ${location.charOffset})",
+            "${JsonPrimitive(css)}, ${location.sectionIndex}, ${location.charOffset}, " +
+            "${JsonPrimitive(customCss())}, ${JsonPrimitive(if (isDarkTheme()) "dark" else "light")})",
     )
 
     suspend fun close() {
@@ -366,6 +375,17 @@ internal class NovelBookWebViewRenderer(
             webView.post {
                 if (generation == activeGeneration) {
                     onScrollBoundary(forward)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun onCustomJsStatus(generation: Long, ok: Boolean, errorMessage: String?) {
+            if (generation != activeGeneration) return
+            val cleaned = errorMessage?.takeIf { !ok && it.isNotBlank() }
+            webView.post {
+                if (generation == activeGeneration) {
+                    onCustomJsStatus(ok, cleaned)
                 }
             }
         }

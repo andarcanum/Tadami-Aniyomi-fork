@@ -442,6 +442,7 @@ internal fun shouldStartInWebView(
     contentBlocksCount: Int,
     richContentUnsupportedFeaturesDetected: Boolean,
     bookModeEnabled: Boolean = false,
+    hasCustomStylesOrScripts: Boolean = false,
 ): Boolean {
     // Book mode renders through the book engine (NovelBookReader), which owns its own WebView for
     // both the scrolled and the paged flow, so the legacy reader WebView must stay off. In book
@@ -450,6 +451,7 @@ internal fun shouldStartInWebView(
     if (bookModeEnabled) return false
     if (contentBlocksCount <= 0) return true
     if (pageReaderEnabled) return false
+    if (hasCustomStylesOrScripts) return true
     if (richNativeRendererExperimentalEnabled && richContentUnsupportedFeaturesDetected) return true
     return preferWebViewRenderer
 }
@@ -462,6 +464,7 @@ internal fun syncShowWebViewWithReaderSettings(
     contentBlocksCount: Int,
     richContentUnsupportedFeaturesDetected: Boolean,
     bookModeEnabled: Boolean = false,
+    hasCustomStylesOrScripts: Boolean = false,
 ): Boolean {
     val expectedShowWebView = shouldStartInWebView(
         preferWebViewRenderer = preferWebViewRenderer,
@@ -470,6 +473,7 @@ internal fun syncShowWebViewWithReaderSettings(
         contentBlocksCount = contentBlocksCount,
         richContentUnsupportedFeaturesDetected = richContentUnsupportedFeaturesDetected,
         bookModeEnabled = bookModeEnabled,
+        hasCustomStylesOrScripts = hasCustomStylesOrScripts,
     )
     return if (currentShowWebView == expectedShowWebView) {
         currentShowWebView
@@ -585,9 +589,11 @@ internal fun shouldUseRichNativeScrollRenderer(
     bionicReadingEnabled: Boolean,
     richContentBlocks: List<NovelRichContentBlock>,
     richContentUnsupportedFeaturesDetected: Boolean,
+    hasCustomStylesOrScripts: Boolean = false,
 ): Boolean {
     if (!richNativeRendererExperimentalEnabled) return false
     if (showWebView || usePageReader || bionicReadingEnabled) return false
+    if (hasCustomStylesOrScripts) return false
     if (richContentUnsupportedFeaturesDetected) return false
     return richContentBlocks.isNotEmpty()
 }

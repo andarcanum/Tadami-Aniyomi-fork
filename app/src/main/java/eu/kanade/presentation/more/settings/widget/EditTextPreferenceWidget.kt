@@ -56,7 +56,7 @@ fun EditTextPreferenceWidget(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     enabled: Boolean = true,
 ) {
-    var isDialogShown by remember { mutableStateOf(false) }
+    var isDialogShown by rememberSaveable { mutableStateOf(false) }
 
     TextPreferenceWidget(
         title = title,
@@ -152,18 +152,7 @@ fun EditTextPreferenceWidget(
         } else {
             AlertDialog(
                 onDismissRequest = onDismissRequest,
-                title = {
-                    Column {
-                        Text(text = title)
-                        if (dialogSubtitle != null) {
-                            Text(
-                                text = dialogSubtitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = settingsSubtitleColor(),
-                            )
-                        }
-                    }
-                },
+                title = { Text(text = title) },
                 text = { fieldContent() },
                 properties = DialogProperties(
                     usePlatformDefaultWidth = true,

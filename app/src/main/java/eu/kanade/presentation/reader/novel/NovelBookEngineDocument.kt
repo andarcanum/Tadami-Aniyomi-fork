@@ -2,6 +2,47 @@ package eu.kanade.presentation.reader.novel
 
 import eu.kanade.tachiyomi.ui.reader.novel.NovelBookDocument
 import eu.kanade.tachiyomi.ui.reader.novel.NovelBookEngineFlow
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.math.floor
+
+internal data class PagedPaddingClampResult(
+    val padTop: Int,
+    val padBottom: Int,
+    val padLeft: Int,
+    val padRight: Int,
+    val clampedVertical: Boolean,
+    val clampedHorizontal: Boolean,
+)
+
+internal fun clampPagedPaddingPx(
+    width: Int,
+    height: Int,
+    padTop: Int,
+    padBottom: Int,
+    padLeft: Int,
+    padRight: Int,
+    minUsablePx: Int = 120,
+    maxEdgeFraction: Float = 0.35f,
+): PagedPaddingClampResult {
+    val safeW = width.coerceAtLeast(1)
+    val safeH = height.coerceAtLeast(1)
+    val maxVert = floor(safeH * maxEdgeFraction).toInt()
+    val maxHoriz = floor(safeW * maxEdgeFraction).toInt()
+    val clampedVertical = (safeH - padTop - padBottom) < minUsablePx
+    val clampedHorizontal = (safeW - padLeft - padRight) < minUsablePx
+    val outTop = if (clampedVertical) padTop.coerceAtMost(maxVert).coerceAtLeast(0) else padTop
+    val outBottom = if (clampedVertical) padBottom.coerceAtMost(maxVert).coerceAtLeast(0) else padBottom
+    val outLeft = if (clampedHorizontal) padLeft.coerceAtMost(maxHoriz).coerceAtLeast(0) else padLeft
+    val outRight = if (clampedHorizontal) padRight.coerceAtMost(maxHoriz).coerceAtLeast(0) else padRight
+    return PagedPaddingClampResult(
+        padTop = outTop,
+        padBottom = outBottom,
+        padLeft = outLeft,
+        padRight = outRight,
+        clampedVertical = clampedVertical,
+        clampedHorizontal = clampedHorizontal,
+    )
+}
 
 /** Builds the isolated section document used by the dedicated book renderer. */
 internal fun buildNovelBookEngineDocumentHtml(
@@ -9,7 +50,21 @@ internal fun buildNovelBookEngineDocumentHtml(
     flow: NovelBookEngineFlow,
     documentGeneration: Long = 0L,
     readerCss: String = "",
+    customCss: String = "",
+    customJs: String = "",
+    isDarkTheme: Boolean = false,
+    useCascadeLayers: Boolean = true,
 ): String {
+    val tadamiMode = if (flow == NovelBookEngineFlow.PAGINATED) "book-paginated" else "book-scrolled"
+    val tadamiTheme = if (isDarkTheme) "dark" else "light"
+    val quotedCustomJs = JsonPrimitive(customJs).toString()
+        .replace("</", "<\\/")
+        .replace("<!--", "<\\!--")
+    val quotedTadamiMode = JsonPrimitive(tadamiMode).toString()
+    val preparedHtml = isolatePluginStylesInCascadeLayer(
+        rawHtml = document.html,
+        useCascadeLayers = useCascadeLayers,
+    )
     val flowCss = when (flow) {
         NovelBookEngineFlow.PAGINATED -> """
             #an-book-viewport {
@@ -109,9 +164,9 @@ internal fun buildNovelBookEngineDocumentHtml(
     }
     // Both flows stitch chapters together now, so both wrap their content in a section element: it
     // is what lets a position be expressed as (section, offset) and what the stitching addresses.
-    val sectionMarkup = "<section class=\"an-book-section\" " +
+    val sectionMarkup = "<section class=\"an-book-section tadami-chapter\" " +
         "data-an-index=\"${document.sectionIndex}\" " +
-        "data-an-chapter=\"${document.chapterId}\">${document.html}</section>"
+        "data-an-chapter=\"${document.chapterId}\">$preparedHtml</section>"
     val engineScript = """
         <script>
           (function() {
@@ -173,12 +228,28 @@ internal fun buildNovelBookEngineDocumentHtml(
             const applyPagedGeometry = function() {
               if (!isPaginated) return;
               const style = window.getComputedStyle(content);
-              const padLeft = parseFloat(style.paddingLeft) || 0;
-              const padRight = parseFloat(style.paddingRight) || 0;
-              const padTop = parseFloat(style.paddingTop) || 0;
-              const padBottom = parseFloat(style.paddingBottom) || 0;
+              let padLeft = parseFloat(style.paddingLeft) || 0;
+              let padRight = parseFloat(style.paddingRight) || 0;
+              let padTop = parseFloat(style.paddingTop) || 0;
+              let padBottom = parseFloat(style.paddingBottom) || 0;
               const width = Math.max(1, viewport.clientWidth || window.innerWidth || 1);
               const height = Math.max(1, viewport.clientHeight || window.innerHeight || 1);
+              if (height - padTop - padBottom < 120) {
+                const maxV = Math.floor(height * 0.35);
+                padTop = Math.max(0, Math.min(padTop, maxV));
+                padBottom = Math.max(0, Math.min(padBottom, maxV));
+                setImportant(content, 'padding-top', padTop + 'px');
+                setImportant(content, 'padding-bottom', padBottom + 'px');
+                console.log('an-book-pad-clamped axis=vertical top=' + padTop + ' bottom=' + padBottom + ' h=' + height);
+              }
+              if (width - padLeft - padRight < 120) {
+                const maxH = Math.floor(width * 0.35);
+                padLeft = Math.max(0, Math.min(padLeft, maxH));
+                padRight = Math.max(0, Math.min(padRight, maxH));
+                setImportant(content, 'padding-left', padLeft + 'px');
+                setImportant(content, 'padding-right', padRight + 'px');
+                console.log('an-book-pad-clamped axis=horizontal left=' + padLeft + ' right=' + padRight + ' w=' + width);
+              }
               pageColumn = Math.max(1, width - padLeft - padRight);
               pageGap = Math.max(0, padLeft + padRight);
               pagePitch = pageColumn + pageGap;
@@ -1035,16 +1106,49 @@ internal fun buildNovelBookEngineDocumentHtml(
                 images[index].addEventListener('error', fix, { once: true });
               }
             };
+            const CUSTOM_JS_CODE = $quotedCustomJs;
+            const runCustomJs = function(targetSection) {
+              const secIdx = targetSection ? Number(targetSection.getAttribute('data-an-index')) : -1;
+              const chapId = targetSection ? Number(targetSection.getAttribute('data-an-chapter')) : -1;
+              const ctx = {
+                mode: $quotedTadamiMode,
+                section: isFinite(secIdx) ? secIdx : -1,
+                chapterId: isFinite(chapId) ? chapId : -1,
+                element: targetSection || content
+              };
+              window.tadami = ctx;
+              if (targetSection && typeof CustomEvent === 'function') {
+                try {
+                  document.dispatchEvent(new CustomEvent('tadami:section-mounted', { detail: ctx }));
+                } catch (_) {}
+              }
+              if (!CUSTOM_JS_CODE || !CUSTOM_JS_CODE.trim()) return;
+              try {
+                const fn = new Function('tadami', CUSTOM_JS_CODE);
+                fn(ctx);
+                if (window.AnBookNative && typeof window.AnBookNative.onCustomJsStatus === 'function') {
+                  window.AnBookNative.onCustomJsStatus(documentGeneration, true, '');
+                }
+              } catch (e) {
+                const msg = String((e && (e.stack || e.message)) || e);
+                if (window.AnBookNative && typeof window.AnBookNative.onCustomJsStatus === 'function') {
+                  window.AnBookNative.onCustomJsStatus(documentGeneration, false, msg);
+                }
+                console.error('tadami-custom-js-error: ' + msg);
+              }
+            };
             const appendSection = function(sectionIndex, chapterId, html) {
               if (sectionNodeAt(sectionIndex)) return true;
               const anchor = isPaginated ? locationAtViewportStart() : null;
               const node = buildSectionNode(sectionIndex, chapterId, html);
+              node.classList.add('tadami-chapter');
               // The paged flow measures its column count from a sentinel that has to stay last.
               if (sentinel && sentinel.parentNode === content) {
                 content.insertBefore(node, sentinel);
               } else {
                 content.appendChild(node);
               }
+              runCustomJs(node);
               restorePagedAnchor(anchor);
               holdPositionWhileLoading(node);
               reportSectionMeasured(node);
@@ -1056,8 +1160,10 @@ internal fun buildNovelBookEngineDocumentHtml(
               if (sectionNodeAt(sectionIndex)) return true;
               const anchor = isPaginated ? locationAtViewportStart() : null;
               const node = buildSectionNode(sectionIndex, chapterId, html);
+              node.classList.add('tadami-chapter');
               const before = viewport.scrollHeight;
               content.insertBefore(node, content.firstChild);
+              runCustomJs(node);
               if (isPaginated) {
                 // Every column shifted right by the inserted chapter, so the page index is restored
                 // from the locator rather than patched with a pixel delta.
@@ -1080,7 +1186,9 @@ internal fun buildNovelBookEngineDocumentHtml(
                 node.getBoundingClientRect().top < viewport.getBoundingClientRect().top;
               const before = viewport.scrollHeight;
               const fresh = buildSectionNode(sectionIndex, chapterId, html);
+              fresh.classList.add('tadami-chapter');
               node.parentNode.replaceChild(fresh, node);
+              runCustomJs(fresh);
               if (isPaginated) {
                 restorePagedAnchor(anchor);
               } else {
@@ -1146,6 +1254,7 @@ internal fun buildNovelBookEngineDocumentHtml(
                 });
               })
               .then(function() {
+                runCustomJs(currentSectionNode());
                 applyPagedGeometry();
                 if (isValidViewportBox()) {
                   settledViewportWidth = viewport.clientWidth;
@@ -1392,7 +1501,10 @@ internal fun buildNovelBookEngineDocumentHtml(
               // rendered book and landed the reader at the top of the chapter. Swapping the text of
               // one style element keeps the document alive; the position is then re-resolved from
               // the locator, because new type metrics mean new columns and new scroll offsets.
-              applyReaderCss: function(css, sectionIndex, charOffset) {
+              applyReaderCss: function(css, sectionIndex, charOffset, customCss, theme) {
+                if (typeof theme === 'string' && theme) {
+                  document.documentElement.setAttribute('data-tadami-theme', theme);
+                }
                 // Reader flushes a relocated page-start before forwarding CSS. During reflow that
                 // report may be 0 while the original text lies partway into the new first page.
                 // Capture before changing CSS, and do not replace the preserved locator with it.
@@ -1403,6 +1515,17 @@ internal fun buildNovelBookEngineDocumentHtml(
                     : settledAnchor || locationAtViewportStart());
                 const element = document.getElementById('an-book-reader-css');
                 if (element) element.textContent = typeof css === 'string' ? css : '';
+                if (typeof customCss === 'string') {
+                  let customEl = document.getElementById('$WEB_READER_CUSTOM_STYLE_ELEMENT_ID');
+                  if (!customEl) {
+                    customEl = document.createElement('style');
+                    customEl.id = '$WEB_READER_CUSTOM_STYLE_ELEMENT_ID';
+                    document.head.appendChild(customEl);
+                  } else if (document.head.lastElementChild !== customEl) {
+                    document.head.appendChild(customEl);
+                  }
+                  customEl.textContent = customCss;
+                }
                 reflowViewport(anchor);
                 return relocate();
               }
@@ -1410,16 +1533,22 @@ internal fun buildNovelBookEngineDocumentHtml(
           })();
         </script>
     """.trimIndent()
+    val layersStyleTag = if (useCascadeLayers) {
+        "<style id=\"__an_reader_layers__\">@layer $WEB_READER_CASCADE_LAYER_PLUGIN, $WEB_READER_CASCADE_LAYER_READER;</style>"
+    } else {
+        ""
+    }
     return """
         <!doctype html>
-        <html id="an-book-root" data-an-book-flow="${flow.name.lowercase()}">
+        <html id="an-book-root" data-an-book-flow="${flow.name.lowercase()}" data-tadami-mode="$tadamiMode" data-tadami-theme="$tadamiTheme">
         <head>
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+          $layersStyleTag
           <!-- Reader styles live alone in this element so a setting change can replace them without
                rebuilding the document. It stays ahead of the layout rules below, which keep the
                same authority over the book geometry as before. -->
-          <style id="an-book-reader-css">$readerCss</style>
+          <style id="an-book-reader-css">${escapeCssForInlineStyleTag(readerCss)}</style>
           <style>
             html, body {
               box-sizing: border-box;
@@ -1444,10 +1573,11 @@ internal fun buildNovelBookEngineDocumentHtml(
               display: none !important;
             }
           </style>
+          <style id="$WEB_READER_CUSTOM_STYLE_ELEMENT_ID">${escapeCssForInlineStyleTag(customCss)}</style>
         </head>
         <body data-an-section="${document.sectionIndex}" data-an-chapter="${document.chapterId}">
-          <main id="an-book-viewport">
-            <article id="an-book-content">$sectionMarkup</article>
+          <main id="an-book-viewport" class="tadami-reader-viewport">
+            <article id="an-book-content" class="tadami-reader-content">$sectionMarkup</article>
           </main>
           $engineScript
         </body>

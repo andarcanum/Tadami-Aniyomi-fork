@@ -78,6 +78,7 @@ internal enum class RendererSettingDisableReason {
     PAGE_MODE,
     WEBVIEW_ACTIVE,
     BIONIC_READING,
+    CUSTOM_STYLES,
 }
 
 internal data class RendererSettingsAvailability(
@@ -92,9 +93,12 @@ internal fun resolveRendererSettingsAvailability(
     showWebView: Boolean,
     bionicReadingEnabled: Boolean,
     bookModeEnabled: Boolean = false,
+    hasCustomStylesOrScripts: Boolean = false,
 ): RendererSettingsAvailability {
     val preferWebViewReason = if (pageReaderEnabled) RendererSettingDisableReason.PAGE_MODE else null
     val richNativeReason = when {
+        hasCustomStylesOrScripts && (bookModeEnabled || !pageReaderEnabled) ->
+            RendererSettingDisableReason.CUSTOM_STYLES
         bookModeEnabled -> RendererSettingDisableReason.WEBVIEW_ACTIVE
         showWebView && !bookModeEnabled -> RendererSettingDisableReason.WEBVIEW_ACTIVE
         bionicReadingEnabled -> RendererSettingDisableReason.BIONIC_READING
