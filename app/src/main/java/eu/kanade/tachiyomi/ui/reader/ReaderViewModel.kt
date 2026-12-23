@@ -1518,6 +1518,9 @@ class ReaderViewModel @JvmOverloads constructor(
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
             null
+        } catch (e: LinkageError) {
+            logcat(LogPriority.ERROR, e) { "Incompatible extension in getChapterUrl(${source.name})" }
+            null
         }
     }
 

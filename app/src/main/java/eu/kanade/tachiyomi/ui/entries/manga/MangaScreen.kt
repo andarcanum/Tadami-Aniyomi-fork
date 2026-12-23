@@ -138,8 +138,12 @@ class MangaScreen(
                     withIOContext {
                         assistUrl = getMangaUrl(screenModel.manga, screenModel.source)
                     }
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e) { "Failed to get manga URL" }
+                } catch (e: LinkageError) {
+                    logcat(LogPriority.ERROR, e) { "Incompatible extension while getting manga URL" }
                 }
             }
         }
@@ -483,6 +487,9 @@ class MangaScreen(
         return try {
             normalizeMangaWebUrl(source.getMangaUrl(manga.toSManga()))
         } catch (e: Exception) {
+            null
+        } catch (e: LinkageError) {
+            logcat(LogPriority.ERROR, e) { "Incompatible extension in getMangaUrl(${source.name})" }
             null
         }
     }

@@ -1248,6 +1248,8 @@ class NovelScreenModel(
                         updateSuccessState { it.copy(bookBuildProgress = progress) }
                     },
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Local book artifact build failed for novel=$novelId" }
                 // Surface the failure instead of silently leaving the screen without a book.
@@ -1320,6 +1322,8 @@ class NovelScreenModel(
                     }
                     eu.kanade.tachiyomi.data.book.novel.NovelBookBuildOutcome.NothingToBuild -> Unit
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Novel book build failed for novel=$novelId" }
             } finally {
@@ -1376,6 +1380,8 @@ class NovelScreenModel(
                     }
                     eu.kanade.tachiyomi.data.book.novel.NovelBookBuildOutcome.NothingToBuild -> Unit
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Novel book append failed for novel=$novelId" }
             } finally {
@@ -2988,6 +2994,8 @@ class NovelScreenModel(
                 translationQueueManager.addToQueue(listOf(chapterId), state.novel.id)
                 val appContext = Injekt.get<Application>()
                 TranslationJob.runImmediately(appContext)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 snackbarHostState.showSnackbar(
                     message = "${context.stringResource(MR.strings.snackbar_translation_start_error)} ${e.message}",

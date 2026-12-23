@@ -67,8 +67,10 @@ class BackupNotifier(
         return builder
     }
 
-    fun showBackupError(error: String?) {
-        context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
+    fun showBackupError(error: String?, cancelProgress: Boolean = true) {
+        if (cancelProgress) {
+            context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
+        }
 
         with(completeNotificationBuilder) {
             setContentTitle(context.stringResource(MR.strings.creating_backup_error))
@@ -78,13 +80,19 @@ class BackupNotifier(
         }
     }
 
-    fun showBackupComplete(location: String) {
+    fun showBackupComplete(location: String, cancelProgress: Boolean = true) {
         val file = UniFile.fromUri(context, location.toUri())
-        showBackupComplete(file, location)
+        showBackupComplete(file, location, cancelProgress = cancelProgress)
     }
 
-    fun showBackupComplete(file: UniFile?, fallbackLocation: String? = null) {
-        context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
+    fun showBackupComplete(
+        file: UniFile?,
+        fallbackLocation: String? = null,
+        cancelProgress: Boolean = true,
+    ) {
+        if (cancelProgress) {
+            context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
+        }
 
         with(completeNotificationBuilder) {
             setContentTitle(context.stringResource(MR.strings.backup_created))

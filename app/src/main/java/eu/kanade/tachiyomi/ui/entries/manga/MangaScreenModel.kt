@@ -852,6 +852,7 @@ class MangaScreenModel(
                     }
                 }
             } catch (e: Throwable) {
+                if (e is kotlin.coroutines.cancellation.CancellationException) throw e
                 handleSourceFetchError(state, e)
                 return
             }
@@ -902,12 +903,14 @@ class MangaScreenModel(
                 )
             }
         } catch (e: Throwable) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             handleSourceFetchError(state, e)
         }
     }
 
     /** Shared failure handling for the source fetches: auth prompt, or a snackbar with the reason. */
     private fun handleSourceFetchError(state: State.Success, e: Throwable) {
+        if (e is kotlin.coroutines.cancellation.CancellationException) throw e
         // Ignore early hints "errors" that aren't handled by OkHttp
         if (e is HttpException && e.code == 103) return
 
@@ -994,6 +997,7 @@ class MangaScreenModel(
                 it.copy(isMetadataLoading = false)
             }
         } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             logcat(LogPriority.ERROR, e) { "Failed to load manga metadata for manga $mangaId" }
             val error = when {
                 e.isNotAuthenticatedError() -> MetadataLoadError.NotAuthenticated
@@ -1433,6 +1437,7 @@ class MangaScreenModel(
                 )
             }
         } catch (e: Throwable) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             val formattedMessage = e.formattedMessage(context)
             if (isAuthenticationError(e, formattedMessage)) {
                 updateSuccessState {
@@ -1785,7 +1790,6 @@ class MangaScreenModel(
                             it.copy(deletionProgress = State.Success.ChapterDeletionProgress(done, total))
                         }
                     }
-                    updateSuccessState { it.copy(deletionProgress = null) }
                     runCatching {
                         snackbarHostState.showSnackbar(
                             message = context.stringResource(AYMR.strings.novel_delete_downloaded_done, deleted),
@@ -1793,8 +1797,10 @@ class MangaScreenModel(
                     }
                 }
             } catch (e: Throwable) {
-                updateSuccessState { it.copy(deletionProgress = null) }
+                if (e is kotlin.coroutines.cancellation.CancellationException) throw e
                 logcat(LogPriority.ERROR, e)
+            } finally {
+                updateSuccessState { it.copy(deletionProgress = null) }
             }
         }
     }

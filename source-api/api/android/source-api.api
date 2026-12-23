@@ -2345,6 +2345,7 @@ public final class eu/kanade/tachiyomi/source/ConfigurableSource$DefaultImpls {
 	public static fun getMangaUpdate (Leu/kanade/tachiyomi/source/ConfigurableSource;Leu/kanade/tachiyomi/source/model/SManga;Ljava/util/List;ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getPageList (Leu/kanade/tachiyomi/source/ConfigurableSource;Leu/kanade/tachiyomi/source/model/SChapter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getSourcePreferences (Leu/kanade/tachiyomi/source/ConfigurableSource;)Landroid/content/SharedPreferences;
+	public static fun getSupportsLatest (Leu/kanade/tachiyomi/source/ConfigurableSource;)Z
 	public static fun isNovelSource (Leu/kanade/tachiyomi/source/ConfigurableSource;)Z
 }
 
@@ -2378,6 +2379,7 @@ public final class eu/kanade/tachiyomi/source/MangaSource$DefaultImpls {
 	public static fun getMangaDetails (Leu/kanade/tachiyomi/source/MangaSource;Leu/kanade/tachiyomi/source/model/SManga;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getMangaUpdate (Leu/kanade/tachiyomi/source/MangaSource;Leu/kanade/tachiyomi/source/model/SManga;Ljava/util/List;ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getPageList (Leu/kanade/tachiyomi/source/MangaSource;Leu/kanade/tachiyomi/source/model/SChapter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun getSupportsLatest (Leu/kanade/tachiyomi/source/MangaSource;)Z
 	public static fun isNovelSource (Leu/kanade/tachiyomi/source/MangaSource;)Z
 }
 
@@ -2394,11 +2396,15 @@ public final class eu/kanade/tachiyomi/source/NovelSource$DefaultImpls {
 	public static fun getLang (Leu/kanade/tachiyomi/source/NovelSource;)Ljava/lang/String;
 	public static fun getMangaDetails (Leu/kanade/tachiyomi/source/NovelSource;Leu/kanade/tachiyomi/source/model/SManga;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getPageList (Leu/kanade/tachiyomi/source/NovelSource;Leu/kanade/tachiyomi/source/model/SChapter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun getSupportsLatest (Leu/kanade/tachiyomi/source/NovelSource;)Z
 	public static fun isNovelSource (Leu/kanade/tachiyomi/source/NovelSource;)Z
 }
 
 public final class eu/kanade/tachiyomi/source/NovelSourceKt {
 	public static final fun isNovelSource (Leu/kanade/tachiyomi/source/Source;)Z
+}
+
+public abstract interface class eu/kanade/tachiyomi/source/RateLimited {
 }
 
 public abstract interface class eu/kanade/tachiyomi/source/Source {
@@ -2413,6 +2419,7 @@ public abstract interface class eu/kanade/tachiyomi/source/Source {
 	public fun getMangaDetails (Leu/kanade/tachiyomi/source/model/SManga;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public abstract fun getName ()Ljava/lang/String;
 	public fun getPageList (Leu/kanade/tachiyomi/source/model/SChapter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public fun getSupportsLatest ()Z
 	public fun isNovelSource ()Z
 }
 
@@ -2426,6 +2433,7 @@ public final class eu/kanade/tachiyomi/source/Source$DefaultImpls {
 	public static fun getLang (Leu/kanade/tachiyomi/source/Source;)Ljava/lang/String;
 	public static fun getMangaDetails (Leu/kanade/tachiyomi/source/Source;Leu/kanade/tachiyomi/source/model/SManga;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getPageList (Leu/kanade/tachiyomi/source/Source;Leu/kanade/tachiyomi/source/model/SChapter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun getSupportsLatest (Leu/kanade/tachiyomi/source/Source;)Z
 	public static fun isNovelSource (Leu/kanade/tachiyomi/source/Source;)Z
 }
 
@@ -2894,6 +2902,7 @@ public final class eu/kanade/tachiyomi/source/online/ResolvableSource$DefaultImp
 	public static fun getMangaDetails (Leu/kanade/tachiyomi/source/online/ResolvableSource;Leu/kanade/tachiyomi/source/model/SManga;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getMangaUpdate (Leu/kanade/tachiyomi/source/online/ResolvableSource;Leu/kanade/tachiyomi/source/model/SManga;Ljava/util/List;ZZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
 	public static fun getPageList (Leu/kanade/tachiyomi/source/online/ResolvableSource;Leu/kanade/tachiyomi/source/model/SChapter;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static fun getSupportsLatest (Leu/kanade/tachiyomi/source/online/ResolvableSource;)Z
 	public static fun isNovelSource (Leu/kanade/tachiyomi/source/online/ResolvableSource;)Z
 }
 

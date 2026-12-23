@@ -17,6 +17,16 @@ import java.lang.reflect.Modifier
 class KeiyoushiAppSupportAbiTest {
 
     @Test
+    fun `Source supportsLatest default and RateLimited marker exist`() {
+        val method = eu.kanade.tachiyomi.source.Source::class.java.getMethod("getSupportsLatest")
+        method.returnType shouldBe Boolean::class.javaPrimitiveType
+        method.isDefault.shouldBeTrue()
+
+        val rateLimited = eu.kanade.tachiyomi.source.RateLimited::class.java
+        rateLimited.isInterface.shouldBeTrue()
+    }
+
+    @Test
     fun `SManga rating matches tachiyomix 1_7 ABI`() {
         val getter = SManga::class.java.getMethod("getRating")
         val setter = SManga::class.java.getMethod("setRating", SManga.Rating::class.java)

@@ -952,6 +952,7 @@ class AnimeScreenModel(
                 )
             }
         } catch (e: Throwable) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             // Ignore early hints "errors" that aren't handled by OkHttp
             if (e is HttpException && e.code == 103) return
 
@@ -1318,6 +1319,7 @@ class AnimeScreenModel(
                 updateEpisodesFromSource(state.anime, state.source, manualFetch)
             }
         } catch (e: Throwable) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             val message = if (e is NoEpisodesException) {
                 context.stringResource(AYMR.strings.no_episodes_error)
             } else {
@@ -1408,6 +1410,7 @@ class AnimeScreenModel(
             try {
                 fetchEpisodePreviews.await(anime, getEpisodesByAnimeId.await(anime.id))
             } catch (e: Exception) {
+                if (e is kotlin.coroutines.cancellation.CancellationException) throw e
                 logcat(LogPriority.WARN, e) { "Episode preview enrichment failed" }
             }
         }
@@ -1442,6 +1445,7 @@ class AnimeScreenModel(
                 }
             }
         } catch (e: Throwable) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             val message = if (e is NoSeasonsException) {
                 context.stringResource(AYMR.strings.no_seasons_error)
             } else {
@@ -1484,6 +1488,7 @@ class AnimeScreenModel(
                 try {
                     updateEpisodesFromSource(s, state.source, manualFetch)
                 } catch (e: Throwable) {
+                    if (e is kotlin.coroutines.cancellation.CancellationException) throw e
                     logcat(LogPriority.ERROR, e)
                 }
             }
@@ -1826,7 +1831,6 @@ class AnimeScreenModel(
                             it.copy(deletionProgress = State.Success.EpisodeDeletionProgress(done, total))
                         }
                     }
-                    updateSuccessState { it.copy(deletionProgress = null) }
                     runCatching {
                         snackbarHostState.showSnackbar(
                             message = context.stringResource(AYMR.strings.anime_delete_downloaded_done, deleted),
@@ -1834,8 +1838,10 @@ class AnimeScreenModel(
                     }
                 }
             } catch (e: Throwable) {
-                updateSuccessState { it.copy(deletionProgress = null) }
+                if (e is kotlin.coroutines.cancellation.CancellationException) throw e
                 logcat(LogPriority.ERROR, e)
+            } finally {
+                updateSuccessState { it.copy(deletionProgress = null) }
             }
         }
     }
@@ -2483,6 +2489,7 @@ class AnimeScreenModel(
                 it.copy(isMetadataLoading = false)
             }
         } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             logcat(LogPriority.ERROR, e) { "Failed to load anime metadata for anime $animeId" }
 
             // Check if error is "Not authenticated"
