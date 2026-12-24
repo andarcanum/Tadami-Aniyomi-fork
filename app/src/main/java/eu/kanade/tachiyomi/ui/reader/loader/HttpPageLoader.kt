@@ -596,10 +596,10 @@ internal fun hasSignedQueryToken(url: String?): Boolean {
 }
 
 /**
- * Concurrent page-download workers per chapter loader. 3 balances visible-page latency
+ * Concurrent page-download workers per chapter loader. 4 balances visible-page latency
  * (a stalled worker no longer starves the queue) against connection pressure on sources.
  */
-private const val PAGE_DOWNLOAD_WORKERS = 3
+private const val PAGE_DOWNLOAD_WORKERS = 4
 private const val DEFAULT_LOAD_PAGE_TIMEOUT_MS = 20_000L
 private const val DEFAULT_DOWNLOAD_STALL_TIMEOUT_MS = 20_000L
 private const val DEFAULT_STALL_RETRY_THRESHOLD_MS = 10_000L

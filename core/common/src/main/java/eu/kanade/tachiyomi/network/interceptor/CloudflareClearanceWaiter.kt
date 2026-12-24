@@ -12,8 +12,8 @@ package eu.kanade.tachiyomi.network.interceptor
  * Android dependency) so it can be unit-tested on the JVM.
  */
 internal class CloudflareClearanceWaiter(
-    val pollIntervalMs: Long = 750L,
-    val softLimitMs: Long = 7_000L,
+    val pollIntervalMs: Long = 200L,
+    val softLimitMs: Long = 2_500L,
     private val maxWaitMs: Long = 30_000L,
     // P5: real clock - the synthetic per-tick accumulation underestimated elapsed time when
     // the main thread was congested, letting the poller outlive the resolve by minutes.

@@ -2,10 +2,13 @@ package eu.kanade.tachiyomi.extension.novel.api
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import mihon.domain.extensionrepo.model.ExtensionRepo
@@ -22,14 +25,20 @@ class NovelPluginApi(
         return withContext(Dispatchers.IO) {
             _repoFetchErrors.value = emptyMap() // "since the last refresh" semantics
             val repos = repoProvider.getAll()
-            repos.flatMap { repo ->
-                fetchPluginsFromRepo(repo).map { plugin ->
-                    plugin.copy(
-                        // A blank store name must not surface as a raw url label: collapse it to
-                        // owner/repo-style text like the manga/anime store badges do.
-                        repoName = repo.name.ifBlank { repo.shortName ?: repo.baseUrl.repoDisplayNameFallback() },
-                    )
-                }
+            supervisorScope {
+                repos.map { repo ->
+                    async {
+                        fetchPluginsFromRepo(repo).map { plugin ->
+                            plugin.copy(
+                                // A blank store name must not surface as a raw url label: collapse it to
+                                // owner/repo-style text like the manga/anime store badges do.
+                                repoName = repo.name.ifBlank {
+                                    repo.shortName ?: repo.baseUrl.repoDisplayNameFallback()
+                                },
+                            )
+                        }
+                    }
+                }.awaitAll().flatten()
             }
         }
     }

@@ -112,8 +112,7 @@ class AuroraPosterRequestFetcherTest {
     @Test
     fun `loadAuroraPosterSource skips blacklisted primary host and uses fallback`() = runTest {
         val primaryHost = primaryServer.hostName
-        CoverRequestPolicy.recordFailure(primaryHost)
-        CoverRequestPolicy.recordFailure(primaryHost)
+        repeat(4) { CoverRequestPolicy.recordFailure(primaryHost) }
 
         primaryServer.enqueue(MockResponse().setResponseCode(200).setBody("primary-ok"))
         fallbackServer.enqueue(MockResponse().setResponseCode(200).setBody("fallback-ok"))

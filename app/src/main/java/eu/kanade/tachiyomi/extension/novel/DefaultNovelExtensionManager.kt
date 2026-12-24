@@ -17,6 +17,7 @@ import eu.kanade.tachiyomi.extension.novel.runtime.NovelPluginCapabilities
 import eu.kanade.tachiyomi.extension.novel.runtime.NovelPluginCapabilitySource
 import eu.kanade.tachiyomi.extension.novel.runtime.NovelPluginIdentitySource
 import eu.kanade.tachiyomi.extension.novel.runtime.NovelPluginWebViewCoordinator
+import eu.kanade.tachiyomi.extension.util.InstalledPackagesCache
 import eu.kanade.tachiyomi.novelsource.NovelCatalogueSource
 import eu.kanade.tachiyomi.novelsource.NovelSource
 import eu.kanade.tachiyomi.util.system.isPackageInstalled
@@ -202,6 +203,7 @@ class DefaultNovelExtensionManager(
             context,
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent?) {
+                    InstalledPackagesCache.invalidate()
                     if (intent?.getBooleanExtra(Intent.EXTRA_REPLACING, false) == true &&
                         intent.action == Intent.ACTION_PACKAGE_REMOVED
                     ) {

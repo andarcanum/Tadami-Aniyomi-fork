@@ -11,6 +11,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import rx.Observable
@@ -111,6 +113,27 @@ class MangaSourcePagingSourceTest {
         val page = result as PagingSource.LoadResult.Page
         page.data.size shouldBe 0
         page.nextKey shouldBe null
+    }
+
+    @Test
+    fun `search paging source preserves source memo`() = runTest {
+        val memo = JsonObject(mapOf("slug" to JsonPrimitive("source-memo")))
+        val source = FakeMangaCatalogueSource(
+            hasNext = false,
+            mangas = listOf(makeManga("A").apply { this.memo = memo }),
+        )
+        val pagingSource = SourceSearchPagingSource(source, "q", FilterList())
+
+        val result = pagingSource.load(
+            PagingSource.LoadParams.Refresh(
+                key = null,
+                loadSize = 20,
+                placeholdersEnabled = false,
+            ),
+        )
+
+        val page = result as PagingSource.LoadResult.Page
+        page.data.first().memo shouldBe memo
     }
 
     private fun makeManga(title: String): SManga = SManga.create().apply {

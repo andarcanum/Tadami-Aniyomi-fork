@@ -61,9 +61,9 @@ abstract class AnimeSearchScreenModel(
         // close(), no onDispose - scope cancellation does not close executors): 5 non-daemon
         // threads leaked per global-search/migrate-search screen visit, inherited by all
         // Global*/Migrate* subclasses. A shared limited view of the IO pool keeps the
-        // "at most 5 parallel searches" semantics without owning threads (codebase precedent:
+        // "at most 10 parallel searches" semantics without owning threads (codebase precedent:
         // App.kt, NovelChapterImagePrefetcher, DiscordPresenceManager).
-        private val searchDispatcher = Dispatchers.IO.limitedParallelism(5)
+        private val searchDispatcher = Dispatchers.IO.limitedParallelism(10)
         private const val SOURCE_SEARCH_TIMEOUT_MS = 30_000L
     }
 

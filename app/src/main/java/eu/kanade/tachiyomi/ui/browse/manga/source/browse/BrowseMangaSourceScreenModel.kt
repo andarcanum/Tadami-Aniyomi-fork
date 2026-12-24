@@ -20,8 +20,10 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.track.manga.interactor.AddMangaTracks
 import eu.kanade.presentation.util.ioCoroutineScope
 import eu.kanade.tachiyomi.data.cache.MangaCoverCache
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.util.removeCovers
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -39,6 +41,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.jsonArray
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.core.common.util.lang.launchIO
@@ -96,6 +99,7 @@ class BrowseMangaSourceScreenModel(
     private val filterSerializer: FilterSerializer = Injekt.get(),
     private val getMangaFavorites: GetMangaFavorites = Injekt.get(),
     private val removeMangaFromSeries: RemoveMangaFromSeries = Injekt.get(),
+    private val networkHelper: NetworkHelper? = runCatching { Injekt.get<NetworkHelper>() }.getOrNull(),
 ) : StateScreenModel<BrowseMangaSourceScreenModel.State>(State(Listing.valueOf(listingQuery))) {
 
     var displayMode by sourcePreferences.sourceDisplayMode().asState(screenModelScope)
@@ -110,6 +114,7 @@ class BrowseMangaSourceScreenModel(
     private var userSearched = false
 
     init {
+        prewarmSourceDns()
         if (source is CatalogueSource) {
             mutableState.update {
                 it.copy(
@@ -144,6 +149,15 @@ class BrowseMangaSourceScreenModel(
                         toolbarQuery = savedSearch.query,
                     )
                 }
+            }
+        }
+    }
+
+    private fun prewarmSourceDns() {
+        runCatching {
+            val host = (source as? HttpSource)?.baseUrl?.toHttpUrlOrNull()?.host
+            if (host != null) {
+                networkHelper?.smartDns?.preResolveAsync(host)
             }
         }
     }
@@ -324,7 +338,7 @@ class BrowseMangaSourceScreenModel(
                 PagingConfig(
                     pageSize = 25,
                     initialLoadSize = 25,
-                    prefetchDistance = 6,
+                    prefetchDistance = 3,
                 ),
             ) {
                 getRemoteManga.subscribe(sourceId, listing.query ?: "", listing.filters)

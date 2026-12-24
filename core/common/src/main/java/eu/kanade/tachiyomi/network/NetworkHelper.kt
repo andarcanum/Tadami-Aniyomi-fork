@@ -4,8 +4,10 @@ import android.app.ActivityManager
 import android.content.Context
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInterceptor
 import eu.kanade.tachiyomi.network.interceptor.CoverRecoveryInterceptor
+import eu.kanade.tachiyomi.network.interceptor.TransientRetryInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UncaughtExceptionInterceptor
 import eu.kanade.tachiyomi.network.interceptor.UserAgentInterceptor
+import eu.kanade.tachiyomi.network.interceptor.WebViewHttpFallback
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -18,6 +20,8 @@ class NetworkHelper(
 ) {
 
     val cookieJar = AndroidCookieJar()
+
+    val smartDns: SmartDns = smartDnsForProvider(preferences.dohProvider().get())
 
     private val isDebug: Boolean by lazy {
         (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
@@ -33,21 +37,26 @@ class NetworkHelper(
         val lowRam = isLowRamDevice
         val builder = OkHttpClient.Builder()
             .cookieJar(cookieJar)
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(2, TimeUnit.MINUTES)
+            .dns(smartDns)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .callTimeout(90, TimeUnit.SECONDS)
+            .fastFallback(true)
+            .retryOnConnectionFailure(true)
             .dispatcher(
                 okhttp3.Dispatcher().apply {
-                    maxRequests = if (lowRam) 32 else 64
-                    // Cover grids hammer a single CDN host; 8 serialized
-                    // http/1.1 connections per host was the throughput ceiling on normal devices.
-                    maxRequestsPerHost = if (lowRam) 8 else 16
+                    maxRequests = if (lowRam) 48 else 128
+                    // Cover grids hammer a single CDN host; a dedicated cover dispatcher is used
+                    // for images, while catalogue/details traffic gets headroom here.
+                    maxRequestsPerHost = if (lowRam) 12 else 24
                 },
             )
             .connectionPool(
                 okhttp3.ConnectionPool(
-                    maxIdleConnections = if (lowRam) 8 else 15,
-                    keepAliveDuration = if (lowRam) 3 else 5,
+                    maxIdleConnections = if (lowRam) 12 else 24,
+                    // Shorter than the old 5m to avoid dead NAT sockets on mobile carriers.
+                    keepAliveDuration = 3,
                     timeUnit = TimeUnit.MINUTES,
                 ),
             )
@@ -58,8 +67,15 @@ class NetworkHelper(
                 ),
             )
             .addInterceptor(UncaughtExceptionInterceptor())
+            .addInterceptor(TransientRetryInterceptor())
             .addInterceptor(UserAgentInterceptor(::defaultUserAgentProvider))
             .addInterceptor(CoverRecoveryInterceptor())
+        // OkHttp's BridgeInterceptor transparently decodes gzip AFTER all application
+        // interceptors, so CloudflareInterceptor and extension interceptors always see
+        // decoded text. Keiyoushi 1.6 extensions append their own
+        // CompressionInterceptor(Brotli, Gzip, Zstd) after their interceptors; adding one
+        // here would set Accept-Encoding early and make downstream decompression skip
+        // compressed bodies (MangaFire NPE / AsuraScans fingerprint-mismatch failures).
 
         if (isDebug && preferences.verboseLogging().get()) {
             val httpLoggingInterceptor = HttpLoggingInterceptor().apply {
@@ -68,22 +84,7 @@ class NetworkHelper(
             builder.addNetworkInterceptor(httpLoggingInterceptor)
         }
 
-        when (preferences.dohProvider().get()) {
-            PREF_DOH_CLOUDFLARE -> builder.dohCloudflare()
-            PREF_DOH_GOOGLE -> builder.dohGoogle()
-            PREF_DOH_ADGUARD -> builder.dohAdGuard()
-            PREF_DOH_QUAD9 -> builder.dohQuad9()
-            PREF_DOH_ALIDNS -> builder.dohAliDNS()
-            PREF_DOH_DNSPOD -> builder.dohDNSPod()
-            PREF_DOH_360 -> builder.doh360()
-            PREF_DOH_QUAD101 -> builder.dohQuad101()
-            PREF_DOH_MULLVAD -> builder.dohMullvad()
-            PREF_DOH_CONTROLD -> builder.dohControlD()
-            PREF_DOH_NJALLA -> builder.dohNajalla()
-            PREF_DOH_SHECAN -> builder.dohShecan()
-            PREF_DOH_LIBREDNS -> builder.dohLibreDNS()
-            else -> builder
-        }
+        builder
     }
 
     val client = clientBuilder
@@ -92,6 +93,7 @@ class NetworkHelper(
                 context = context,
                 cookieManager = cookieJar,
                 defaultUserAgentProvider = ::defaultUserAgentProvider,
+                webViewHttpFallback = WebViewHttpFallback(context, ::defaultUserAgentProvider),
             ),
         )
         .build()

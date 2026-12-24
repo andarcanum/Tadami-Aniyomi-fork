@@ -98,7 +98,7 @@ class AnimeExtensionApiTest {
     }
 
     @Test
-    fun `supported library versions accept the full 12-28 range including minor versions`() {
+    fun `supported library versions accept the full 12-33 range including minor versions`() {
         (12.0 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe true
         (14.0 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe true
         (14.4 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe true
@@ -130,8 +130,10 @@ class AnimeExtensionApiTest {
         (27.0 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe true
         (27.1 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe true
         (28.0 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe true
+        (28.1 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe true
+        (33.0 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe true
         (11.0 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe false
-        (28.1 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe false
+        (34.0 in AnimeExtensionLoader.SUPPORTED_LIB_VERSIONS) shouldBe false
     }
 
     @Test

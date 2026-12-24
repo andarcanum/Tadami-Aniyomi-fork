@@ -10,10 +10,15 @@ object CoverRequestPolicy {
     const val HEADER_COVER_FALLBACK_URL = "X-Aurora-Cover-Fallback-Url"
     const val HEADER_COVER_ATTEMPT = "X-Aurora-Cover-Attempt"
 
-    private const val FAILURE_THRESHOLD = 2
+    private const val FAILURE_THRESHOLD = 4
 
     /** Cooldown after which a blacklisted cover host is eligible for a fresh retry. */
-    internal const val BLACKLIST_COOLDOWN_MS = 60_000L
+    internal const val BLACKLIST_COOLDOWN_MS = 30_000L
+
+    data class CoverRequestTag(
+        val fallbackUrl: String? = null,
+        val attempt: Int = 0,
+    )
 
     @Volatile
     internal var clockMs: () -> Long = { System.nanoTime() / 1_000_000L }
@@ -26,16 +31,24 @@ object CoverRequestPolicy {
     private val hostStates = ConcurrentHashMap<String, HostState>()
 
     fun isCoverRequest(request: Request): Boolean {
-        return request.header(HEADER_COVER_REQUEST) == "1"
+        return request.tag(CoverRequestTag::class.java) != null ||
+            request.header(HEADER_COVER_REQUEST) == "1"
     }
 
     fun coverFallbackUrl(request: Request): String? {
+        val tagged = request.tag(CoverRequestTag::class.java)
+            ?.fallbackUrl
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+        if (tagged != null) return tagged
         return request.header(HEADER_COVER_FALLBACK_URL)
             ?.trim()
             ?.takeIf { it.isNotBlank() }
     }
 
     fun coverAttempt(request: Request): Int {
+        val tagged = request.tag(CoverRequestTag::class.java)
+        if (tagged != null) return tagged.attempt
         return request.header(HEADER_COVER_ATTEMPT)
             ?.trim()
             ?.toIntOrNull()
@@ -47,11 +60,13 @@ object CoverRequestPolicy {
         fallbackUrl: String? = null,
         attempt: Int = 0,
     ): Request.Builder {
-        builder.header(HEADER_COVER_REQUEST, "1")
-        builder.header(HEADER_COVER_ATTEMPT, attempt.toString())
-        if (!fallbackUrl.isNullOrBlank()) {
-            builder.header(HEADER_COVER_FALLBACK_URL, fallbackUrl.toAsciiUrl())
-        }
+        val normalizedFallbackUrl = fallbackUrl
+            ?.takeIf { it.isNotBlank() }
+            ?.toAsciiUrl()
+        builder.tag(
+            CoverRequestTag::class.java,
+            CoverRequestTag(fallbackUrl = normalizedFallbackUrl, attempt = attempt),
+        )
         return builder
     }
 
@@ -115,3 +130,5 @@ object CoverRequestPolicy {
         clearAll()
     }
 }
+
+typealias CoverRequestTag = CoverRequestPolicy.CoverRequestTag

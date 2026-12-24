@@ -13,6 +13,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import java.io.IOException
@@ -59,6 +60,7 @@ class CloudflareInterceptorTest {
         )
 
         val cookieJar = mockk<AndroidCookieJar>()
+        justRun { cookieJar.invalidate(any()) }
         every { cookieJar.get(request.url) } returns listOf(solvedCookie)
         every { cookieJar.remove(request.url, listOf("cf_clearance"), 0) } returns 1
 
@@ -80,7 +82,7 @@ class CloudflareInterceptorTest {
 
         assertEquals(200, result.code)
         verify(exactly = 1) { cookieJar.remove(request.url, listOf("cf_clearance"), 0) }
-        verify(exactly = 1) { cookieJar.get(request.url) }
+        verify(exactly = 2) { cookieJar.get(request.url) }
         verify(exactly = 1) { challengeResolver.resolve(request, solvedCookie) }
         verify(exactly = 2) { chain.proceed(request) }
     }
@@ -105,6 +107,7 @@ class CloudflareInterceptorTest {
         )
 
         val cookieJar = mockk<AndroidCookieJar>()
+        justRun { cookieJar.invalidate(any()) }
         every { cookieJar.get(request.url) } returns emptyList()
         every { cookieJar.remove(request.url, listOf("cf_clearance"), 0) } returns 0
 
@@ -126,7 +129,7 @@ class CloudflareInterceptorTest {
 
         assertEquals(200, result.code)
         verify(exactly = 0) { cookieJar.remove(request.url, listOf("cf_clearance"), 0) }
-        verify(exactly = 1) { cookieJar.get(request.url) }
+        verify(exactly = 2) { cookieJar.get(request.url) }
         verify(exactly = 1) { challengeResolver.resolve(request, null) }
         verify(exactly = 1) { chain.proceed(request) }
     }
@@ -158,6 +161,7 @@ class CloudflareInterceptorTest {
         )
 
         val cookieJar = mockk<AndroidCookieJar>()
+        justRun { cookieJar.invalidate(any()) }
         every { cookieJar.get(request.url) } returns emptyList()
         every { cookieJar.remove(request.url, listOf("cf_clearance"), 0) } returns 0
 
@@ -199,6 +203,7 @@ class CloudflareInterceptorTest {
         )
 
         val cookieJar = mockk<AndroidCookieJar>()
+        justRun { cookieJar.invalidate(any()) }
         every { cookieJar.get(request.url) } returns emptyList()
         every { cookieJar.remove(request.url, listOf("cf_clearance"), 0) } returns 0
 
@@ -222,7 +227,7 @@ class CloudflareInterceptorTest {
             assert(e.cause is CloudflareInteractiveChallengeException)
         }
         verify(exactly = 0) { cookieJar.remove(request.url, listOf("cf_clearance"), 0) }
-        verify(exactly = 1) { cookieJar.get(request.url) }
+        verify(exactly = 2) { cookieJar.get(request.url) }
         verify(exactly = 0) { chain.proceed(request) }
     }
 
@@ -247,6 +252,7 @@ class CloudflareInterceptorTest {
             server = "cloudflare",
         )
         val cookieJar = mockk<AndroidCookieJar>()
+        justRun { cookieJar.invalidate(any()) }
         every { cookieJar.get(request.url) } returns emptyList()
         val challengeResolver = mockk<CloudflareChallengeResolver>()
         every { challengeResolver.resolve(request, null) } throws CloudflareInteractiveChallengeException()
@@ -276,7 +282,7 @@ class CloudflareInterceptorTest {
             // expected
         }
         verify(exactly = 1) { challengeResolver.resolve(request, null) }
-        verify(exactly = 1) { cookieJar.get(request.url) }
+        verify(exactly = 4) { cookieJar.get(request.url) }
 
         // After the TTL the solve is attempted again.
         now = 11 * 60_000
@@ -304,6 +310,7 @@ class CloudflareInterceptorTest {
         )
 
         val cookieJar = mockk<AndroidCookieJar>()
+        justRun { cookieJar.invalidate(any()) }
         every { cookieJar.get(request.url) } returns emptyList()
 
         val challengeResolver = mockk<CloudflareChallengeResolver>()
@@ -347,6 +354,7 @@ class CloudflareInterceptorTest {
         )
 
         val cookieJar = mockk<AndroidCookieJar>()
+        justRun { cookieJar.invalidate(any()) }
         val challengeResolver = mockk<CloudflareChallengeResolver>()
         val chain = mockk<Interceptor.Chain>()
 
@@ -392,6 +400,60 @@ class CloudflareInterceptorTest {
         )
 
         assert(!interceptor.shouldIntercept(challengeResponse))
+    }
+
+    @Test
+    fun `fingerprint mismatch returns captured html directly without webview fallback`() {
+        val request = Request.Builder()
+            .url("https://mismatch.example/comics/overgeared")
+            .build()
+        CloudflareInteractiveChallengeTracker.clear(request.url.host)
+        val capturedHtml = buildString {
+            append("<html><head><title>Overgeared</title></head><body>")
+            repeat(20) { index ->
+                append("<p>Chapter content paragraph $index with enough text.</p>")
+            }
+            append("</body></html>")
+        }
+        val initialResponse = response(
+            request = request,
+            code = 403,
+            message = "Forbidden",
+            server = "cloudflare",
+        )
+
+        val cookieJar = mockk<AndroidCookieJar>()
+        justRun { cookieJar.invalidate(any()) }
+        every { cookieJar.get(request.url) } returns emptyList()
+
+        val challengeResolver = mockk<CloudflareChallengeResolver>()
+        every { challengeResolver.resolve(request, null) } throws CloudflareFingerprintMismatchException(
+            capturedHtml,
+            request.url.toString(),
+        )
+
+        val chain = mockk<Interceptor.Chain>()
+        val fallback = mockk<WebViewHttpFallback>(relaxed = true)
+
+        val interceptor = CloudflareInterceptor(
+            context = mockk<Context>(relaxed = true),
+            cookieManager = cookieJar,
+            defaultUserAgentProvider = { "test-agent" },
+            challengeResolver = challengeResolver,
+            clock = { 0L },
+            webViewHttpFallback = fallback,
+        )
+
+        val result = interceptor.intercept(chain, request, initialResponse)
+
+        result.use {
+            assertEquals(200, it.code)
+            assertEquals(capturedHtml, it.body.string())
+            assertEquals("text/html; charset=utf-8", it.header("Content-Type"))
+        }
+        assertTrue(CloudflareBridgeRegistry.isBridged(request.url.host))
+        verify(exactly = 0) { chain.proceed(any()) }
+        verify(exactly = 0) { fallback.execute(any()) }
     }
 
     private fun response(

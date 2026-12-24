@@ -28,6 +28,7 @@ class MangaMemoRoundTripTest {
     private lateinit var repository: MangaRepositoryImpl
 
     private val memo = JsonObject(mapOf("slug" to JsonPrimitive("allmanga-slug-123")))
+    private val emptyMemo = JsonObject(emptyMap())
 
     @BeforeEach
     fun setUp() {
@@ -103,5 +104,56 @@ class MangaMemoRoundTripTest {
         val stored = repository.getMangaById(id)
         stored.title shouldBe "Renamed Manga"
         stored.memo shouldBe memo
+    }
+
+    @Test
+    fun `insertNetworkMangas repairs empty memo on existing non favorite row`() = runTest {
+        val id = repository.insertManga(
+            manga("/manga/1").copy(title = "Local Title", favorite = false, memo = emptyMemo),
+        )!!
+
+        val updated = repository.insertNetworkMangas(listOf(manga("/manga/1")), autoFavorite = false).single()
+
+        updated.memo shouldBe memo
+        repository.getMangaById(id).memo shouldBe memo
+    }
+
+    @Test
+    fun `insertNetworkMangas repairs memo and keeps favorite title and cover`() = runTest {
+        val id = repository.insertManga(
+            manga("/manga/1").copy(
+                title = "User Title",
+                favorite = true,
+                thumbnailUrl = "https://local.example/cover.jpg",
+                memo = emptyMemo,
+            ),
+        )!!
+
+        val incoming = manga("/manga/1").copy(
+            title = "Remote Title",
+            thumbnailUrl = "https://remote.example/cover.jpg",
+        )
+        val updated = repository.insertNetworkMangas(listOf(incoming), autoFavorite = false).single()
+
+        updated.memo shouldBe memo
+        updated.title shouldBe "User Title"
+        updated.thumbnailUrl shouldBe "https://local.example/cover.jpg"
+        val stored = repository.getMangaById(id)
+        stored.memo shouldBe memo
+        stored.title shouldBe "User Title"
+        stored.thumbnailUrl shouldBe "https://local.example/cover.jpg"
+    }
+
+    @Test
+    fun `insertNetworkMangas repair keeps existing non empty memo`() = runTest {
+        val existingMemo = JsonObject(mapOf("slug" to JsonPrimitive("existing-slug")))
+        val id = repository.insertManga(
+            manga("/manga/1").copy(memo = existingMemo),
+        )!!
+
+        val updated = repository.insertNetworkMangas(listOf(manga("/manga/1")), autoFavorite = true).single()
+
+        updated.memo shouldBe existingMemo
+        repository.getMangaById(id).memo shouldBe existingMemo
     }
 }

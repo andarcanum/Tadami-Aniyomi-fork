@@ -7,6 +7,8 @@ import kotlinx.serialization.json.Json
 import mihon.domain.extensionrepo.model.ExtensionRepo
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.extension.novel.model.NovelPlugin
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class NovelPluginApiTest {
 
@@ -253,6 +255,47 @@ class NovelPluginApiTest {
         val plugins = api.fetchAvailablePlugins()
 
         plugins.single().repoName shouldBe "novelsourcery/extensions"
+    }
+
+    @Test
+    fun `fetches available repos concurrently`() = runTest {
+        val repos = listOf(
+            extensionRepo("https://repo.one"),
+            extensionRepo("https://repo.two"),
+        )
+        val bothStarted = CountDownLatch(2)
+        val fetcher = object : NovelPluginIndexFetcher {
+            override suspend fun fetch(repoUrl: String): String {
+                bothStarted.countDown()
+                check(bothStarted.await(2, TimeUnit.SECONDS)) {
+                    "repo fetches must overlap instead of running sequentially"
+                }
+                val id = if (repoUrl.contains("one")) "one.plugin" else "two.plugin"
+                return """
+                    [
+                      {
+                        "id": "$id",
+                        "name": "$id",
+                        "site": "https://$id.example",
+                        "lang": "en",
+                        "version": 1,
+                        "url": "https://$id.example/plugin.js",
+                        "hasSettings": false,
+                        "sha256": "aaa"
+                      }
+                    ]
+                """.trimIndent()
+            }
+        }
+        val api = NovelPluginApi(
+            repoProvider = FakeRepoProvider(repos),
+            fetcher = fetcher,
+            parser = NovelPluginIndexParser(Json { ignoreUnknownKeys = true }),
+        )
+
+        val plugins = api.fetchAvailablePlugins()
+
+        plugins.map { it.id } shouldBe listOf("one.plugin", "two.plugin")
     }
 
     private fun extensionRepo(baseUrl: String): ExtensionRepo = ExtensionRepo(

@@ -57,4 +57,34 @@ class CloudflareChallengeResolverTest {
         val fresh = Cookie.Builder().domain("example.org").name("cf_clearance").value("xyz").build()
         assertTrue(hasNewCloudflareClearance(original, null) { listOf(fresh) })
     }
+
+    @Test
+    fun `ddos guard clearance cookies count only when new`() {
+        val original = "https://example.org/page".toHttpUrl()
+        val old = Cookie.Builder().domain("example.org").name("__ddg2_").value("old").build()
+        val fresh = Cookie.Builder().domain("example.org").name("__ddg2_").value("new").build()
+        val other = Cookie.Builder().domain("example.org").name("__ddg1_").value("first").build()
+
+        assertFalse(hasNewDdosGuardClearance(original, old) { listOf(old) })
+        assertTrue(hasNewDdosGuardClearance(original, old) { listOf(fresh) })
+        assertTrue(hasNewDdosGuardClearance(original, null) { listOf(other) })
+        assertTrue(isDdosGuardClearanceCookieName("__ddg1_"))
+        assertTrue(isDdosGuardClearanceCookieName("__ddg2_"))
+        assertTrue(isAnyDdosGuardCookieName("__ddg8_"))
+    }
+
+    @Test
+    fun `solve subresource filter blocks bloat but never challenge infrastructure or same origin`() {
+        val mainHost = "source.example"
+        assertTrue(shouldBlockSolveSubresource("https://www.google-analytics.com/collect", mainHost))
+        assertTrue(shouldBlockSolveSubresource("https://mc.yandex.ru/metrika/watch.js", mainHost))
+        assertTrue(shouldBlockSolveSubresource("https://cdn.other.example/promo.mp4", mainHost))
+        assertTrue(shouldBlockSolveSubresource("https://fonts.other.example/font.woff2", mainHost))
+
+        assertFalse(shouldBlockSolveSubresource("https://source.example/script.js", mainHost))
+        assertFalse(shouldBlockSolveSubresource("https://source.example/cdn-cgi/challenge-platform/x", mainHost))
+        assertFalse(shouldBlockSolveSubresource("https://challenges.cloudflare.com/turnstile/v0/api.js", mainHost))
+        assertFalse(shouldBlockSolveSubresource("https://check.ddos-guard.net/check.js", mainHost))
+        assertFalse(shouldBlockSolveSubresource("https://source.example/images/widget.png", mainHost))
+    }
 }

@@ -15,12 +15,14 @@ import eu.kanade.tachiyomi.extension.installer.PrivateExtensionInstallResult
 import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
 import eu.kanade.tachiyomi.extension.manga.model.MangaLoadResult
 import eu.kanade.tachiyomi.extension.matchesExtensionFeature
+import eu.kanade.tachiyomi.extension.util.InstalledPackagesCache
 import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.MangaSource
 import eu.kanade.tachiyomi.source.SourceFactory
 import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.storage.copyAndSetReadOnlyTo
 import eu.kanade.tachiyomi.util.system.ChildFirstPathClassLoader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -80,6 +82,7 @@ internal object MangaExtensionLoader {
         (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else 0)
 
     private const val PRIVATE_EXTENSION_EXTENSION = "ext"
+    private const val LOAD_PARALLELISM = 8
 
     private var isMigrated = false
 
@@ -215,6 +218,7 @@ internal object MangaExtensionLoader {
             } else {
                 MangaExtensionInstallReceiver.notifyAdded(context, extension.packageName)
             }
+            InstalledPackagesCache.invalidate()
             PrivateExtensionInstallResult.Success
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to copy extension file." }
@@ -229,6 +233,7 @@ internal object MangaExtensionLoader {
 
     fun uninstallPrivateExtension(context: Context, pkgName: String) {
         File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION").delete()
+        InstalledPackagesCache.invalidate()
     }
 
     /**
@@ -238,41 +243,43 @@ internal object MangaExtensionLoader {
      */
     fun loadMangaExtensions(context: Context): List<MangaLoadResult> {
         val pkgManager = context.packageManager
+        val loaderDispatcher = Dispatchers.IO.limitedParallelism(LOAD_PARALLELISM)
 
-        val installedPkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pkgManager.getInstalledPackages(
-                PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()),
-            )
-        } else {
-            pkgManager.getInstalledPackages(PACKAGE_FLAGS)
-        }
+        val installedPkgs = InstalledPackagesCache.getInstalledPackages(context, PACKAGE_FLAGS)
 
         val sharedExtPkgs = installedPkgs
             .asSequence()
             .filter { isPackageAnExtension(it) }
             .map { MangaExtensionInfo(packageInfo = it, isShared = true) }
+            .toList()
 
-        val privateExtPkgs = getPrivateExtensionDir(context)
+        val privateExtFiles = getPrivateExtensionDir(context)
             .listFiles()
-            ?.asSequence()
             ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
-            ?.mapNotNull {
-                // Just in case, since Android 14+ requires them to be read-only
-                if (it.canWrite()) {
-                    it.setReadOnly()
-                }
-
-                val path = it.absolutePath
-                pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
-                    ?.apply { applicationInfo!!.fixBasePaths(path) }
-            }
-            ?.filter { isPackageAnExtension(it) }
-            ?.map { MangaExtensionInfo(packageInfo = it, isShared = false) }
-            ?.toList()
             .orEmpty()
+        val privateExtPkgs = if (privateExtFiles.isEmpty()) {
+            emptyList()
+        } else {
+            runBlocking(loaderDispatcher) {
+                privateExtFiles.map { file ->
+                    async(loaderDispatcher) {
+                        // Just in case, since Android 14+ requires them to be read-only
+                        if (file.canWrite()) {
+                            file.setReadOnly()
+                        }
+
+                        val path = file.absolutePath
+                        pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
+                            ?.apply { applicationInfo?.fixBasePaths(path) }
+                            ?.takeIf { isPackageAnExtension(it) }
+                            ?.let { MangaExtensionInfo(packageInfo = it, isShared = false) }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        }
         val privateExtPkgsByPkgName = privateExtPkgs.associateBy { it.packageInfo.packageName }
 
-        val extPkgs = (sharedExtPkgs + privateExtPkgs.asSequence())
+        val extPkgs = (sharedExtPkgs + privateExtPkgs)
             // Remove duplicates. Shared takes priority than private by default
             .distinctBy { it.packageInfo.packageName }
             // Compare version number
@@ -280,18 +287,17 @@ internal object MangaExtensionLoader {
                 val privatePkg = privateExtPkgsByPkgName[sharedPkg.packageInfo.packageName]
                 selectExtensionPackage(sharedPkg, privatePkg)
             }
-            .toList()
 
         if (extPkgs.isEmpty()) return emptyList()
 
-        val trustedFingerprints = runBlocking {
+        val trustedFingerprints = runBlocking(loaderDispatcher) {
             trustExtension.getTrustedFingerprints()
         }
 
         // Load each extension concurrently and wait for completion
-        return runBlocking {
-            val deferred = extPkgs.map {
-                async { loadMangaExtension(context, it, trustedFingerprints) }
+        return runBlocking(loaderDispatcher) {
+            val deferred = extPkgs.map { extPkg ->
+                async(loaderDispatcher) { loadMangaExtension(context, extPkg, trustedFingerprints) }
             }
             deferred.awaitAll()
         }

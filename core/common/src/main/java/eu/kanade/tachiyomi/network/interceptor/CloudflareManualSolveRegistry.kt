@@ -32,6 +32,10 @@ object CloudflareManualSolveRegistry {
         return true
     }
 
+    fun clear(host: String) {
+        pending.remove(host.lowercase(Locale.ROOT))
+    }
+
     fun clearAll() {
         pending.clear()
     }

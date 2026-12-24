@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.novelsource.NovelCatalogueSource
 import eu.kanade.tachiyomi.novelsource.model.NovelFilterList
 import eu.kanade.tachiyomi.novelsource.model.NovelsPage
 import eu.kanade.tachiyomi.novelsource.model.SNovel
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import logcat.LogPriority
 import tachiyomi.core.common.source.IncompatibleExtensionException
@@ -94,6 +95,11 @@ abstract class NovelSourcePagingSource(
                     }
                 }
             }
+        } catch (e: TimeoutCancellationException) {
+            logcat(LogPriority.WARN, e) {
+                "Timed out loading page $page from ${source.name} (${source.id})"
+            }
+            LoadResult.Error(e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: LinkageError) {
@@ -135,4 +141,4 @@ private fun SNovel.toDomainNovel(sourceId: Long): Novel {
     )
 }
 
-internal const val NOVEL_SOURCE_PAGE_REQUEST_TIMEOUT_MS = 30_000L
+internal const val NOVEL_SOURCE_PAGE_REQUEST_TIMEOUT_MS = 45_000L

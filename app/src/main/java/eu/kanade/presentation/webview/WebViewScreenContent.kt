@@ -50,8 +50,12 @@ import eu.kanade.presentation.components.WarningBanner
 import eu.kanade.tachiyomi.extension.novel.runtime.NovelPluginAssetBindings
 import eu.kanade.tachiyomi.extension.novel.runtime.NovelPluginIdentitySource
 import eu.kanade.tachiyomi.extension.novel.runtime.NovelPluginWebViewCoordinator
+import eu.kanade.tachiyomi.network.NetworkHelper
+import eu.kanade.tachiyomi.network.interceptor.CloudflareBridgeRegistry
 import eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeDetector
 import eu.kanade.tachiyomi.network.interceptor.CloudflareInteractiveChallengeTracker
+import eu.kanade.tachiyomi.network.interceptor.CloudflareManualSolveRegistry
+import eu.kanade.tachiyomi.network.interceptor.CoverRequestPolicy
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.CoroutineScope
@@ -110,11 +114,13 @@ fun WebViewScreenContent(
     val novelSourceManager = remember { Injekt.get<tachiyomi.domain.source.novel.service.NovelSourceManager>() }
     val pluginAssetBindings = remember { Injekt.get<NovelPluginAssetBindings>() }
     val webViewCoordinator = remember { Injekt.get<NovelPluginWebViewCoordinator>() }
+    val networkHelper = remember { Injekt.get<NetworkHelper>() }
     val novelPluginId = remember(novelSourceId) {
         novelSourceId?.let { novelSourceManager.get(it) as? NovelPluginIdentitySource }?.pluginId
     }
 
     var currentUrl by remember { mutableStateOf(url) }
+    val initialHost = remember(url) { url.toHttpUrlOrNull()?.host }
     // P6: a recent interactive-challenge failure for this host means the user is very likely
     // about to face the human-verification wall - show the guidance banner immediately.
     var showCloudflareHelp by remember {
@@ -144,6 +150,7 @@ fun WebViewScreenContent(
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 CookieManager.getInstance().flush()
+                val pageHost = url?.toHttpUrlOrNull()?.host
                 showCloudflareHelp = isCloudflareChallengePage(
                     url = url,
                     title = view.title,
@@ -154,7 +161,15 @@ fun WebViewScreenContent(
                     view.evaluateJavascript(
                         CloudflareChallengeDetector.interactiveWidgetProbeJs,
                     ) { result ->
-                        if (result == "true") showCloudflareHelp = true
+                        if (result == "true") {
+                            showCloudflareHelp = true
+                        } else {
+                            clearChallengeStateForHosts(networkHelper, pageHost, initialHost)
+                        }
+                    }
+                } else {
+                    listOfNotNull(pageHost, initialHost).distinct().forEach { host ->
+                        networkHelper.cookieJar.invalidate(host)
                     }
                 }
                 if (!showCloudflareHelp) {
@@ -400,6 +415,16 @@ fun WebViewScreenContent(
                 },
                 onDispose = { webView ->
                     runCatching { CookieManager.getInstance().flush() }
+                    // Parent-domain cookies (e.g. .wamanga.ru set on a subdomain solve) must be
+                    // visible to the next OkHttp request immediately on return from WebView.
+                    networkHelper.cookieJar.invalidateAll()
+                    if (!showCloudflareHelp) {
+                        clearChallengeStateForHosts(
+                            networkHelper,
+                            currentUrl.toHttpUrlOrNull()?.host,
+                            initialHost,
+                        )
+                    }
                     val window = windowStack.items.find { it.webView == webView }
                     if (window == null) {
                         webView.destroy()
@@ -421,6 +446,19 @@ fun WebViewScreenContent(
             )
         }
     }
+}
+
+private fun clearChallengeStateForHosts(networkHelper: NetworkHelper, vararg hosts: String?) {
+    hosts.filterNotNull()
+        .filter { it.isNotBlank() }
+        .distinct()
+        .forEach { host ->
+            CloudflareInteractiveChallengeTracker.clear(host)
+            CloudflareManualSolveRegistry.clear(host)
+            CloudflareBridgeRegistry.unmark(host)
+            CoverRequestPolicy.clear(host)
+            networkHelper.cookieJar.invalidate(host)
+        }
 }
 
 private suspend fun applyNovelPluginWebViewBindings(

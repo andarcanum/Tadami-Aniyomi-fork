@@ -32,6 +32,7 @@ import eu.kanade.tachiyomi.extension.installer.UnifiedApkExtensionInstaller
 import eu.kanade.tachiyomi.extension.installer.toApkInstallBackend
 import eu.kanade.tachiyomi.extension.novel.NovelExtensionManager
 import eu.kanade.tachiyomi.extension.novel.runtime.NovelPluginIdentitySource
+import eu.kanade.tachiyomi.extension.util.InstalledPackagesCache
 import eu.kanade.tachiyomi.extension.util.OkHttpExtensionApkDownloader
 import eu.kanade.tachiyomi.novelsource.ConfigurableNovelSource
 import eu.kanade.tachiyomi.novelsource.NovelCatalogueSource
@@ -466,6 +467,7 @@ object KotlinNovelExtensionLoader {
                     )
                 }
             }
+            InstalledPackagesCache.invalidate()
             PrivateExtensionInstallResult.Success
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to install private Kotlin novel extension file for $pkgName." }
@@ -480,6 +482,7 @@ object KotlinNovelExtensionLoader {
 
     fun uninstallPrivateExtension(context: Context, pkgName: String) {
         File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION").delete()
+        InstalledPackagesCache.invalidate()
     }
 
     /** Whether the private store holds a copy of [pkgName] (no system package needed). */
@@ -489,33 +492,37 @@ object KotlinNovelExtensionLoader {
 
     fun loadExtensions(context: Context): List<KotlinNovelExtensionLoadResult> {
         val pkgManager = context.packageManager
-        val installedPkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pkgManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()))
-        } else {
-            pkgManager.getInstalledPackages(PACKAGE_FLAGS)
-        }
+        val loaderDispatcher = Dispatchers.IO.limitedParallelism(8)
+        val installedPkgs = InstalledPackagesCache.getInstalledPackages(context, PACKAGE_FLAGS)
 
         val sharedExtPkgs = installedPkgs
             .asSequence()
             .filter { isPackageAnExtension(it) }
             .map { ExtensionInfo(packageInfo = it, isShared = true) }
+            .toList()
 
-        val privateExtPkgs = getPrivateExtensionDir(context)
+        val privateExtFiles = getPrivateExtensionDir(context)
             .listFiles()
-            ?.asSequence()
             ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
-            ?.mapNotNull {
-                if (it.canWrite()) it.setReadOnly()
-                val path = it.absolutePath
-                pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
-                    ?.apply { applicationInfo!!.fixBasePaths(path) }
-            }
-            ?.filter { isPackageAnExtension(it) }
-            ?.map { ExtensionInfo(packageInfo = it, isShared = false) }
-            ?.toList()
             .orEmpty()
+        val privateExtPkgs = if (privateExtFiles.isEmpty()) {
+            emptyList()
+        } else {
+            runBlocking(loaderDispatcher) {
+                privateExtFiles.map { file ->
+                    async(loaderDispatcher) {
+                        if (file.canWrite()) file.setReadOnly()
+                        val path = file.absolutePath
+                        pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
+                            ?.apply { applicationInfo?.fixBasePaths(path) }
+                            ?.takeIf { isPackageAnExtension(it) }
+                            ?.let { ExtensionInfo(packageInfo = it, isShared = false) }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        }
 
-        val extPkgs = (sharedExtPkgs.toList() + privateExtPkgs)
+        val extPkgs = (sharedExtPkgs + privateExtPkgs)
             .distinctBy { it.packageInfo.packageName }
             .mapNotNull { sharedPkg ->
                 val privatePkg = privateExtPkgs.singleOrNull {
@@ -525,13 +532,13 @@ object KotlinNovelExtensionLoader {
                 selectExtensionPackage(sharedPkg, privatePkg)
             }
 
-        val trustedFingerprints = runBlocking {
+        val trustedFingerprints = runBlocking(loaderDispatcher) {
             trustExtension.getTrustedFingerprints()
         }
 
-        return runBlocking {
+        return runBlocking(loaderDispatcher) {
             extPkgs.map { extensionInfo ->
-                async { loadExtension(context, extensionInfo, trustedFingerprints) }
+                async(loaderDispatcher) { loadExtension(context, extensionInfo, trustedFingerprints) }
             }.awaitAll().filterNotNull()
         }
     }

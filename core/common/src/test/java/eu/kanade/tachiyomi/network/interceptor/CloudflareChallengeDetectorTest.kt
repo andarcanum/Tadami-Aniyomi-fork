@@ -177,4 +177,148 @@ class CloudflareChallengeDetectorTest {
 
         assertTrue(CloudflareChallengeDetector.isBlockingChallengePage(shortTurnstilePage))
     }
+
+    @Test
+    fun `ddos guard server and markers are detected`() {
+        assertTrue(CloudflareChallengeDetector.isDdosGuardServer("ddos-guard"))
+        assertTrue(CloudflareChallengeDetector.isDdosGuardServer("DDoS-Guard"))
+        assertFalse(CloudflareChallengeDetector.isDdosGuardServer("cloudflare"))
+        assertFalse(CloudflareChallengeDetector.isDdosGuardServer(null))
+
+        val html = "<!DOCTYPE html><html><head><title>DDoS-Guard</title></head><body>Checking...</body></html>"
+        assertTrue(CloudflareChallengeDetector.hasDdosGuardMarkers(html))
+        assertEquals(
+            AntiBotProvider.DDOS_GUARD,
+            CloudflareChallengeDetector.detectAntiBotProvider(403, "ddos-guard", null, html),
+        )
+        assertTrue(CloudflareChallengeDetector.isAntiBotChallengeResponse(403, "ddos-guard", null, html))
+        // Markers alone (no server header) are enough on a short HTML challenge page.
+        assertTrue(
+            CloudflareChallengeDetector.isAntiBotChallengeResponse(
+                503,
+                null,
+                null,
+                "<html><body>__ddg2_ check.ddos-guard.net</body></html>",
+            ),
+        )
+        assertTrue(
+            CloudflareChallengeDetector.isAntiBotChallengeResponse(
+                429,
+                "ddos-guard",
+                null,
+                "<html><body><div id=\"ddg-l10n-title\">DDoS protection by DDoS-Guard</div></body></html>",
+            ),
+        )
+    }
+
+    @Test
+    fun `ddos guard json api 403 errors are not intercepted`() {
+        val jsonError = """{"error":"forbidden","status":403}"""
+        assertFalse(
+            CloudflareChallengeDetector.isAntiBotChallengeResponse(403, "ddos-guard", null, jsonError),
+        )
+        assertFalse(
+            CloudflareChallengeDetector.isAntiBotChallengeResponse(403, null, null, jsonError),
+        )
+        assertEquals(
+            AntiBotProvider.NONE,
+            CloudflareChallengeDetector.detectAntiBotProvider(403, "ddos-guard", null, jsonError),
+        )
+    }
+
+    @Test
+    fun `generic js challenges are detected on 403 and 503 html pages`() {
+        val checking = "<html><head><title>Checking your browser</title></head>" +
+            "<body>Enable JavaScript and cookies to continue</body></html>"
+        assertEquals(
+            AntiBotProvider.GENERIC_JS,
+            CloudflareChallengeDetector.detectAntiBotProvider(403, "nginx", null, checking),
+        )
+        assertTrue(
+            CloudflareChallengeDetector.isAntiBotChallengeResponse(
+                503,
+                null,
+                null,
+                "<html><script>stormwall</script></html>",
+            ),
+        )
+        assertTrue(
+            CloudflareChallengeDetector.isAntiBotChallengeResponse(
+                403,
+                null,
+                null,
+                "<html><body>qrator protection</body></html>",
+            ),
+        )
+        // Generic JS challenge only applies to 403/503, not 429 or 200.
+        assertFalse(
+            CloudflareChallengeDetector.isAntiBotChallengeResponse(429, null, null, checking),
+        )
+        assertFalse(
+            CloudflareChallengeDetector.isAntiBotChallengeResponse(200, null, null, checking),
+        )
+    }
+
+    @Test
+    fun `cloudflare classification still wins via anti bot provider helper`() {
+        val managedBody = ""
+        assertEquals(
+            AntiBotProvider.CLOUDFLARE,
+            CloudflareChallengeDetector.detectAntiBotProvider(403, "cloudflare", "challenge", managedBody),
+        )
+        val interstitial = "<script>window._cf_chl_opt={cvId:'3'};</script>"
+        assertTrue(CloudflareChallengeDetector.isAntiBotChallengeResponse(503, "cloudflare", null, interstitial))
+        assertEquals(
+            AntiBotProvider.NONE,
+            CloudflareChallengeDetector.detectAntiBotProvider(403, "nginx", null, "<html>ok</html>"),
+        )
+    }
+
+    @Test
+    fun `probes recognize ddos guard challenge markers and dom`() {
+        assertTrue(CloudflareChallengeDetector.challengeMarkersProbeJs.contains("ddos-guard"))
+        assertTrue(CloudflareChallengeDetector.challengeMarkersProbeJs.contains("ddg-l10n-title"))
+        assertTrue(CloudflareChallengeDetector.challengeMarkersProbeJs.contains("checking your browser"))
+        assertTrue(CloudflareChallengeDetector.pageReadyProbeJs.contains("ddos-guard"))
+        assertTrue(CloudflareChallengeDetector.pageReadyProbeJs.contains("ddg-l10n-title"))
+        assertTrue(CloudflareChallengeDetector.pageReadyProbeJs.contains("checking your browser"))
+    }
+
+    @Test
+    fun `localized russian interstitial with paragraphs and challenge platform is blocking`() {
+        val paragraphs = (1..3).joinToString("\n") {
+            "<p>Подтвердите, что вы человек: проверка безопасности $it. ${"x".repeat(120)}</p>"
+        }
+        val body = """<!DOCTYPE html><html><head><title>Один момент…</title></head><body>""" +
+            paragraphs +
+            """<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page"></script></body></html>"""
+        assertTrue(body.length >= 300)
+        assertTrue(CloudflareChallengeDetector.isBlockingChallengePage(body))
+        assertTrue(CloudflareChallengeDetector.isChallengeTitle("один момент…"))
+    }
+
+    @Test
+    fun `probes include authoritative cloudflare signals localized titles and chromium error pages`() {
+        listOf(
+            CloudflareChallengeDetector.challengeMarkersProbeJs,
+            CloudflareChallengeDetector.pageReadyProbeJs,
+            CloudflareChallengeDetector.interactiveWidgetProbeJs,
+        ).forEach { probe ->
+            assertTrue(probe.contains("_cf_chl_opt"), "missing _cf_chl_opt")
+            assertTrue(probe.contains("/cdn-cgi/challenge-platform/"), "missing challenge platform")
+            assertTrue(probe.contains("один момент"), "missing localized russian title")
+            assertTrue(probe.contains("chrome-error://"), "missing chromium error page")
+        }
+    }
+
+    @Test
+    fun `content page with footer turnstile and no authoritative markers stays non blocking`() {
+        val paragraphs = (1..20).joinToString("\n") {
+            "<p>Chapter content paragraph $it with enough extra text to make this a substantive page.</p>"
+        }
+        val body = """<!DOCTYPE html><html><head><title>Chapter 12</title></head><body>""" +
+            paragraphs +
+            """<div class="cf-turnstile" data-sitekey="0x4AAA"></div></body></html>"""
+        assertFalse(CloudflareChallengeDetector.isBlockingChallengePage(body))
+    }
 }

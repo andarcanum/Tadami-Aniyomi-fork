@@ -901,6 +901,9 @@
     <string name="exception_offline">Нет подключения к интернету</string>
     <string name="exception_unknown_host">Не удалось достичь %s</string>
     <string name="exception_network">Не удалось подключиться к источнику. Проверьте подключение к интернету и повторите попытку.</string>
+    <string name="exception_network_detail">%1$s (%2$s)</string>
+    <string name="exception_ssl">Ошибка SSL/TLS. Не удалось установить защищённое соединение.</string>
+    <string name="exception_connect">Соединение отклонено или недоступно.</string>
     <string name="exception_timeout">Источник не ответил вовремя. Попробуйте позже.</string>
     <string name="exception_source_error">Не удалось загрузить данные источника. Попробуйте позже.</string>
     <string name="unlock_app_title">Разблокировать %s</string>

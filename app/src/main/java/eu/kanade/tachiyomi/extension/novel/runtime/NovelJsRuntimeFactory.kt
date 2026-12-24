@@ -104,10 +104,6 @@ class NovelJsRuntimeFactory(
             val request = buildRequest(resolvedUrl, options)
             return runCatching {
                 networkHelper.client.newCall(request).execute().use { response ->
-                    syncAndroidWebViewResponseCookies(
-                        url = response.request.url.toString(),
-                        setCookieHeaders = response.headers.values("Set-Cookie"),
-                    )
                     val headers = response.headers.toMultimap()
                         .mapValues { (_, values) -> values.joinToString(",") }
                         .toMutableMap()
@@ -202,10 +198,6 @@ class NovelJsRuntimeFactory(
             val request = buildRequest(resolvedUrl, optionsJson)
             return runCatching {
                 networkHelper.client.newCall(request).execute().use { response ->
-                    syncAndroidWebViewResponseCookies(
-                        url = response.request.url.toString(),
-                        setCookieHeaders = response.headers.values("Set-Cookie"),
-                    )
                     val bytes = response.body.bytes()
                     val bodyBytes = if (response.header("Content-Encoding")?.equals("gzip", ignoreCase = true) ==
                         true
@@ -674,10 +666,6 @@ class NovelJsRuntimeFactory(
                     if (!response.isSuccessful) {
                         error("gRPC-web request failed: HTTP ${response.code}")
                     }
-                    syncAndroidWebViewResponseCookies(
-                        url = response.request.url.toString(),
-                        setCookieHeaders = response.headers.values("Set-Cookie"),
-                    )
                     response.body.bytes()
                 }
 

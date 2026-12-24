@@ -81,8 +81,20 @@ class NovelWebViewFetchBridgeTest {
     fun `minHostIntervalMs paces novelupdates more conservatively than default hosts`() {
         NovelWebViewFetchBridge.minHostIntervalMs("www.novelupdates.com") shouldBe 1_500L
         NovelWebViewFetchBridge.minHostIntervalMs("novelupdates.com") shouldBe 1_500L
-        NovelWebViewFetchBridge.minHostIntervalMs("asuratls.com") shouldBe 600L
-        NovelWebViewFetchBridge.minHostIntervalMs(null) shouldBe 600L
+        NovelWebViewFetchBridge.minHostIntervalMs("asuratls.com") shouldBe 0L
+        NovelWebViewFetchBridge.minHostIntervalMs(null) shouldBe 0L
+    }
+
+    @Test
+    fun `host rate-limited with 429 gets a temporary one second pacing cooldown`() {
+        val host = "rate-limit-test.example"
+        val now = 1_000_000L
+        NovelWebViewFetchBridge.pacingIntervalMs(host, now) shouldBe 0L
+
+        NovelWebViewFetchBridge.markHostRateLimited(host, now)
+        NovelWebViewFetchBridge.pacingIntervalMs(host, now + 1L) shouldBe 1_000L
+        NovelWebViewFetchBridge.pacingIntervalMs(host, now + 119_999L) shouldBe 1_000L
+        NovelWebViewFetchBridge.pacingIntervalMs(host, now + 120_000L) shouldBe 0L
     }
 
     @Test

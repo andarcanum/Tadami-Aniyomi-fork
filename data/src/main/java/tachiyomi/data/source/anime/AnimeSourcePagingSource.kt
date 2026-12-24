@@ -5,6 +5,7 @@ import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.AnimesPage
 import eu.kanade.tachiyomi.animesource.model.SAnime
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 import logcat.LogPriority
 import tachiyomi.core.common.source.IncompatibleExtensionException
@@ -85,6 +86,11 @@ abstract class AnimeSourcePagingSource(
                     }
                 }
             }
+        } catch (e: TimeoutCancellationException) {
+            logcat(LogPriority.WARN, e) {
+                "Timed out loading page $page from ${source.name} (${source.id})"
+            }
+            LoadResult.Error(e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: LinkageError) {
@@ -130,4 +136,4 @@ private fun SAnime.toDomainAnime(sourceId: Long): Anime {
     )
 }
 
-internal const val ANIME_SOURCE_PAGE_REQUEST_TIMEOUT_MS = 30_000L
+internal const val ANIME_SOURCE_PAGE_REQUEST_TIMEOUT_MS = 45_000L

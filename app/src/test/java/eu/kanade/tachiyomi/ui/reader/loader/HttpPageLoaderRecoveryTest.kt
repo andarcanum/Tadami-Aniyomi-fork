@@ -94,7 +94,7 @@ class HttpPageLoaderRecoveryTest {
         every { source.baseUrl } returns "https://example.org"
         coEvery { source.getImage(any()) } coAnswers {
             val p = firstArg<Page>()
-            if (p.index < 3) {
+            if (p.index < 4) {
                 blocker.await()
             }
             createResponse(p.imageUrl!!)
@@ -110,7 +110,7 @@ class HttpPageLoaderRecoveryTest {
         val chapter = ReaderChapter(
             Chapter.create().copy(id = 10L, mangaId = 1L, url = "https://example.org/ch-10"),
         )
-        // Use 12 pages so target page 10 lies outside the preload window of busy pages 0..2.
+        // Use 12 pages so target page 10 lies outside the preload window of busy pages 0..3.
         val pages = (0..11).map { idx ->
             ReaderPage(idx, "https://example.org/p$idx", "https://example.org/img-$idx.png").also {
                 it.chapter = chapter
@@ -127,10 +127,10 @@ class HttpPageLoaderRecoveryTest {
         )
 
         try {
-            // Occupy all 3 worker slots with pages 0..2 so page 10 stays queued in the priority queue.
-            val busyJobs = (0..2).map { i -> launch { loader.loadPage(pages[i]) } }
+            // Occupy all 4 worker slots with pages 0..3 so page 10 stays queued in the priority queue.
+            val busyJobs = (0..3).map { i -> launch { loader.loadPage(pages[i]) } }
             withTimeout(5_000L) {
-                (0..2).forEach { i ->
+                (0..3).forEach { i ->
                     pages[i].statusFlow.first { it == Page.State.DOWNLOAD_IMAGE }
                 }
             }
@@ -258,7 +258,7 @@ class HttpPageLoaderRecoveryTest {
         every { source.baseUrl } returns "https://example.org"
         coEvery { source.getImage(any()) } coAnswers {
             val p = firstArg<Page>()
-            if (p.index < 3) {
+            if (p.index < 4) {
                 awaitCancellation()
             }
             createResponse(p.imageUrl!!)
@@ -293,14 +293,14 @@ class HttpPageLoaderRecoveryTest {
         )
 
         try {
-            // Stall all 3 workers simultaneously and verify every worker recovers after timeout.
-            val stuckJobs = (0..2).map { i -> launch { loader.loadPage(pages[i]) } }
+            // Stall all 4 workers simultaneously and verify every worker recovers after timeout.
+            val stuckJobs = (0..3).map { i -> launch { loader.loadPage(pages[i]) } }
             withTimeout(5_000L) {
-                (0..2).forEach { i ->
+                (0..3).forEach { i ->
                     pages[i].statusFlow.first { it == Page.State.ERROR }
                 }
             }
-            (0..2).forEach { i -> pages[i].status shouldBe Page.State.ERROR }
+            (0..3).forEach { i -> pages[i].status shouldBe Page.State.ERROR }
 
             val healthyJob = launch { loader.loadPage(pages[10]) }
             withTimeout(5_000L) {
@@ -544,7 +544,7 @@ class HttpPageLoaderRecoveryTest {
         every { source.baseUrl } returns "https://example.org"
         coEvery { source.getImage(any()) } coAnswers {
             val p = firstArg<Page>()
-            if (p.index < 3) {
+            if (p.index < 4) {
                 blocker.await()
             }
             createResponse(p.imageUrl!!)
@@ -576,10 +576,10 @@ class HttpPageLoaderRecoveryTest {
         )
 
         try {
-            // Occupy all 3 workers so pages 9 and 10 stay in the priority queue.
-            val busyJobs = (0..2).map { i -> launch { loader.loadPage(pages[i]) } }
+            // Occupy all 4 workers so pages 9 and 10 stay in the priority queue.
+            val busyJobs = (0..3).map { i -> launch { loader.loadPage(pages[i]) } }
             withTimeout(5_000L) {
-                (0..2).forEach { i ->
+                (0..3).forEach { i ->
                     pages[i].statusFlow.first { it == Page.State.DOWNLOAD_IMAGE }
                 }
             }

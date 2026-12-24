@@ -59,7 +59,7 @@ abstract class MangaSearchScreenModel(
         // BGS-3: per-instance Executors.newFixedThreadPool(5) leaked 5 non-daemon threads per
         // screen visit (never closed; inherited by all Global*/Migrate* subclasses) - shared
         // limited IO view instead (see the anime SM comment).
-        private val searchDispatcher = Dispatchers.IO.limitedParallelism(5)
+        private val searchDispatcher = Dispatchers.IO.limitedParallelism(10)
         private const val SOURCE_SEARCH_TIMEOUT_MS = 30_000L
     }
 

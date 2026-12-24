@@ -15,7 +15,9 @@ import tachiyomi.i18n.aniyomi.AYMR
 import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import javax.net.ssl.SSLException
 
@@ -48,12 +50,33 @@ fun Throwable.formattedMessage(appContext: Context): String {
             MR.strings.loader_not_implemented_error,
         )
         is FileNotFoundException -> return appContext.stringResource(MR.strings.exception_source_error)
-        is InterruptedIOException -> return appContext.stringResource(MR.strings.exception_timeout)
-        is SSLException, is SocketException, is IOException -> {
-            return appContext.stringResource(MR.strings.exception_network)
+        is SSLException -> return appContext.stringResource(MR.strings.exception_ssl)
+        is SocketTimeoutException, is InterruptedIOException -> return appContext.stringResource(
+            MR.strings.exception_timeout,
+        )
+        is ConnectException -> return appContext.stringResource(MR.strings.exception_connect)
+        is SocketException, is IOException -> {
+            if (!appContext.isOnline()) {
+                return appContext.stringResource(MR.strings.exception_offline)
+            }
+            val networkMessage = appContext.stringResource(MR.strings.exception_network)
+            val hint = compactNetworkReason(root)
+            return if (hint != null) {
+                appContext.stringResource(MR.strings.exception_network_detail, networkMessage, hint)
+            } else {
+                networkMessage
+            }
         }
     }
     return appContext.stringResource(MR.strings.exception_source_error)
+}
+
+private fun compactNetworkReason(error: Throwable): String? {
+    val message = error.message
+        ?.replace(Regex("\\s+"), " ")
+        ?.trim()
+        ?.takeIf { it.isNotEmpty() && it.length <= 80 }
+    return message ?: error.javaClass.simpleName.takeIf { it.isNotBlank() }
 }
 
 /**

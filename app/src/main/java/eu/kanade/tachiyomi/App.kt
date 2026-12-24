@@ -251,6 +251,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                         .map { it.isOnline }
                         .distinctUntilChanged()
                         .collect { online ->
+                            runCatching { Injekt.get<NetworkHelper>().smartDns.clearCache() }
                             if (online && !wasOnline) {
                                 // Clear the cover-host blacklist BEFORE the reload tick:
                                 // hosts poisoned by the broken network (bad VPN exit,

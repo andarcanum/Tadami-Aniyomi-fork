@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test
 class LibraryUpdateConcurrencyTest {
 
     @Test
-    fun `standard devices allow 5 concurrent sources`() {
+    fun `standard devices allow 8 concurrent sources`() {
         LibraryUpdateConcurrency.resolveMaxConcurrentSources(
             isLowRamDevice = false,
             maxHeapBytes = 512L * 1024L * 1024L,

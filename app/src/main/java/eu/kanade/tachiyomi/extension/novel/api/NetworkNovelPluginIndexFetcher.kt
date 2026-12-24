@@ -7,17 +7,20 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import java.util.concurrent.ConcurrentHashMap
 
 class NetworkNovelPluginIndexFetcher(
     private val client: OkHttpClient,
 ) : NovelPluginIndexFetcher {
+
+    private val lastWorkingCandidateByBaseUrl = ConcurrentHashMap<String, String>()
+
     override suspend fun fetch(repoUrl: String): String {
         return withContext(Dispatchers.IO) {
             val baseUrl = repoUrl.trimEnd('/')
-            val candidates = if (
-                baseUrl.endsWith(".json", ignoreCase = true) ||
+            val directIndexUrl = baseUrl.endsWith(".json", ignoreCase = true) ||
                 baseUrl.endsWith(".pb", ignoreCase = true)
-            ) {
+            val defaultCandidates = if (directIndexUrl) {
                 listOf(baseUrl)
             } else {
                 listOf(
@@ -28,21 +31,35 @@ class NetworkNovelPluginIndexFetcher(
                     "$baseUrl/index.min.json",
                 )
             }
+            val cachedCandidate = if (directIndexUrl) null else lastWorkingCandidateByBaseUrl[baseUrl]
+            val candidates = buildList {
+                if (cachedCandidate != null) add(cachedCandidate)
+                addAll(defaultCandidates)
+            }.distinct()
 
             var lastError: Exception? = null
 
             for (candidate in candidates) {
                 try {
-                    client.newCall(GET(candidate)).awaitSuccess().use { response ->
-                        val pluginJson = NovelIndexFormatDecoder.decodeToPluginJson(response.body.bytes())
-                        if (pluginJson != null) {
-                            return@withContext pluginJson
+                    val pluginJson = client.newCall(GET(candidate)).awaitSuccess().use { response ->
+                        NovelIndexFormatDecoder.decodeToPluginJson(response.body.bytes())
+                    }
+                    if (pluginJson != null) {
+                        if (!directIndexUrl) {
+                            lastWorkingCandidateByBaseUrl[baseUrl] = candidate
                         }
+                        return@withContext pluginJson
+                    }
+                    if (candidate == cachedCandidate) {
+                        lastWorkingCandidateByBaseUrl.remove(baseUrl, candidate)
                     }
                 } catch (error: CancellationException) {
                     throw error
                 } catch (error: Exception) {
                     lastError = error
+                    if (candidate == cachedCandidate) {
+                        lastWorkingCandidateByBaseUrl.remove(baseUrl, candidate)
+                    }
                 }
             }
 
