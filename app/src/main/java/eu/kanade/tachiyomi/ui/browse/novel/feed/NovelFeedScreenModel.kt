@@ -131,6 +131,10 @@ class NovelFeedScreenModel(
                     throw e
                 } catch (e: Exception) {
                     Result.failure<List<Novel>>(e)
+                } catch (e: LinkageError) {
+                    Result.failure<List<Novel>>(e)
+                } catch (e: OutOfMemoryError) {
+                    Result.failure<List<Novel>>(e)
                 }
                 itemUI to loaded
             }

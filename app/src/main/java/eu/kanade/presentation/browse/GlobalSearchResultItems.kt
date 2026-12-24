@@ -143,12 +143,26 @@ fun GlobalSearchErrorResultItem(
     }
 }
 
+internal data class InspectedGlobalSearchError(
+    val sourceName: String,
+    val sourceId: Long,
+    val throwable: Throwable,
+)
+
 @Composable
 fun GlobalSearchErrorDialog(
     throwable: Throwable,
     onDismiss: () -> Unit,
+    sourceName: String? = null,
+    sourceId: Long? = null,
 ) {
-    val formatted = remember(throwable) { GlobalSearchErrorFormatter.format(throwable) }
+    val formatted = remember(throwable, sourceName, sourceId) {
+        GlobalSearchErrorFormatter.format(
+            throwable = throwable,
+            sourceName = sourceName,
+            sourceId = sourceId,
+        )
+    }
     val context = LocalContext.current
     val colors = AuroraTheme.colors
 

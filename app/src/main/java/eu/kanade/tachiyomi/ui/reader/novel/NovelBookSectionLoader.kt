@@ -133,6 +133,16 @@ internal class NovelBookSectionLoader(
                 throw e
             } catch (e: Exception) {
                 NovelBookSectionResult.Failed(sectionKey, e.message)
+            } catch (e: LinkageError) {
+                NovelBookSectionResult.Failed(
+                    sectionKey,
+                    e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName,
+                )
+            } catch (e: OutOfMemoryError) {
+                NovelBookSectionResult.Failed(
+                    sectionKey,
+                    e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName,
+                )
             }
             return result
         } finally {

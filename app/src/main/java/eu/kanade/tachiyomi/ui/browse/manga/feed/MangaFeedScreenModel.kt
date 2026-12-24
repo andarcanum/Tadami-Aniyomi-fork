@@ -141,6 +141,10 @@ class MangaFeedScreenModel(
                     throw e
                 } catch (e: Exception) {
                     Result.failure<List<Manga>>(e)
+                } catch (e: LinkageError) {
+                    Result.failure<List<Manga>>(e)
+                } catch (e: OutOfMemoryError) {
+                    Result.failure<List<Manga>>(e)
                 }
                 itemUI to loaded
             }

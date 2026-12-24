@@ -1197,6 +1197,18 @@ class NovelReaderScreenModel(
                 }
                 logcat(LogPriority.ERROR, e) { "Failed to load novel chapter snapshot" }
                 return setError(e.message)
+            } catch (e: LinkageError) {
+                if (seamless) {
+                    NovelReaderChapterHandoffPolicy.clear()
+                }
+                logcat(LogPriority.ERROR, e) { "Incompatible novel extension while loading chapter snapshot" }
+                return setError(e.message)
+            } catch (e: OutOfMemoryError) {
+                if (seamless) {
+                    NovelReaderChapterHandoffPolicy.clear()
+                }
+                logcat(LogPriority.ERROR, e) { "Out of memory while loading novel chapter snapshot" }
+                return setError(e.message)
             }
         }
         val chapter = snapshot.chapter

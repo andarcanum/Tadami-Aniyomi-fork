@@ -38,6 +38,44 @@ class GlobalSearchErrorFormatterTest {
     }
 
     @Test
+    fun `format prepends source name and id when provided within details limit`() {
+        val error = constructTimeoutError(
+            "\"Screen#f109b70f-ee5a-42a3-b9b2-5f4728e7a28f:GlobalMangaSearchScreenModel:default\" timed out waiting for 30000 ms",
+        )
+
+        val formatted = GlobalSearchErrorFormatter.format(
+            throwable = error,
+            sourceName = "MangaDex",
+            sourceId = 123456789L,
+        )
+
+        formatted.kind shouldBe GlobalSearchErrorKind.TIMEOUT
+        formatted.timeoutSeconds shouldBe 30
+        formatted.details.startsWith("Source: MangaDex (123456789)\n") shouldBe true
+        formatted.details shouldContain "TimeoutCancellationException"
+        (formatted.details.length <= 1_500) shouldBe true
+    }
+
+    @Test
+    fun `format handles blank sourceName and sourceName-only combinations`() {
+        val error = IllegalStateException("boom")
+
+        val idOnly = GlobalSearchErrorFormatter.format(
+            throwable = error,
+            sourceName = "   ",
+            sourceId = 99L,
+        )
+        idOnly.details.startsWith("Source: 99\n") shouldBe true
+
+        val nameOnly = GlobalSearchErrorFormatter.format(
+            throwable = error,
+            sourceName = "  MangaLib  ",
+            sourceId = null,
+        )
+        nameOnly.details.startsWith("Source: MangaLib\n") shouldBe true
+    }
+
+    @Test
     fun `format classifies LinkageError as incompatible extension`() {
         val error = NoSuchMethodError(
             "No interface method setRating(Leu/kanade/tachiyomi/source/model/SManga\$Rating;)V",

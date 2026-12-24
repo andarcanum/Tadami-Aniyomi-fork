@@ -13,6 +13,7 @@ import eu.kanade.presentation.browse.GlobalSearchErrorDialog
 import eu.kanade.presentation.browse.GlobalSearchErrorResultItem
 import eu.kanade.presentation.browse.GlobalSearchLoadingResultItem
 import eu.kanade.presentation.browse.GlobalSearchResultItem
+import eu.kanade.presentation.browse.InspectedGlobalSearchError
 import eu.kanade.presentation.browse.manga.components.GlobalMangaSearchCardRow
 import eu.kanade.presentation.browse.manga.components.GlobalMangaSearchToolbar
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
@@ -83,7 +84,7 @@ internal fun GlobalSearchContent(
     fromSourceId: Long? = null,
 ) {
     val auroraAdaptiveSpec = rememberAuroraAdaptiveSpec()
-    var inspectedError by remember { mutableStateOf<Throwable?>(null) }
+    var inspectedError by remember { mutableStateOf<InspectedGlobalSearchError?>(null) }
     if (items.isEmpty()) {
         // BGS-7: a fully filtered-out result set (only-with-results toggle or a language filter
         // excluding every source) rendered a blank screen with just the toolbar.
@@ -125,7 +126,13 @@ internal fun GlobalSearchContent(
                         is MangaSearchItemResult.Error -> {
                             GlobalSearchErrorResultItem(
                                 throwable = result.throwable,
-                                onClick = { inspectedError = result.throwable },
+                                onClick = {
+                                    inspectedError = InspectedGlobalSearchError(
+                                        sourceName = source.name,
+                                        sourceId = source.id,
+                                        throwable = result.throwable,
+                                    )
+                                },
                             )
                         }
                     }
@@ -135,7 +142,9 @@ internal fun GlobalSearchContent(
     }
     inspectedError?.let { error ->
         GlobalSearchErrorDialog(
-            throwable = error,
+            throwable = error.throwable,
+            sourceName = error.sourceName,
+            sourceId = error.sourceId,
             onDismiss = { inspectedError = null },
         )
     }

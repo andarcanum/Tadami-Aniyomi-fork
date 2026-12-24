@@ -68,6 +68,39 @@ class NovelBookSectionLoaderTest {
     }
 
     @Test
+    fun `linkage errors are reported as failures without crashing`() = runTest {
+        val loader = NovelBookSectionLoader(store = store()) {
+            throw NoSuchMethodError("missing ABI method")
+        }
+
+        val result = loader.prepare(13L)
+
+        result shouldBe NovelBookSectionResult.Failed(13L, "missing ABI method")
+        loader.failedSectionKeys shouldBe setOf(13L)
+        loader.isPrepared(13L) shouldBe false
+        loader.inFlightSectionKeys shouldBe emptySet()
+    }
+
+    @Test
+    fun `out of memory error uses simple name when message is blank and unblocks waiters`() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        val loader = NovelBookSectionLoader(store = store()) {
+            gate.await()
+            throw OutOfMemoryError()
+        }
+
+        val first = async { loader.prepare(14L) }
+        val second = async { loader.prepare(14L) }
+        gate.complete(Unit)
+
+        val expected = NovelBookSectionResult.Failed(14L, "OutOfMemoryError")
+        first.await() shouldBe expected
+        second.await() shouldBe expected
+        loader.failedSectionKeys shouldBe setOf(14L)
+        loader.inFlightSectionKeys shouldBe emptySet()
+    }
+
+    @Test
     fun `blank content is treated as a failure`() = runTest {
         val loader = NovelBookSectionLoader(store = store()) { "   " }
 

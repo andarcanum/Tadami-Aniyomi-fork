@@ -58,6 +58,7 @@ import eu.kanade.tachiyomi.util.storage.copyAndSetReadOnlyTo
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.ChildFirstPathClassLoader
 import eu.kanade.tachiyomi.util.system.isPackageInstalled
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -967,18 +968,37 @@ private open class KotlinMangaNovelSourceAdapter(
     }
 
     override suspend fun getChapterText(chapter: SNovelChapter): String {
-        val pages = runCatching { source.getPageList(chapter.toChapter()) }.getOrNull()
+        val pages = try {
+            source.getPageList(chapter.toChapter())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         if (pages.isNullOrEmpty()) {
             val fallbackPage = Page(0, chapter.url)
             return source.fetchPageText(fallbackPage)
         }
+        if (pages.size == 1) {
+            return source.fetchPageText(pages.first())
+        }
+        var firstError: Exception? = null
         val textBlocks = pages.map { page ->
-            runCatching { source.fetchPageText(page) }.getOrDefault("")
+            try {
+                source.fetchPageText(page)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (firstError == null) {
+                    firstError = e
+                }
+                ""
+            }
         }.filter { it.isNotBlank() }
         return if (textBlocks.isNotEmpty()) {
             textBlocks.joinToString("\n\n")
         } else {
-            source.fetchPageText(pages.first())
+            firstError?.let { throw it } ?: ""
         }
     }
 }

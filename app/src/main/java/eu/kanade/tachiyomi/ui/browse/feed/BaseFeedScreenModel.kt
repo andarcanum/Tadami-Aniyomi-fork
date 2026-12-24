@@ -44,7 +44,7 @@ internal fun Throwable.feedErrorMessage(): String {
         if (cause is NetworkOnMainThreadException) return FEED_ERROR_BROKEN_EXTENSION
         cause = cause.cause
     }
-    return message ?: javaClass.simpleName
+    return message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
 }
 
 /**

@@ -24,7 +24,11 @@ internal object GlobalSearchErrorFormatter {
 
     private val timeoutMsRegex = Regex("""waiting for (\d+)\s*ms""", RegexOption.IGNORE_CASE)
 
-    fun format(throwable: Throwable): FormattedGlobalSearchError {
+    fun format(
+        throwable: Throwable,
+        sourceName: String? = null,
+        sourceId: Long? = null,
+    ): FormattedGlobalSearchError {
         val kind = when (throwable) {
             is TimeoutCancellationException -> GlobalSearchErrorKind.TIMEOUT
             is LinkageError -> GlobalSearchErrorKind.INCOMPATIBLE_EXTENSION
@@ -45,7 +49,11 @@ internal object GlobalSearchErrorFormatter {
         }
 
         val rawMessage = throwable.message?.trim()?.takeIf { it.isNotEmpty() }
-        val details = buildDetails(throwable)
+        val details = buildDetails(
+            throwable = throwable,
+            sourceName = sourceName?.trim()?.takeIf { it.isNotEmpty() },
+            sourceId = sourceId,
+        )
         return FormattedGlobalSearchError(
             kind = kind,
             timeoutSeconds = timeoutSeconds,
@@ -54,8 +62,27 @@ internal object GlobalSearchErrorFormatter {
         )
     }
 
-    private fun buildDetails(throwable: Throwable): String {
+    private fun buildDetails(
+        throwable: Throwable,
+        sourceName: String? = null,
+        sourceId: Long? = null,
+    ): String {
         val full = buildString {
+            if (sourceName != null && sourceId != null) {
+                append("Source: ")
+                append(sourceName)
+                append(" (")
+                append(sourceId)
+                append(")\n")
+            } else if (sourceName != null) {
+                append("Source: ")
+                append(sourceName)
+                append('\n')
+            } else if (sourceId != null) {
+                append("Source: ")
+                append(sourceId)
+                append('\n')
+            }
             append(formatHeader(throwable))
             val frames = throwable.stackTrace
                 .take(MAX_STACK_FRAMES)
