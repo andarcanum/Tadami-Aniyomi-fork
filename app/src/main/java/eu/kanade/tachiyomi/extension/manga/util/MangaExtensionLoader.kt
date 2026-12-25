@@ -10,6 +10,7 @@ import androidx.core.content.pm.PackageInfoCompat
 import dalvik.system.PathClassLoader
 import eu.kanade.domain.extension.manga.interactor.TrustMangaExtension
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.crash.ExtensionCrashGuard
 import eu.kanade.tachiyomi.extension.canReplacePrivateExtension
 import eu.kanade.tachiyomi.extension.installer.PrivateExtensionInstallResult
 import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
@@ -437,7 +438,9 @@ internal object MangaExtensionLoader {
         }
 
         val classLoader = try {
-            ChildFirstPathClassLoader(appInfo.sourceDir, appInfo.nativeLibraryDir, context.classLoader)
+            ChildFirstPathClassLoader(appInfo.sourceDir, appInfo.nativeLibraryDir, context.classLoader).also {
+                ExtensionCrashGuard.registerClassLoader(it, pkgName)
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Extension load error: $extName ($pkgName)" }
             return MangaLoadResult.Error
@@ -467,7 +470,9 @@ internal object MangaExtensionLoader {
                     }
                 } catch (e: LinkageError) {
                     try {
-                        val fallBackClassLoader = PathClassLoader(appInfo.sourceDir, null, context.classLoader)
+                        val fallBackClassLoader = PathClassLoader(appInfo.sourceDir, null, context.classLoader).also {
+                            ExtensionCrashGuard.registerClassLoader(it, pkgName)
+                        }
                         when (
                             val obj = Class.forName(
                                 it,

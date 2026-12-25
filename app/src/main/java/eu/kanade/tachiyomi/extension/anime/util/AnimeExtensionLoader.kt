@@ -13,6 +13,7 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.AnimeSourceFactory
+import eu.kanade.tachiyomi.crash.ExtensionCrashGuard
 import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
 import eu.kanade.tachiyomi.extension.anime.model.AnimeLoadResult
 import eu.kanade.tachiyomi.extension.canReplacePrivateExtension
@@ -429,7 +430,9 @@ internal object AnimeExtensionLoader {
         }
 
         val classLoader = try {
-            ChildFirstPathClassLoader(appInfo.sourceDir, appInfo.nativeLibraryDir, context.classLoader)
+            ChildFirstPathClassLoader(appInfo.sourceDir, appInfo.nativeLibraryDir, context.classLoader).also {
+                ExtensionCrashGuard.registerClassLoader(it, pkgName)
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Extension load error: $extName ($pkgName)" }
             return AnimeLoadResult.Error
@@ -459,7 +462,9 @@ internal object AnimeExtensionLoader {
                     }
                 } catch (e: LinkageError) {
                     try {
-                        val fallBackClassLoader = PathClassLoader(appInfo.sourceDir, null, context.classLoader)
+                        val fallBackClassLoader = PathClassLoader(appInfo.sourceDir, null, context.classLoader).also {
+                            ExtensionCrashGuard.registerClassLoader(it, pkgName)
+                        }
                         when (
                             val obj = Class.forName(
                                 it,

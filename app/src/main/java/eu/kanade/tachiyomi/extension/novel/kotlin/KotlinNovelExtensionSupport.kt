@@ -18,6 +18,7 @@ import dalvik.system.PathClassLoader
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.extension.novel.interactor.TrustNovelExtension
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.crash.ExtensionCrashGuard
 import eu.kanade.tachiyomi.extension.InstallStep
 import eu.kanade.tachiyomi.extension.canReplacePrivateExtension
 import eu.kanade.tachiyomi.extension.installer.ApkExtensionKind
@@ -614,7 +615,9 @@ object KotlinNovelExtensionLoader {
         }
 
         val classLoader = try {
-            ChildFirstPathClassLoader(appInfo.sourceDir, null, context.classLoader)
+            ChildFirstPathClassLoader(appInfo.sourceDir, null, context.classLoader).also {
+                ExtensionCrashGuard.registerClassLoader(it, pkgName)
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Kotlin novel extension classloader error: $extName ($pkgName)" }
             return null
@@ -634,7 +637,7 @@ object KotlinNovelExtensionLoader {
                 }
             }
             .flatMap { className ->
-                instantiateSources(classLoader, appInfo.sourceDir, className, extName)
+                instantiateSources(classLoader, appInfo.sourceDir, className, extName, pkgName)
                     ?: return null
             }
             .mapNotNull { it.asNovelSource(pkgName) }
@@ -703,15 +706,20 @@ object KotlinNovelExtensionLoader {
         sourceDir: String,
         className: String,
         extName: String,
+        pkgName: String,
     ): List<Any>? {
         return try {
             instantiateSourceWith(classLoader, className)
         } catch (e: LinkageError) {
             runCatching {
-                instantiateSourceWith(
-                    PathClassLoader(sourceDir, null, KotlinNovelExtensionLoader::class.java.classLoader),
-                    className,
-                )
+                val fallBackClassLoader = PathClassLoader(
+                    sourceDir,
+                    null,
+                    KotlinNovelExtensionLoader::class.java.classLoader,
+                ).also {
+                    ExtensionCrashGuard.registerClassLoader(it, pkgName)
+                }
+                instantiateSourceWith(fallBackClassLoader, className)
             }.getOrElse { error ->
                 logcat(LogPriority.ERROR, error) { "Kotlin novel extension fallback load error: $extName ($className)" }
                 null

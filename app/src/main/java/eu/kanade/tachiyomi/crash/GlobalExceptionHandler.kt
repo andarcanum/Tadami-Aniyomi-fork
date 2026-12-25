@@ -30,6 +30,17 @@ class GlobalExceptionHandler private constructor(
     }
 
     override fun uncaughtException(thread: Thread, exception: Throwable) {
+        val extensionOrigin = ExtensionCrashGuard.findSuppressibleExtensionOrigin(
+            thread = thread,
+            exception = exception,
+            appClassLoader = applicationContext.classLoader,
+        )
+        if (extensionOrigin != null) {
+            logcat(priority = LogPriority.ERROR, throwable = exception) {
+                "Suppressed uncaught background exception from extension ($extensionOrigin) on thread '${thread.name}'"
+            }
+            return
+        }
         logcat(priority = LogPriority.ERROR, throwable = exception)
         launchActivity(applicationContext, activityToBeLaunched, exception)
         defaultHandler.uncaughtException(thread, exception)
