@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.extension.novel.repo
 
+import eu.kanade.tachiyomi.extension.novel.api.NovelPluginIndexParser
 import eu.kanade.tachiyomi.util.lang.Hash
 import io.kotest.matchers.shouldBe
 import kotlinx.serialization.json.Json
@@ -56,5 +57,135 @@ class NovelPluginRepoParserTest {
         NovelPluginChecksum.verifySha256(expected, bytes) shouldBe true
         NovelPluginChecksum.verifySha256(expected.uppercase(), bytes) shouldBe true
         NovelPluginChecksum.verifySha256("deadbeef", bytes) shouldBe false
+    }
+
+    @Test
+    fun `parses semver 2_5_0`() {
+        val json = """
+            [
+              {
+                "id": "novel",
+                "name": "Novel Source",
+                "site": "https://example.org",
+                "lang": "en",
+                "version": "2.5.0",
+                "url": "https://example.org/novel.js"
+              }
+            ]
+        """.trimIndent()
+
+        parser.parse(json).single().version shouldBe 2_005_000
+    }
+
+    @Test
+    fun `parses prerelease semver 2_5_1_beta1`() {
+        val json = """
+            [
+              {
+                "id": "novel",
+                "name": "Novel Source",
+                "site": "https://example.org",
+                "lang": "en",
+                "version": "2.5.1-beta1",
+                "url": "https://example.org/novel.js"
+              }
+            ]
+        """.trimIndent()
+
+        parser.parse(json).single().version shouldBe 2_005_001
+    }
+
+    @Test
+    fun `parses numeric string version`() {
+        val json = """
+            [
+              {
+                "id": "novel",
+                "name": "Novel Source",
+                "site": "https://example.org",
+                "lang": "en",
+                "version": "3",
+                "url": "https://example.org/novel.js"
+              }
+            ]
+        """.trimIndent()
+
+        parser.parse(json).single().version shouldBe 3
+    }
+
+    @Test
+    fun `parses integer version`() {
+        val json = """
+            [
+              {
+                "id": "novel",
+                "name": "Novel Source",
+                "site": "https://example.org",
+                "lang": "en",
+                "version": 3,
+                "url": "https://example.org/novel.js"
+              }
+            ]
+        """.trimIndent()
+
+        parser.parse(json).single().version shouldBe 3
+    }
+
+    @Test
+    fun `parses missing version as zero`() {
+        val json = """
+            [
+              {
+                "id": "novel",
+                "name": "Novel Source",
+                "site": "https://example.org",
+                "lang": "en",
+                "url": "https://example.org/novel.js"
+              }
+            ]
+        """.trimIndent()
+
+        parser.parse(json).single().version shouldBe 0
+    }
+
+    @Test
+    fun `parses null version as zero`() {
+        val json = """
+            [
+              {
+                "id": "novel",
+                "name": "Novel Source",
+                "site": "https://example.org",
+                "lang": "en",
+                "version": null,
+                "url": "https://example.org/novel.js"
+              }
+            ]
+        """.trimIndent()
+
+        parser.parse(json).single().version shouldBe 0
+    }
+
+    @Test
+    fun `version code matches NovelPluginIndexParser`() {
+        val payload = """
+            [
+              {
+                "id": "novel",
+                "name": "Novel Source",
+                "site": "https://example.org",
+                "lang": "en",
+                "version": "2.5.0",
+                "url": "https://example.org/novel.js"
+              }
+            ]
+        """.trimIndent()
+        val indexParser = NovelPluginIndexParser(Json { ignoreUnknownKeys = true })
+
+        val repoVersion = parser.parse(payload).single().version
+        val indexVersion = indexParser.parse(payload, "https://repo.example/").single().versionCode
+
+        repoVersion shouldBe indexVersion
+        repoVersion shouldBe 2_005_000
     }
 }
