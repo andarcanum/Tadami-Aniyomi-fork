@@ -997,16 +997,16 @@ internal fun buildWebReaderCssText(
         append("  margin: 0;\n")
         append("  min-height: 0;\n")
         append("  height: auto;\n")
-        append("  background: var(--an-reader-bg);\n")
-        append("  color: var(--an-reader-fg);\n")
+        append("  background: var(--tadami-bg, var(--an-reader-bg));\n")
+        append("  color: var(--tadami-fg, var(--an-reader-fg));\n")
         append("}\n")
         append(":where(body) {\n")
-        append("  padding-top: var(--an-reader-padding-top);\n")
-        append("  padding-bottom: var(--an-reader-padding-bottom);\n")
-        append("  padding-left: var(--an-reader-padding-left);\n")
-        append("  padding-right: var(--an-reader-padding-right);\n")
-        append("  font-size: var(--an-reader-size);\n")
-        append("  line-height: var(--an-reader-line-height);\n")
+        append("  padding-top: var(--tadami-padding-top, var(--an-reader-padding-top));\n")
+        append("  padding-bottom: var(--tadami-padding-bottom, var(--an-reader-padding-bottom));\n")
+        append("  padding-left: var(--tadami-padding-left, var(--an-reader-padding-left));\n")
+        append("  padding-right: var(--tadami-padding-right, var(--an-reader-padding-right));\n")
+        append("  font-size: var(--tadami-font-size, var(--an-reader-size));\n")
+        append("  line-height: var(--tadami-line-height, var(--an-reader-line-height));\n")
         if (!textAlignCss.isNullOrBlank()) {
             append("  text-align: var(--an-reader-align);\n")
         }
@@ -1079,26 +1079,26 @@ internal fun buildWebReaderCssText(
         append("  margin-top: 0;\n")
         append("}\n")
         append(
-            ":where(body, body *:not(img):not(svg):not(video):not(canvas):not(iframe):not(.an-hl):not([data-an-tts-highlight]), " +
+            ":where(body *:not(img):not(svg):not(video):not(canvas):not(iframe):not(.an-hl):not([data-an-tts-highlight]), " +
                 "body *::before, body *::after) {\n",
         )
-        append("  color: var(--an-reader-fg);\n")
+        append("  color: inherit;\n")
         if (!textAlignCss.isNullOrBlank()) {
-            append("  text-align: var(--an-reader-align);\n")
+            append("  text-align: inherit;\n")
         }
-        append("  line-height: var(--an-reader-line-height);\n")
+        append("  line-height: inherit;\n")
         append("  background-color: transparent;\n")
         if (!textShadowCss.isNullOrBlank()) {
-            append("  text-shadow: var(--an-reader-text-shadow);\n")
+            append("  text-shadow: inherit;\n")
         }
         if (fontVariable.isNotBlank()) {
-            append("  font-family: var(--an-reader-font);\n")
+            append("  font-family: inherit;\n")
         }
         append("}\n")
         append(":where(a) {\n")
-        append("  color: var(--an-reader-fg);\n")
+        append("  color: inherit;\n")
         if (fontVariable.isNotBlank()) {
-            append("  font-family: var(--an-reader-font);\n")
+            append("  font-family: inherit;\n")
         }
         append("}\n")
         if (!firstLineIndentCss.isNullOrBlank()) {
@@ -1185,19 +1185,23 @@ internal fun buildWebReaderAtmosphereCss(
         } else {
             null
         }
-        val paperLayer = "url('file:///android_asset/textures/winter_washi_paper_texture.webp')"
+        val paperLayer = "url('${READER_TEXTURE_ASSET_URL_PREFIX}winter_washi_paper_texture.webp')"
         return buildString {
             val layers = listOfNotNull(winterOledLayer, lampGlowLayer, lampVignetteLayer, paperLayer)
-            val repeatValues = buildList {
-                if (winterOledLayer != null) add("no-repeat")
-                if (lampGlowLayer != null) add("no-repeat")
-                if (lampVignetteLayer != null) add("no-repeat")
-                add("repeat")
+            val repeatValues = layers.joinToString(", ") { "no-repeat" }
+            val sizeValues = buildList {
+                if (winterOledLayer != null) add("100% 100%")
+                if (lampGlowLayer != null) add("100% 100%")
+                if (lampVignetteLayer != null) add("100% 100%")
+                add("cover")
             }.joinToString(", ")
+            val positionValues = layers.joinToString(", ") { "center center" }
             append(":where(html) {\n")
             append("  background-color: var(--an-reader-bg);\n")
             append("  background-image: ${layers.joinToString(", ")};\n")
             append("  background-repeat: $repeatValues;\n")
+            append("  background-size: $sizeValues;\n")
+            append("  background-position: $positionValues;\n")
             append("  background-attachment: fixed;\n")
             append("}\n")
             append(":where(body) {\n")
@@ -1209,14 +1213,14 @@ internal fun buildWebReaderAtmosphereCss(
     val textureLayers = when (backgroundTexture) {
         NovelReaderBackgroundTexture.NONE -> null
         NovelReaderBackgroundTexture.PAPER_GRAIN ->
-            "url('file:///android_asset/textures/texture_paper.webp')"
+            "url('${READER_TEXTURE_ASSET_URL_PREFIX}texture_paper.webp')"
         NovelReaderBackgroundTexture.LINEN ->
-            "url('file:///android_asset/textures/texture_linen.webp')"
+            "url('${READER_TEXTURE_ASSET_URL_PREFIX}texture_linen.webp')"
         NovelReaderBackgroundTexture.PARCHMENT ->
             "radial-gradient(circle at 20% 20%, rgba(255,255,255,0.14), transparent 45%), " +
                 "radial-gradient(circle at 80% 75%, rgba(0,0,0,0.12), transparent 42%)"
         NovelReaderBackgroundTexture.WINTER_PAPER ->
-            "url('file:///android_asset/textures/winter_washi_paper_texture.webp')"
+            "url('${READER_TEXTURE_ASSET_URL_PREFIX}winter_washi_paper_texture.webp')"
     }
     val oledLayer = if (oledEdgeGradient) {
         "radial-gradient(circle at center, rgba(0,0,0,0.0) 38%, rgba(0,0,0,0.36) 100%)"
@@ -1324,6 +1328,12 @@ internal data class ReaderBackgroundSelection(
 
 private const val READER_BACKGROUND_PRESET_URL_PREFIX = "https://reader-background.local/preset/"
 private const val READER_BACKGROUND_CUSTOM_URL = "https://reader-background.local/custom"
+internal const val READER_TEXTURE_ASSET_URL_PREFIX = "https://reader-background.local/texture/"
+private val ALLOWED_READER_TEXTURE_ASSETS = setOf(
+    "texture_paper.webp",
+    "texture_linen.webp",
+    "winter_washi_paper_texture.webp",
+)
 private const val READER_FONT_USER_URL_PREFIX = "https://reader-font.local/user/"
 
 internal fun resolveReaderBackgroundSelection(
@@ -1455,6 +1465,19 @@ internal fun resolveReaderBackgroundWebResourceResponse(
     context: Context,
     selection: ReaderBackgroundSelection,
 ): WebResourceResponse? {
+    if (requestUrl.startsWith(READER_TEXTURE_ASSET_URL_PREFIX)) {
+        val fileName = requestUrl
+            .removePrefix(READER_TEXTURE_ASSET_URL_PREFIX)
+            .substringBefore('?')
+        if (fileName !in ALLOWED_READER_TEXTURE_ASSETS) return null
+        return runCatching {
+            WebResourceResponse(
+                "image/webp",
+                null,
+                context.assets.open("textures/$fileName"),
+            )
+        }.getOrNull()
+    }
     if (requestUrl.startsWith(READER_BACKGROUND_PRESET_URL_PREFIX)) {
         val requestedPresetId = requestUrl
             .removePrefix(READER_BACKGROUND_PRESET_URL_PREFIX)

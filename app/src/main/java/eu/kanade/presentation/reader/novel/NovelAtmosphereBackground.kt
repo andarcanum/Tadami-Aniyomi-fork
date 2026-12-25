@@ -1,6 +1,7 @@
 package eu.kanade.presentation.reader.novel
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -139,15 +140,6 @@ internal fun NovelAtmosphereBackground(
                 }
 
                 val imageBitmap = ImageBitmap.imageResource(id = imageRes)
-                val brush = remember(imageBitmap) {
-                    ShaderBrush(
-                        ImageShader(
-                            image = imageBitmap,
-                            tileModeX = TileMode.Repeated,
-                            tileModeY = TileMode.Repeated,
-                        ),
-                    )
-                }
                 // Winter washi uses subtle handmade kozo fibers; other textures keep their existing strength.
                 val baseTextureAlpha = if (isWinterPaper) {
                     (textureIntensityFactor * 0.55f).coerceIn(0f, 0.70f)
@@ -159,16 +151,39 @@ internal fun NovelAtmosphereBackground(
                 } else {
                     ((textureIntensityFactor - 1f) / 3f).coerceIn(0f, 1f) * 0.45f
                 }
-                Canvas(modifier = Modifier.fillMaxSize()) {
+                if (isWinterPaper) {
+                    // Winter washi is a full-screen 9:16 illustration with corner ornaments (matsu/ume/sunago),
+                    // so render it once with Crop instead of repeating tiles.
                     if (baseTextureAlpha > 0f) {
-                        drawRect(brush = brush, alpha = baseTextureAlpha)
-                    }
-                    if (boostTextureAlpha > 0f) {
-                        drawRect(
-                            brush = brush,
-                            alpha = boostTextureAlpha,
-                            blendMode = BlendMode.Multiply,
+                        Image(
+                            bitmap = imageBitmap,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            alpha = baseTextureAlpha,
+                            modifier = Modifier.fillMaxSize(),
                         )
+                    }
+                } else {
+                    val brush = remember(imageBitmap) {
+                        ShaderBrush(
+                            ImageShader(
+                                image = imageBitmap,
+                                tileModeX = TileMode.Repeated,
+                                tileModeY = TileMode.Repeated,
+                            ),
+                        )
+                    }
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        if (baseTextureAlpha > 0f) {
+                            drawRect(brush = brush, alpha = baseTextureAlpha)
+                        }
+                        if (boostTextureAlpha > 0f) {
+                            drawRect(
+                                brush = brush,
+                                alpha = boostTextureAlpha,
+                                blendMode = BlendMode.Multiply,
+                            )
+                        }
                     }
                 }
             }
