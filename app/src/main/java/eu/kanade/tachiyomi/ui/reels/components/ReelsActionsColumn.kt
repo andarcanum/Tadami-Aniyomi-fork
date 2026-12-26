@@ -73,9 +73,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.theme.AuroraTheme
-import kotlin.math.roundToInt
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
+import kotlin.math.roundToInt
 
 @Composable
 fun ReelsActionsColumn(
@@ -170,7 +170,8 @@ fun ReelsActionsColumn(
         val downloadLabel = stringResource(MR.strings.reels_download_video)
         val runningLabel = stringResource(MR.strings.reels_download_cancel)
         val resumableLabel = stringResource(MR.strings.reels_download_resume)
-        val hasPercent = isDownloading && downloadProgress != null && downloadProgress.isFinite() && downloadProgress in 0f..1f
+        val hasPercent =
+            isDownloading && downloadProgress != null && downloadProgress.isFinite() && downloadProgress in 0f..1f
         ActionIconItem(
             icon = if (isDownloaded || isPartial) Icons.Filled.DownloadDone else Icons.Outlined.Download,
             label = resolveDownloadActionLabel(

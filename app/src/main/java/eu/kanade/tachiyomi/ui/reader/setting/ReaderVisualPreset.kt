@@ -145,6 +145,27 @@ enum class ReaderVisualPreset(
         protect = true,
         dither = true,
     ),
+    KOTATSU_LIGHT(
+        colorFilter = true,
+        // Warm amber-cream multiply tint paired with Oklab warmth & ink protection (Winter Edition I secret).
+        colorFilterValue = 0xFFEFD7B4.toInt(),
+        colorFilterMode = 1,
+        customBrightness = false,
+        customBrightnessValue = 0,
+        grayscale = false,
+        invertedColors = false,
+        smartInvertColors = true,
+        paperWhitePoint = 10,
+        paperGammaContrast = 6,
+        paperBlackPoint = 6,
+        sharpening = 0,
+        denoise = 0,
+        binarization = 0,
+        vibrance = 0,
+        warmth = 22,
+        protect = true,
+        dither = true,
+    ),
     ;
 
     fun applyTo(

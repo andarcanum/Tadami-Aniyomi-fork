@@ -79,5 +79,9 @@ sealed class AchievementEvent {
         LOGO_CLICK,
         SECRET_HALL_UNLOCKED,
         QUOTE_SAVED,
+        WINTER_FROST_PEEK,
+        WINTER_GLOBE_CHIME,
+        WINTER_TRIPTYCH_COMPLETE,
+        WINTER_HEARTH_PRESERVED,
     }
 }

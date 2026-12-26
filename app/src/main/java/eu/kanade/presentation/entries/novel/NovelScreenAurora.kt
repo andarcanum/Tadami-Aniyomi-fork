@@ -125,7 +125,6 @@ import eu.kanade.presentation.theme.auroraHeaderIconSurface
 import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.presentation.util.formatChapterNumber
 import eu.kanade.presentation.util.formatRecognizedChapterNumberOrNull
-import eu.kanade.tachiyomi.ui.novel.resolveNovelResumeChapter
 import eu.kanade.tachiyomi.novelsource.online.HttpNovelSource
 import eu.kanade.tachiyomi.novelsource.online.NovelHttpSource
 import eu.kanade.tachiyomi.source.model.SManga
@@ -137,6 +136,7 @@ import eu.kanade.tachiyomi.ui.entries.novel.resolveNovelChapterRowIndex
 import eu.kanade.tachiyomi.ui.entries.novel.resolveNovelVisibleChapterRows
 import eu.kanade.tachiyomi.ui.entries.novel.resolveNovelVolumeChapterDisplayData
 import eu.kanade.tachiyomi.ui.entries.novel.shouldGroupNovelChaptersByVolume
+import eu.kanade.tachiyomi.ui.novel.resolveNovelResumeChapter
 import eu.kanade.tachiyomi.util.debugTitleCoverFlow
 import eu.kanade.tachiyomi.util.previewTitleCoverUrl
 import eu.kanade.tachiyomi.util.system.copyToClipboardSilently

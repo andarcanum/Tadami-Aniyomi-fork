@@ -85,8 +85,8 @@ import eu.kanade.presentation.components.TabContent
 import eu.kanade.presentation.more.settings.SettingsUiStyle
 import eu.kanade.presentation.more.settings.rememberResolvedSettingsUiStyle
 import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
-import eu.kanade.presentation.seasonal.winter.WinterAct
 import eu.kanade.presentation.seasonal.winter.WINTER_AMULET_VISUAL_HEIGHT_DP
+import eu.kanade.presentation.seasonal.winter.WinterAct
 import eu.kanade.presentation.seasonal.winter.WinterHomeHeaderAmulet
 import eu.kanade.presentation.seasonal.winter.WinterSeasonalStreakBadge
 import eu.kanade.presentation.seasonal.winter.winterAvatarRelicRing

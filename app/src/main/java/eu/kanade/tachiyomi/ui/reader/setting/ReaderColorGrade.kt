@@ -359,12 +359,12 @@ internal object ReaderOklabMath {
     }
 
     private fun oklabToLinear(l: Float, a: Float, b: Float): Rgb {
-        val l_ = l + 0.3963377774f * a + 0.2158037573f * b
-        val m_ = l - 0.1055613458f * a - 0.0638541728f * b
-        val s_ = l - 0.0894841775f * a - 1.2914855480f * b
-        val ll = l_ * l_ * l_
-        val mm = m_ * m_ * m_
-        val ss = s_ * s_ * s_
+        val lPrime = l + 0.3963377774f * a + 0.2158037573f * b
+        val mPrime = l - 0.1055613458f * a - 0.0638541728f * b
+        val sPrime = l - 0.0894841775f * a - 1.2914855480f * b
+        val ll = lPrime * lPrime * lPrime
+        val mm = mPrime * mPrime * mPrime
+        val ss = sPrime * sPrime * sPrime
         return Rgb(
             r = 4.0767416621f * ll - 3.3077115913f * mm + 0.2309699292f * ss,
             g = -1.2684380046f * ll + 2.6097574011f * mm - 0.3413193965f * ss,

@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -39,10 +40,15 @@ import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.presentation.more.settings.SettingsScaffold
 import eu.kanade.presentation.more.settings.canScroll
 import eu.kanade.presentation.more.settings.rememberResolvedSettingsUiStyle
+import eu.kanade.presentation.seasonal.winter.treasury.WinterTreasuryScreen
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.LocalIsEInkMode
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.launch
+import tachiyomi.domain.achievement.model.AchievementEvent
+import tachiyomi.domain.achievement.model.AchievementProgress
+import tachiyomi.domain.achievement.repository.AchievementRepository
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -51,53 +57,31 @@ import uy.kohesive.injekt.api.get
 import java.util.Locale
 
 private const val OVERRIDE_AUTO = "AUTO"
-private const val SIMULATED_HATSUYOMI_TITLE_RU = "Провожающая в последний путь Фрирен · Гл. 1"
-private const val SIMULATED_HATSUYOMI_TITLE_EN = "Frieren: Beyond Journey's End · Ch. 1"
-private const val SIMULATED_HATSUYOMI_DATE_RU = "1 янв 2027"
-private const val SIMULATED_HATSUYOMI_DATE_EN = "Jan 1, 2027"
 
-private fun actOverrides(isRussian: Boolean): List<Pair<String, String>> = if (isRussian) {
-    listOf(
-        OVERRIDE_AUTO to "Авто",
-        "ACT1" to "Акт I (22–30 дек)",
-        "ACT2" to "Акт II (31 дек · таймер)",
-        "ACT2_MIDNIGHT" to "Акт II (1 янв · 00:00)",
-        "ACT3" to "Акт III (3–14 янв)",
-        "THAW_50" to "Оттепель 50%",
-        "OFF" to "Вне сезона",
-    )
-} else {
-    listOf(
-        OVERRIDE_AUTO to "Auto",
-        "ACT1" to "Act I (Dec 22–30)",
-        "ACT2" to "Act II (Dec 31 · timer)",
-        "ACT2_MIDNIGHT" to "Act II (Jan 1 · 00:00)",
-        "ACT3" to "Act III (Jan 3–14)",
-        "THAW_50" to "Thaw 50%",
-        "OFF" to "Off-season",
-    )
-}
+private fun actOverrides(context: android.content.Context): List<Pair<String, String>> = listOf(
+    OVERRIDE_AUTO to context.getString(AYMR.strings.winter_dbg_act_auto.resourceId),
+    "ACT1" to context.getString(AYMR.strings.winter_dbg_act_1.resourceId),
+    "ACT2" to context.getString(AYMR.strings.winter_dbg_act_2.resourceId),
+    "ACT2_MIDNIGHT" to context.getString(AYMR.strings.winter_dbg_act_2m.resourceId),
+    "ACT3" to context.getString(AYMR.strings.winter_dbg_act_3.resourceId),
+    "THAW_50" to context.getString(AYMR.strings.winter_dbg_act_thaw.resourceId),
+    "FAREWELL" to context.getString(AYMR.strings.winter_dbg_act_farewell.resourceId),
+    "OFF" to context.getString(AYMR.strings.winter_dbg_act_off.resourceId),
+)
 
-private fun profileOverrides(isRussian: Boolean): List<Pair<String, String>> = if (isRussian) {
-    listOf(
-        OVERRIDE_AUTO to "Реальные данные",
-        "LEGEND" to "Легенда 300+ (Кинцуги)",
-        "ACTIVE" to "Активный 100+ (Обсерватория)",
-        "CASUAL" to "Обычный (рандом)",
-        "NEWBIE" to "Новичок (0 глав)",
-    )
-} else {
-    listOf(
-        OVERRIDE_AUTO to "Real data",
-        "LEGEND" to "Legend 300+ (Kintsugi)",
-        "ACTIVE" to "Active 100+ (Observatory)",
-        "CASUAL" to "Casual (random)",
-        "NEWBIE" to "Newcomer (0 chapters)",
-    )
-}
+private fun profileOverrides(context: android.content.Context): List<Pair<String, String>> = listOf(
+    OVERRIDE_AUTO to context.getString(AYMR.strings.winter_dbg_prof_auto.resourceId),
+    "LEGEND" to context.getString(AYMR.strings.winter_dbg_prof_legend.resourceId),
+    "ACTIVE" to context.getString(AYMR.strings.winter_dbg_prof_active.resourceId),
+    "CASUAL" to context.getString(AYMR.strings.winter_dbg_prof_casual.resourceId),
+    "NEWBIE" to context.getString(AYMR.strings.winter_dbg_prof_newbie.resourceId),
+)
 
-private fun editionOverrides(isRussian: Boolean): List<Pair<String, String>> = buildList {
-    add(OVERRIDE_AUTO to if (isRussian) "Авто" else "Auto")
+private fun editionOverrides(
+    context: android.content.Context,
+    isRussian: Boolean,
+): List<Pair<String, String>> = buildList {
+    add(OVERRIDE_AUTO to context.getString(AYMR.strings.winter_debug_auto.resourceId))
     val order = listOf(
         NengajoEdition.KINTSUGI,
         NengajoEdition.OBSERVATORY,
@@ -119,8 +103,8 @@ private fun editionOverrides(isRussian: Boolean): List<Pair<String, String>> = b
     }
 }
 
-private fun rarityOverrides(isRussian: Boolean): List<Pair<String, String>> = listOf(
-    OVERRIDE_AUTO to if (isRussian) "Авто" else "Auto",
+private fun rarityOverrides(context: android.content.Context): List<Pair<String, String>> = listOf(
+    OVERRIDE_AUTO to context.getString(AYMR.strings.winter_debug_auto.resourceId),
     "SHOKICHI" to "小吉",
     "KICHI" to "吉",
     "CHUKICHI" to "中吉",
@@ -144,6 +128,35 @@ class WinterSeasonalDebugScreen : Screen() {
         val colors = AuroraTheme.colors
         val isRussian = isWinterRussianLocale()
         val scrollState = rememberScrollState()
+        val debugScope = rememberCoroutineScope()
+
+        fun resetWinterAchievementsInDb() {
+            debugScope.launch {
+                val repo = runCatching { Injekt.get<AchievementRepository>() }.getOrNull() ?: return@launch
+                val ids = listOf(
+                    "winter_warm_breath",
+                    "winter_bell_ringer",
+                    "winter_night_keeper",
+                    "winter_triptych",
+                    "winter_hearth_keeper",
+                )
+                val now = System.currentTimeMillis()
+                ids.forEach { id ->
+                    runCatching {
+                        repo.insertOrUpdateProgress(
+                            AchievementProgress(
+                                achievementId = id,
+                                progress = 0,
+                                maxProgress = 1,
+                                isUnlocked = false,
+                                unlockedAt = null,
+                                lastUpdated = now,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
 
         val winterState = LocalWinterSeasonState.current
         val isEInk = LocalIsEInkMode.current
@@ -157,6 +170,23 @@ class WinterSeasonalDebugScreen : Screen() {
         val editionOverride by uiPreferences.winterDebugEditionOverride().collectAsState()
         val rarityOverride by uiPreferences.winterDebugRarityOverride().collectAsState()
         val appTheme by uiPreferences.appTheme().collectAsState()
+
+        val frostPeekUnlocked by uiPreferences.winterFrostPeekUnlocked().collectAsState()
+        val secretChimeUnlocked by uiPreferences.winterSecretChimeUnlocked().collectAsState()
+        val secretChimeTimbre by uiPreferences.winterSecretChimeTimbre().collectAsState()
+        val auroraSkyUnlocked by uiPreferences.winterAuroraSkyUnlocked().collectAsState()
+        val auroraSkyEnabled by uiPreferences.winterAuroraSkyEnabled().collectAsState()
+        val kotatsuPresetUnlocked by uiPreferences.winterKotatsuPresetUnlocked().collectAsState()
+        val triptychMangaTitle by uiPreferences.winterTriptychMangaTitle().collectAsState()
+        val triptychAnimeTitle by uiPreferences.winterTriptychAnimeTitle().collectAsState()
+        val triptychNovelTitle by uiPreferences.winterTriptychNovelTitle().collectAsState()
+        val triptychRingUnlocked by uiPreferences.winterTriptychRingUnlocked().collectAsState()
+        val triptychRingEquipped by uiPreferences.winterTriptychRingEquipped().collectAsState()
+        val hearthPreserved by uiPreferences.winterHearthPreserved().collectAsState()
+        val launcherIconEnabled by uiPreferences.winterLauncherIconEnabled().collectAsState()
+        val isFarewell = isWinterFarewellDays(winterState.effectiveDate, winterState.debugActOverride)
+        val triptychCount = listOf(triptychMangaTitle, triptychAnimeTitle, triptychNovelTitle)
+            .count { it.isNotBlank() }
 
         var nengajoVisible by rememberSaveable { mutableStateOf(false) }
         var nengajoForceAct1 by rememberSaveable { mutableStateOf(false) }
@@ -191,90 +221,94 @@ class WinterSeasonalDebugScreen : Screen() {
                         omikujiYearRevealed = omikujiYearRevealed,
                         hatsuyomiTitle = hatsuyomiTitle,
                         hatsuyomiDate = hatsuyomiDate,
+                        isFarewell = isFarewell,
+                        frostPeekUnlocked = frostPeekUnlocked,
+                        secretChimeUnlocked = secretChimeUnlocked,
+                        secretChimeTimbre = secretChimeTimbre,
+                        auroraSkyUnlocked = auroraSkyUnlocked,
+                        auroraSkyEnabled = auroraSkyEnabled,
+                        kotatsuPresetUnlocked = kotatsuPresetUnlocked,
+                        triptychCount = triptychCount,
+                        triptychRingUnlocked = triptychRingUnlocked,
+                        triptychRingEquipped = triptychRingEquipped,
+                        hearthPreserved = hearthPreserved,
+                        launcherIconEnabled = launcherIconEnabled,
                     )
                     Text(
-                        text = if (isRussian) {
-                            "Ручной стенд для проверки зимних сценариев «Зимнего очага» в любую дату."
-                        } else {
-                            "Manual lab to test Winter Hearth seasonal scenarios on any date."
-                        },
+                        text = stringResource(AYMR.strings.winter_m_debug_001),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
                     WinterOverrideGroup(
-                        title = if (isRussian) "Сезонный акт" else "Seasonal act",
-                        options = remember(isRussian) { actOverrides(isRussian) },
+                        title = stringResource(AYMR.strings.winter_m_debug_002),
+                        options = remember(isRussian, context) { actOverrides(context) },
                         selected = actOverride,
                         onSelect = { uiPreferences.winterDebugActOverride().set(it) },
                     )
                     WinterOverrideGroup(
-                        title = if (isRussian) "Профиль читателя" else "Reader profile",
-                        options = remember(isRussian) { profileOverrides(isRussian) },
+                        title = stringResource(AYMR.strings.winter_debug_section_profile),
+                        options = remember(isRussian, context) { profileOverrides(context) },
                         selected = profileOverride,
                         onSelect = { uiPreferences.winterDebugProfileOverride().set(it) },
                     )
                     WinterOverrideGroup(
-                        title = if (isRussian) "Издание нэнгадзё" else "Nengajō edition",
-                        options = remember(isRussian) { editionOverrides(isRussian) },
+                        title = stringResource(AYMR.strings.winter_m_debug_003),
+                        options = remember(isRussian, context) { editionOverrides(context, isRussian) },
                         selected = editionOverride,
                         onSelect = { uiPreferences.winterDebugEditionOverride().set(it) },
                     )
                     WinterOverrideGroup(
-                        title = if (isRussian) "Редкость омикудзи" else "Omikuji rarity",
-                        options = remember(isRussian) { rarityOverrides(isRussian) },
+                        title = stringResource(AYMR.strings.winter_debug_section_rarity),
+                        options = remember(isRussian, context) { rarityOverrides(context) },
                         selected = rarityOverride,
                         onSelect = { uiPreferences.winterDebugRarityOverride().set(it) },
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = if (isRussian) "Мгновенные запуски" else "Instant triggers",
+                            text = stringResource(AYMR.strings.winter_m_debug_004),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.textPrimary,
                         )
                         WinterActionButton(
-                            if (isRussian) "Открыть конверт Мидзухики" else "Open Mizuhiki envelope",
+                            stringResource(AYMR.strings.winter_m_debug_005),
                         ) {
                             uiPreferences.winterEnvelopeUnsealedYear().set(0)
                             openNengajo(forceAct1 = false, forceEnvelope = true)
                         }
                         WinterActionButton(
-                            if (isRussian) "Запустить «Полуночную разморозку»" else "Play Midnight Thaw intro",
+                            stringResource(AYMR.strings.winter_m_debug_006),
                         ) {
                             midnightVisible = true
                         }
                         WinterActionButton(
-                            if (isRussian) {
-                                "Открыть Акт I («Успеть до курантов»)"
-                            } else {
-                                "Open Act I (Before midnight chimes)"
-                            },
+                            stringResource(AYMR.strings.winter_m_debug_007),
                         ) {
                             openNengajo(forceAct1 = true, forceEnvelope = false)
                         }
                         WinterActionButton(
-                            if (isRussian) "Открыть Нэнгадзё (без конверта)" else "Open Nengajō (skip envelope)",
+                            stringResource(AYMR.strings.winter_m_debug_008),
                         ) {
                             openNengajo(forceAct1 = false, forceEnvelope = false)
                         }
                         WinterActionButton(
-                            if (isRussian) "Сбросить скретч Омикудзи" else "Reset Omikuji scratch foil",
+                            stringResource(AYMR.strings.winter_m_debug_009),
                         ) {
                             uiPreferences.winterOmikujiYearRevealed().set(0)
                             uiPreferences.winterOmikujiScratchMask().set("")
-                            context.toast(if (isRussian) "Скретч Омикудзи сброшен" else "Omikuji scratch reset")
+                            context.toast(context.getString(AYMR.strings.winter_m_debug_010.resourceId))
                         }
                         WinterActionButton(
-                            if (isRussian) "Симулировать Хатсуёми (初読)" else "Simulate First Read (初読)",
+                            stringResource(AYMR.strings.winter_m_debug_011),
                         ) {
-                            val title = if (isRussian) SIMULATED_HATSUYOMI_TITLE_RU else SIMULATED_HATSUYOMI_TITLE_EN
-                            val date = if (isRussian) SIMULATED_HATSUYOMI_DATE_RU else SIMULATED_HATSUYOMI_DATE_EN
+                            val title = context.getString(AYMR.strings.winter_dbg_sim_title.resourceId)
+                            val date = context.getString(AYMR.strings.winter_dbg_sim_date.resourceId)
                             uiPreferences.winterHatsuyomiTitle().set(title)
                             uiPreferences.winterHatsuyomiDate().set(date)
-                            context.toast(if (isRussian) "Хатсуёми симулирована" else "First Read simulated")
+                            context.toast(context.getString(AYMR.strings.winter_m_debug_012.resourceId))
                         }
                         WinterActionButton(
-                            if (isRussian) "Переключить тему «Зимний очаг»" else "Toggle Winter Hearth theme",
+                            stringResource(AYMR.strings.winter_m_debug_013),
                         ) {
                             val next = if (appTheme == AppTheme.WINTER_HEARTH) {
                                 AppTheme.AURORA
@@ -282,44 +316,191 @@ class WinterSeasonalDebugScreen : Screen() {
                                 AppTheme.WINTER_HEARTH
                             }
                             uiPreferences.appTheme().set(next)
-                            context.toast(if (isRussian) "Тема: ${next.name}" else "Theme: ${next.name}")
+                            context.toast(context.getString(AYMR.strings.winter_m_debug_014.resourceId, next.name))
                         }
                         WinterActionButton(
-                            if (isRussian) "Выдать все 5 реликвий (QA)" else "Grant all 5 relics (QA)",
+                            stringResource(AYMR.strings.winter_m_debug_015),
                         ) {
                             uiPreferences.winterOwnedRelics().set(
                                 serializeOwnedWinterRelics(WinterRelicKey.entries.toSet()),
                             )
-                            context.toast(if (isRussian) "Выданы все 5 реликвий" else "All 5 relics granted")
+                            context.toast(context.getString(AYMR.strings.winter_m_debug_016.resourceId))
                         }
                         WinterActionButton(
-                            if (isRussian) "Сбросить владение реликвиями" else "Clear owned relics",
+                            stringResource(AYMR.strings.winter_m_debug_017),
                         ) {
                             uiPreferences.winterOwnedRelics().set("")
                             uiPreferences.winterEnvelopeUnsealedYear().set(0)
                             uiPreferences.winterOmikujiYearRevealed().set(0)
                             uiPreferences.winterOmikujiScratchMask().set("")
-                            context.toast(if (isRussian) "Владение реликвиями очищено" else "Owned relics cleared")
+                            context.toast(context.getString(AYMR.strings.winter_m_debug_018.resourceId))
                         }
                         WinterActionButton(
-                            if (isRussian) "Сбросить все debug-оверрайды" else "Reset all debug overrides",
+                            stringResource(AYMR.strings.winter_m_debug_019),
                         ) {
                             uiPreferences.winterDebugActOverride().set(OVERRIDE_AUTO)
                             uiPreferences.winterDebugProfileOverride().set(OVERRIDE_AUTO)
                             uiPreferences.winterDebugEditionOverride().set(OVERRIDE_AUTO)
                             uiPreferences.winterDebugRarityOverride().set(OVERRIDE_AUTO)
-                            val isSimulated = (
-                                hatsuyomiTitle == SIMULATED_HATSUYOMI_TITLE_RU ||
-                                    hatsuyomiTitle == SIMULATED_HATSUYOMI_TITLE_EN
-                                ) && (
-                                hatsuyomiDate == SIMULATED_HATSUYOMI_DATE_RU ||
-                                    hatsuyomiDate == SIMULATED_HATSUYOMI_DATE_EN
-                                )
+                            val isSimulated =
+                                hatsuyomiTitle == context.getString(AYMR.strings.winter_dbg_sim_title.resourceId) &&
+                                    hatsuyomiDate == context.getString(AYMR.strings.winter_dbg_sim_date.resourceId)
                             if (isSimulated) {
                                 uiPreferences.winterHatsuyomiTitle().set("")
                                 uiPreferences.winterHatsuyomiDate().set("")
                             }
-                            context.toast(if (isRussian) "Debug-оверрайды сброшены" else "Debug overrides reset")
+                            context.toast(context.getString(AYMR.strings.winter_m_debug_020.resourceId))
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = stringResource(AYMR.strings.winter_m_debug_021),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.textPrimary,
+                        )
+                        WinterActionButton(
+                            stringResource(AYMR.strings.winter_m_debug_022),
+                        ) {
+                            uiPreferences.winterFrostPeekUnlocked().set(true)
+                            uiPreferences.winterSecretChimeUnlocked().set(true)
+                            uiPreferences.winterAuroraSkyUnlocked().set(true)
+                            uiPreferences.winterAuroraSkyEnabled().set(true)
+                            uiPreferences.winterKotatsuPresetUnlocked().set(true)
+                            uiPreferences.winterTriptychMangaTitle().set(
+                                context.getString(AYMR.strings.winter_m_debug_023.resourceId),
+                            )
+                            uiPreferences.winterTriptychAnimeTitle().set(
+                                context.getString(AYMR.strings.winter_m_debug_024.resourceId),
+                            )
+                            uiPreferences.winterTriptychNovelTitle().set(
+                                context.getString(AYMR.strings.winter_m_debug_025.resourceId),
+                            )
+                            uiPreferences.winterTriptychYear().set(
+                                resolveWinterYearForSeason(winterState.effectiveDate),
+                            )
+                            uiPreferences.winterTriptychRingUnlocked().set(true)
+                            uiPreferences.winterTriptychRingEquipped().set(true)
+                            uiPreferences.winterHearthPreserved().set(true)
+                            emitWinterSecretFeature(AchievementEvent.Feature.WINTER_FROST_PEEK)
+                            emitWinterSecretFeature(AchievementEvent.Feature.WINTER_GLOBE_CHIME)
+                            emitWinterSecretFeature(AchievementEvent.Feature.WINTER_TRIPTYCH_COMPLETE)
+                            emitWinterSecretFeature(AchievementEvent.Feature.WINTER_HEARTH_PRESERVED)
+                            runCatching {
+                                val nightTs = java.time.LocalDateTime.of(
+                                    winterState.effectiveDate,
+                                    java.time.LocalTime.of(1, 0),
+                                ).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                Injekt.get<tachiyomi.data.achievement.handler.AchievementEventBus>().tryEmit(
+                                    AchievementEvent.ChapterRead(
+                                        mangaId = 1L,
+                                        chapterNumber = 1,
+                                        timestamp = nightTs,
+                                    ),
+                                )
+                            }
+                            context.toast(
+                                context.getString(AYMR.strings.winter_m_debug_026.resourceId),
+                            )
+                        }
+                        WinterActionButton(
+                            stringResource(AYMR.strings.winter_m_debug_027),
+                        ) {
+                            uiPreferences.winterDebugActOverride().set("FAREWELL")
+                            navigator.push(WinterTreasuryScreen(startInScene = true))
+                        }
+                        WinterActionButton(
+                            stringResource(AYMR.strings.winter_m_debug_028),
+                        ) {
+                            uiPreferences.winterTriptychMangaTitle().set(
+                                context.getString(AYMR.strings.winter_m_debug_023.resourceId),
+                            )
+                            uiPreferences.winterTriptychAnimeTitle().set(
+                                context.getString(AYMR.strings.winter_m_debug_024.resourceId),
+                            )
+                            uiPreferences.winterTriptychNovelTitle().set(
+                                context.getString(AYMR.strings.winter_m_debug_025.resourceId),
+                            )
+                            uiPreferences.winterTriptychYear().set(
+                                resolveWinterYearForSeason(winterState.effectiveDate),
+                            )
+                            uiPreferences.winterTriptychRingUnlocked().set(true)
+                            uiPreferences.winterTriptychRingEquipped().set(true)
+                            emitWinterSecretFeature(AchievementEvent.Feature.WINTER_TRIPTYCH_COMPLETE)
+                            context.toast(
+                                context.getString(AYMR.strings.winter_m_debug_029.resourceId),
+                            )
+                        }
+                        WinterActionButton(
+                            stringResource(AYMR.strings.winter_m_debug_030),
+                        ) {
+                            uiPreferences.winterAuroraSkyUnlocked().set(true)
+                            uiPreferences.winterAuroraSkyEnabled().set(true)
+                            uiPreferences.winterKotatsuPresetUnlocked().set(true)
+                            runCatching {
+                                val nightTs = java.time.LocalDateTime.of(
+                                    winterState.effectiveDate,
+                                    java.time.LocalTime.of(1, 0),
+                                ).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                Injekt.get<tachiyomi.data.achievement.handler.AchievementEventBus>().tryEmit(
+                                    AchievementEvent.ChapterRead(
+                                        mangaId = 1L,
+                                        chapterNumber = 1,
+                                        timestamp = nightTs,
+                                    ),
+                                )
+                            }
+                            context.toast(
+                                context.getString(AYMR.strings.winter_m_debug_031.resourceId),
+                            )
+                        }
+                        WinterActionButton(
+                            stringResource(AYMR.strings.winter_m_debug_032),
+                        ) {
+                            val next = !launcherIconEnabled
+                            runCatching {
+                                WinterLauncherIconManager.setWinterIconEnabled(context, next)
+                                uiPreferences.winterLauncherIconEnabled().set(next)
+                            }
+                            val msgRes = if (next) {
+                                AYMR.strings.winter_dbg_icon_on
+                            } else {
+                                AYMR.strings.winter_dbg_icon_off
+                            }
+                            context.toast(context.getString(msgRes.resourceId))
+                        }
+                        WinterActionButton(
+                            stringResource(AYMR.strings.winter_m_debug_033),
+                        ) {
+                            resetWinterAchievementsInDb()
+                            context.toast(
+                                context.getString(AYMR.strings.winter_m_debug_034.resourceId),
+                            )
+                        }
+                        WinterActionButton(
+                            stringResource(AYMR.strings.winter_m_debug_035),
+                        ) {
+                            uiPreferences.winterFrostPeekUnlocked().set(false)
+                            uiPreferences.winterSecretChimeUnlocked().set(false)
+                            uiPreferences.winterSecretChimeTimbre().set("crystal")
+                            uiPreferences.winterAuroraSkyUnlocked().set(false)
+                            uiPreferences.winterAuroraSkyEnabled().set(false)
+                            uiPreferences.winterKotatsuPresetUnlocked().set(false)
+                            uiPreferences.winterTriptychMangaTitle().set("")
+                            uiPreferences.winterTriptychAnimeTitle().set("")
+                            uiPreferences.winterTriptychNovelTitle().set("")
+                            uiPreferences.winterTriptychYear().set(0)
+                            uiPreferences.winterTriptychRingUnlocked().set(false)
+                            uiPreferences.winterTriptychRingEquipped().set(false)
+                            uiPreferences.winterHearthPreserved().set(false)
+                            uiPreferences.winterLauncherIconEnabled().set(false)
+                            resetWinterAchievementsInDb()
+                            runCatching {
+                                WinterLauncherIconManager.setWinterIconEnabled(context, false)
+                            }
+                            context.toast(
+                                context.getString(AYMR.strings.winter_m_debug_036.resourceId),
+                            )
                         }
                     }
                 }
@@ -355,6 +536,18 @@ private fun WinterTelemetryCard(
     omikujiYearRevealed: Int,
     hatsuyomiTitle: String,
     hatsuyomiDate: String,
+    isFarewell: Boolean,
+    frostPeekUnlocked: Boolean,
+    secretChimeUnlocked: Boolean,
+    secretChimeTimbre: String,
+    auroraSkyUnlocked: Boolean,
+    auroraSkyEnabled: Boolean,
+    kotatsuPresetUnlocked: Boolean,
+    triptychCount: Int,
+    triptychRingUnlocked: Boolean,
+    triptychRingEquipped: Boolean,
+    hearthPreserved: Boolean,
+    launcherIconEnabled: Boolean,
 ) {
     val colors = AuroraTheme.colors
     Surface(
@@ -366,7 +559,7 @@ private fun WinterTelemetryCard(
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = if (isWinterRussianLocale()) "Live-телеметрия" else "Live telemetry",
+                text = stringResource(AYMR.strings.winter_m_debug_037),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary,
@@ -392,6 +585,15 @@ private fun WinterTelemetryCard(
             WinterTelemetryRow("omikujiYearRevealed", omikujiYearRevealed.toString())
             WinterTelemetryRow("hatsuyomiTitle", hatsuyomiTitle.ifEmpty { "—" })
             WinterTelemetryRow("hatsuyomiDate", hatsuyomiDate.ifEmpty { "—" })
+            WinterTelemetryRow("isFarewell", isFarewell.toString())
+            WinterTelemetryRow("frostPeek", frostPeekUnlocked.toString())
+            WinterTelemetryRow("chime", "$secretChimeUnlocked ($secretChimeTimbre)")
+            WinterTelemetryRow("auroraSky", "$auroraSkyUnlocked / on=$auroraSkyEnabled")
+            WinterTelemetryRow("kotatsuLight", kotatsuPresetUnlocked.toString())
+            WinterTelemetryRow("triptych", "$triptychCount/3")
+            WinterTelemetryRow("triptychRing", "$triptychRingUnlocked / eq=$triptychRingEquipped")
+            WinterTelemetryRow("hearthPreserved", hearthPreserved.toString())
+            WinterTelemetryRow("winterIcon", launcherIconEnabled.toString())
         }
     }
 }

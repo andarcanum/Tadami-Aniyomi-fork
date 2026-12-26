@@ -15,7 +15,7 @@ class ReaderPageAnalyzerTest {
     }
 
     @Test
-    fun `computeAnalysisSampleSize preserves short edge on tall webtoon strips`(): Unit {
+    fun `computeAnalysisSampleSize preserves short edge on tall webtoon strips`() {
         val sample = ReaderPageAnalyzer.computeAnalysisSampleSize(width = 720, height = 15_000)
         val outShort = 720 / sample
         outShort shouldBeGreaterThanOrEqual 128
@@ -23,7 +23,7 @@ class ReaderPageAnalyzerTest {
     }
 
     @Test
-    fun `blank or solid page returns zero confidence and neutral anchors`(): Unit {
+    fun `blank or solid page returns zero confidence and neutral anchors`() {
         val pixels = IntArray(400) { argb(245, 245, 245) }
         val stats = ReaderPageAnalyzer.analyzeArgbPixels(pixels)
         stats.confidence shouldBeExactly 0f
@@ -33,7 +33,7 @@ class ReaderPageAnalyzerTest {
     }
 
     @Test
-    fun `black and white page and sepia scan both suppress vibrance`(): Unit {
+    fun `black and white page and sepia scan both suppress vibrance`() {
         // Pure B&W scan: 80% off-white paper, 20% ink.
         val bwPixels = IntArray(1000) { i ->
             if (i < 200) argb(24, 24, 24) else argb(236, 236, 236)
@@ -54,7 +54,7 @@ class ReaderPageAnalyzerTest {
     }
 
     @Test
-    fun `tiny red stamp on bw page stays monochrome while color page stays full vibrance`(): Unit {
+    fun `tiny red stamp on bw page stays monochrome while color page stays full vibrance`() {
         // 0.7% red logo stamp on a B&W page must not flip the page to color.
         val stampedBw = IntArray(1000) { i ->
             when {
@@ -81,7 +81,7 @@ class ReaderPageAnalyzerTest {
     }
 
     @Test
-    fun `night scene suppresses white point lift and clamps black point`(): Unit {
+    fun `night scene suppresses white point lift and clamps black point`() {
         val nightPixels = IntArray(1000) { i ->
             when {
                 i < 700 -> argb(30, 32, 36)
@@ -96,7 +96,7 @@ class ReaderPageAnalyzerTest {
     }
 
     @Test
-    fun `transparent pixels with alpha below 240 are ignored`(): Unit {
+    fun `transparent pixels with alpha below 240 are ignored`() {
         val pixels = IntArray(1000) { i ->
             when {
                 i < 400 -> argb(255, 0, 255, a = 120) // noisy low-alpha fringe
@@ -110,7 +110,7 @@ class ReaderPageAnalyzerTest {
     }
 
     @Test
-    fun `composeLevels never stretches manual levels backwards`(): Unit {
+    fun `composeLevels never stretches manual levels backwards`() {
         val stats = PageColorStats(
             autoBlackPoint = 0.09f,
             autoWhitePoint = 0.87f,
@@ -167,7 +167,7 @@ class ReaderPageAnalyzerTest {
     }
 
     @Test
-    fun `webtoon chapter tracker enforces quorum weighted median night guard and drift hysteresis`(): Unit {
+    fun `webtoon chapter tracker enforces quorum weighted median night guard and drift hysteresis`() {
         WebtoonChapterLevelsTracker.clear()
         try {
             val base = PageColorStats(
@@ -179,7 +179,12 @@ class ReaderPageAnalyzerTest {
             )
             // Fewer than 4 valid pages in a long chapter returns null anchor.
             for (p in 0..2) {
-                val r = WebtoonChapterLevelsTracker.record(chapterId = 100L, pageIndex = p, stats = base, totalPages = 12)
+                val r = WebtoonChapterLevelsTracker.record(
+                    chapterId = 100L,
+                    pageIndex = p,
+                    stats = base,
+                    totalPages = 12,
+                )
                 r.anchor shouldBe null
                 r.changed shouldBe false
             }
@@ -196,9 +201,19 @@ class ReaderPageAnalyzerTest {
             fourth.anchor!!.vibranceScale shouldBeExactly 1f
 
             // Short 2-page chapter lowers quorum to min(4, 2) = 2.
-            val short1 = WebtoonChapterLevelsTracker.record(chapterId = 200L, pageIndex = 0, stats = base, totalPages = 2)
+            val short1 = WebtoonChapterLevelsTracker.record(
+                chapterId = 200L,
+                pageIndex = 0,
+                stats = base,
+                totalPages = 2,
+            )
             short1.anchor shouldBe null
-            val short2 = WebtoonChapterLevelsTracker.record(chapterId = 200L, pageIndex = 1, stats = base, totalPages = 2)
+            val short2 = WebtoonChapterLevelsTracker.record(
+                chapterId = 200L,
+                pageIndex = 1,
+                stats = base,
+                totalPages = 2,
+            )
             short2.changed shouldBe true
             short2.anchor!!.autoBlackPoint shouldBeExactly 0.05f
 
@@ -214,14 +229,29 @@ class ReaderPageAnalyzerTest {
             // Drift hysteresis: 3 consecutive drifting pages do not change anchor; non-drifting resets streak.
             val drifted = base.copy(autoBlackPoint = 0.09f, autoWhitePoint = 0.85f)
             for (p in 4..6) {
-                val r = WebtoonChapterLevelsTracker.record(chapterId = 100L, pageIndex = p, stats = drifted, totalPages = 12)
+                val r = WebtoonChapterLevelsTracker.record(
+                    chapterId = 100L,
+                    pageIndex = p,
+                    stats = drifted,
+                    totalPages = 12,
+                )
                 r.changed shouldBe false
             }
-            val reset = WebtoonChapterLevelsTracker.record(chapterId = 100L, pageIndex = 7, stats = base, totalPages = 12)
+            val reset = WebtoonChapterLevelsTracker.record(
+                chapterId = 100L,
+                pageIndex = 7,
+                stats = base,
+                totalPages = 12,
+            )
             reset.changed shouldBe false
             // 3 more drifted pages still do not trigger recompute because streak reset.
             for (p in 8..10) {
-                val r = WebtoonChapterLevelsTracker.record(chapterId = 100L, pageIndex = p, stats = drifted, totalPages = 12)
+                val r = WebtoonChapterLevelsTracker.record(
+                    chapterId = 100L,
+                    pageIndex = p,
+                    stats = drifted,
+                    totalPages = 12,
+                )
                 r.changed shouldBe false
             }
             // 4th consecutive drifted page triggers recompute toward the new drifted median.
@@ -229,7 +259,12 @@ class ReaderPageAnalyzerTest {
             val heavyDrifted = base.copy(autoBlackPoint = 0.16f, autoWhitePoint = 0.80f)
             var recomputed = false
             for (p in 11..14) {
-                val r = WebtoonChapterLevelsTracker.record(chapterId = 100L, pageIndex = p, stats = heavyDrifted, totalPages = 20)
+                val r = WebtoonChapterLevelsTracker.record(
+                    chapterId = 100L,
+                    pageIndex = p,
+                    stats = heavyDrifted,
+                    totalPages = 20,
+                )
                 if (r.changed) recomputed = true
             }
             recomputed shouldBe true

@@ -35,7 +35,7 @@ class ReaderLutCubeTest {
     }
 
     @Test
-    fun `parses valid identity cube with BOM comments and domain bounds`(): Unit {
+    fun `parses valid identity cube with BOM comments and domain bounds`() {
         val raw = "\uFEFF" + buildCube(
             size = 2,
             title = "Identity 2",
@@ -63,7 +63,7 @@ class ReaderLutCubeTest {
     }
 
     @Test
-    fun `rejects 1D LUTs oversized tables invalid domains and malformed rows`(): Unit {
+    fun `rejects 1D LUTs oversized tables invalid domains and malformed rows`() {
         val lut1d = "LUT_1D_SIZE 4\n0 0 0\n0.3 0.3 0.3\n0.6 0.6 0.6\n1 1 1\n"
         ReaderLutParser.parse(ByteArrayInputStream(lut1d.toByteArray())).isFailure shouldBe true
 
@@ -91,7 +91,7 @@ class ReaderLutCubeTest {
     }
 
     @Test
-    fun `size 65 packs into exact 9x8 atlas and channel swap has zero slice bleed`(): Unit {
+    fun `size 65 packs into exact 9x8 atlas and channel swap has zero slice bleed`() {
         ReaderLutAtlasBuilder.gridCols(65) shouldBe 9
         ReaderLutAtlasBuilder.gridRows(65) shouldBe 8
         ReaderLutAtlasBuilder.gridCols(33) shouldBe 6
@@ -118,7 +118,7 @@ class ReaderLutCubeTest {
     }
 
     @Test
-    fun `lut library JSON round trips and drops invalid entries`(): Unit {
+    fun `lut library JSON round trips and drops invalid entries`() {
         val entries = listOf(
             ReaderLutEntry(id = "a", name = "Warm Film", size = 33, fileName = "a.cube"),
             ReaderLutEntry(id = "bad", name = "Too Big", size = 128, fileName = "bad.cube"),
@@ -133,7 +133,7 @@ class ReaderLutCubeTest {
     }
 
     @Test
-    fun `parses valid binary TLUT and rejects invalid magic version or truncated bytes`(): Unit {
+    fun `parses valid binary TLUT and rejects invalid magic version or truncated bytes`() {
         val n = 2
         val buf = ByteBuffer.allocate(30 + n * n * n * 3).order(ByteOrder.LITTLE_ENDIAN)
         buf.put("TLUT".toByteArray(Charsets.US_ASCII))
@@ -178,7 +178,7 @@ class ReaderLutCubeTest {
     }
 
     @Test
-    fun `all 12 bundled TLUT assets exist and parse cleanly as opaque 33x33x33 atlases`(): Unit {
+    fun `all 12 bundled TLUT assets exist and parse cleanly as opaque 33x33x33 atlases`() {
         val entries = ReaderLutBuiltins.entries
         entries.size shouldBe 12
         entries.map { it.id }.toSet().size shouldBe 12

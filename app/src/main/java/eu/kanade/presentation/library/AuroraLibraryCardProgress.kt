@@ -62,7 +62,10 @@ internal fun resolveAnimeLibraryCardProgressPercent(
 ): Int? {
     val activeFraction = when {
         !isActiveUnseen -> null
-        lastSecondSeen > 0L && totalSeconds > 0L -> (lastSecondSeen.toFloat() / totalSeconds.toFloat()).coerceIn(0.01f, 0.99f)
+        lastSecondSeen > 0L && totalSeconds > 0L -> (lastSecondSeen.toFloat() / totalSeconds.toFloat()).coerceIn(
+            0.01f,
+            0.99f,
+        )
         lastSecondSeen > 0L -> 0.25f
         else -> null
     }

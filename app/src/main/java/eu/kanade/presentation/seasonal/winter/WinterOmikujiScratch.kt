@@ -64,6 +64,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.math.max
 import kotlin.random.Random
 
@@ -339,9 +341,10 @@ fun WinterOmikujiScratch(
     }
     val pillTextColor = if (isEInk) palette.surface else Color(0xFFFFF7ED)
     val pillShape = remember { RoundedCornerShape(7.dp) }
-    val hintText = remember(isRussian) {
-        if (isRussian) "Сотрите иней, чтобы открыть" else "Scratch frost to reveal"
-    }
+    val hintText = stringResource(AYMR.strings.winter_omikuji_scratch_hint)
+    val frostCdText = stringResource(AYMR.strings.winter_omikuji_frost_cd)
+    val frostStateText = stringResource(AYMR.strings.winter_omikuji_frost_state)
+    val revealActionText = stringResource(AYMR.strings.winter_omikuji_reveal_action)
 
     Box(
         modifier = modifier
@@ -397,7 +400,7 @@ fun WinterOmikujiScratch(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                text = if (isRussian) "Послание открыто" else "Fortune revealed",
+                text = stringResource(AYMR.strings.winter_omikuji_revealed_title),
                 color = if (isEInk) palette.title else palette.accent,
                 fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
                 fontSize = 14.sp,
@@ -459,17 +462,9 @@ fun WinterOmikujiScratch(
                     }
                     .semantics {
                         role = Role.Button
-                        contentDescription = if (isRussian) {
-                            "Иней на предсказании Омикудзи"
-                        } else {
-                            "Frost on your Omikuji fortune"
-                        }
-                        stateDescription = if (isRussian) {
-                            "Сотрите иней вручную, чтобы открыть предсказание"
-                        } else {
-                            "Scratch the frost manually to reveal your fortune"
-                        }
-                        onClick(label = if (isRussian) "Открыть предсказание" else "Reveal fortune") {
+                        contentDescription = frostCdText
+                        stateDescription = frostStateText
+                        onClick(label = revealActionText) {
                             revealNow()
                             true
                         }
@@ -576,7 +571,9 @@ fun WinterOmikujiScratch(
 
                             // Scratch holes batched into a single cached Path (1 GPU clear vs up to 160).
                             if (count > 0) {
-                                if (clearPathCache.version != version || clearPathCache.w != w || clearPathCache.h != h) {
+                                if (clearPathCache.version != version || clearPathCache.w != w ||
+                                    clearPathCache.h != h
+                                ) {
                                     clearPath.rewind()
                                     for (row in 0 until OMIKUJI_ROWS) {
                                         val cy = (row + 0.5f) * cellH

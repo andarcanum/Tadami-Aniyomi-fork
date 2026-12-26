@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -63,14 +64,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -148,10 +150,13 @@ import eu.kanade.domain.ui.model.EInkProfile
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderBackgroundTexture
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderPreferences
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import tachiyomi.domain.achievement.model.AchievementEvent
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.pluralStringResource
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.LocalAppHaptics
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -488,8 +493,23 @@ fun WinterNengajoDialogHost(
 
     val isRussian = isWinterRussianLocale()
     fun pinHatsuyomi() {
-        val title = stats.topTitle.takeIf { it.isNotBlank() }
-            ?: if (isRussian) "Первая история $year года" else "First story of $year"
+        val candidates = buildList {
+            stats.topTitle.trim().takeIf { it.isNotBlank() }?.let(::add)
+            uiPreferences?.winterTriptychMangaTitle()?.get()?.trim()?.takeIf { it.isNotBlank() }?.let(::add)
+            uiPreferences?.winterTriptychAnimeTitle()?.get()?.trim()?.takeIf { it.isNotBlank() }?.let(::add)
+            uiPreferences?.winterTriptychNovelTitle()?.get()?.trim()?.takeIf { it.isNotBlank() }?.let(::add)
+        }.distinct()
+        val current = fallbackHatsuyomiTitle.ifBlank {
+            uiPreferences?.winterHatsuyomiTitle()?.get().orEmpty()
+        }.trim()
+        val title = when {
+            candidates.isEmpty() -> resolveWinterMoko(AYMR.strings.winter_m_dialog_001, (year).toString())
+            candidates.size == 1 -> candidates.first()
+            else -> {
+                val idx = candidates.indexOf(current)
+                candidates[(idx + 1) % candidates.size]
+            }
+        }
         val date = formatWinterHatsuyomiDate(today, isRussian = isRussian)
         fallbackHatsuyomiTitle = title
         fallbackHatsuyomiDate = date
@@ -670,7 +690,9 @@ fun WinterNengajoDialogHost(
                                 do {
                                     val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                                     val activePointer = event.changes.firstOrNull { it.pressed }
-                                    if (activePointer != null && !isFlippingNow() && size.width > 0 && size.height > 0) {
+                                    if (activePointer != null && !isFlippingNow() && size.width > 0 &&
+                                        size.height > 0
+                                    ) {
                                         if (!dragging) {
                                             val dx = activePointer.position.x - down.position.x
                                             val dy = activePointer.position.y - down.position.y
@@ -1113,10 +1135,42 @@ private fun WinterNengajoFrontFace(
                 .background(palette.surface)
                 .border(1.dp, palette.frame, cardShape),
         ) {
+            val einkUiPrefs = remember { winterUiPreferencesOrNull() }
+            val einkAlreadyPeeked = remember(einkUiPrefs) {
+                runCatching { einkUiPrefs?.winterFrostPeekUnlocked()?.get() == true }.getOrDefault(false)
+            }
+            var einkPeek by remember { mutableStateOf(einkAlreadyPeeked) }
+            val einkTeaser = if (isAct1 && einkPeek) {
+                when (remember(stats) { resolveWinterProfile(stats) }) {
+                    WinterReaderProfile.LEGEND -> stringResource(
+                        AYMR.strings.winter_frost_peek_teaser_legend,
+                        stats.chaptersAndEpisodes.toString(),
+                    )
+                    WinterReaderProfile.ACTIVE -> stringResource(AYMR.strings.winter_frost_peek_teaser_active)
+                    WinterReaderProfile.CASUAL,
+                    WinterReaderProfile.NEWBIE,
+                    -> stringResource(AYMR.strings.winter_frost_peek_teaser_casual)
+                }
+            } else {
+                ""
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(186.dp),
+                    .height(186.dp)
+                    .then(
+                        if (isAct1) {
+                            Modifier.clickable(role = Role.Button) {
+                                einkPeek = !einkPeek
+                                if (einkPeek) {
+                                    runCatching { einkUiPrefs?.winterFrostPeekUnlocked()?.set(true) }
+                                    emitWinterSecretFeature(AchievementEvent.Feature.WINTER_FROST_PEEK)
+                                }
+                            }
+                        } else {
+                            Modifier
+                        },
+                    ),
             ) {
                 Image(
                     painter = painterResource(id = palette.edition.drawableRes),
@@ -1126,6 +1180,19 @@ private fun WinterNengajoFrontFace(
                     colorFilter = inkFilter,
                     modifier = Modifier.fillMaxSize(),
                 )
+                if (isAct1 && einkPeek && einkTeaser.isNotBlank()) {
+                    Text(
+                        text = einkTeaser,
+                        color = palette.title,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(palette.surface.copy(alpha = 0.92f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    )
+                }
                 WinterTopBar(
                     palette = palette,
                     isEInk = true,
@@ -1177,6 +1244,7 @@ private fun WinterNengajoFrontFace(
                     onEnableCozyEvening = onEnableCozyEvening,
                     showTryWinterTheme = showTryWinterTheme,
                     cozyThemeAlreadyOn = cozyThemeAlreadyOn,
+                    frostThawed = einkPeek,
                     motionEnabled = liveMotion,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -1190,6 +1258,43 @@ private fun WinterNengajoFrontFace(
         animationSpec = tween(durationMillis = 750, easing = FastOutSlowInEasing),
         label = "artScale",
     )
+
+    // Act I "Warm Breath": the teaser quote rests strictly behind a 100% opaque frosted artwork layer.
+    // Once ~30% of the frosted pane (10×6 grid) is wiped, the remaining frost melts automatically and unlocks the achievement.
+    val frostHaptics = LocalAppHaptics.current
+    val frostUiPrefs = remember { winterUiPreferencesOrNull() }
+    val frostAlreadyUnlocked = remember(frostUiPrefs) {
+        runCatching { frostUiPrefs?.winterFrostPeekUnlocked()?.get() == true }.getOrDefault(false)
+    }
+    var frostWipePoints by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    var frostWipedCells by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var frostAutoThawing by remember { mutableStateOf(frostAlreadyUnlocked) }
+    val frostAutoMelt = remember { Animatable(if (frostAlreadyUnlocked) 1f else 0f) }
+
+    LaunchedEffect(frostAutoThawing) {
+        if (frostAutoThawing && !frostAlreadyUnlocked) {
+            frostHaptics.tap()
+            runCatching { frostUiPrefs?.winterFrostPeekUnlocked()?.set(true) }
+            emitWinterSecretFeature(AchievementEvent.Feature.WINTER_FROST_PEEK)
+            frostAutoMelt.animateTo(1f, animationSpec = tween(1_100, easing = FastOutSlowInEasing))
+        }
+    }
+
+    val frostTeaserText = if (isAct1) {
+        val profile = remember(stats) { resolveWinterProfile(stats) }
+        when (profile) {
+            WinterReaderProfile.LEGEND -> stringResource(
+                AYMR.strings.winter_frost_peek_teaser_legend,
+                stats.chaptersAndEpisodes.toString(),
+            )
+            WinterReaderProfile.ACTIVE -> stringResource(AYMR.strings.winter_frost_peek_teaser_active)
+            WinterReaderProfile.CASUAL,
+            WinterReaderProfile.NEWBIE,
+            -> stringResource(AYMR.strings.winter_frost_peek_teaser_casual)
+        }
+    } else {
+        ""
+    }
 
     Box(
         modifier = modifier
@@ -1209,6 +1314,51 @@ private fun WinterNengajoFrontFace(
                     scaleY = artScale
                 },
         )
+
+        if (isAct1 && !admire && frostTeaserText.isNotBlank()) {
+            // Quote sits inside the upper 48% so the opaque frost pane (0..54%) conceals it 100% before wiping.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.48f)
+                    .padding(horizontal = 22.dp, vertical = 24.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.radialGradient(
+                                0.0f to Color(0xC20B1011),
+                                0.68f to Color(0x6C0B1011),
+                                1.0f to Color.Transparent,
+                            ),
+                        )
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                ) {
+                    Text(
+                        text = frostTeaserText,
+                        style = TextStyle(
+                            color = Color(0xFFFFF6E6),
+                            fontFamily = FontFamily.Serif,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                            shadow = Shadow(color = Color(0xEE0B0E14), blurRadius = 12f),
+                        ),
+                        textAlign = TextAlign.Center,
+                    )
+                }
+            }
+            if (frostAutoMelt.value < 0.995f) {
+                WinterAct1FrostCanvas(
+                    editionDrawableRes = palette.edition.drawableRes,
+                    wipePoints = frostWipePoints,
+                    autoMeltFraction = frostAutoMelt.value,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
 
         if (admire) {
             WinterAdmireAura(
@@ -1240,6 +1390,73 @@ private fun WinterNengajoFrontFace(
             }
             val admireGestureModifier = if (admire) {
                 Modifier
+            } else if (isAct1) {
+                Modifier.pointerInput(isAct1) {
+                    val cols = 10
+                    val rows = 6
+                    fun markCells(pt: Offset, widthPx: Float, frostHPx: Float, target: MutableSet<Int>) {
+                        if (widthPx <= 0f || frostHPx <= 0f) return
+                        val cx = ((pt.x / widthPx) * cols).toInt().coerceIn(0, cols - 1)
+                        val cy = ((pt.y / frostHPx) * rows).toInt().coerceIn(0, rows - 1)
+                        for (dx in -1..1) {
+                            for (dy in -1..1) {
+                                val nx = cx + dx
+                                val ny = cy + dy
+                                if (nx in 0 until cols && ny in 0 until rows) {
+                                    target.add(ny * cols + nx)
+                                }
+                            }
+                        }
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        val yOff = 52.dp.toPx()
+                        val cardW = size.width.toFloat().coerceAtLeast(1f)
+                        val frostH = (size.height + yOff) * 0.56f
+                        var lastPt = Offset(down.position.x, down.position.y + yOff)
+                        val stepPx = 10.dp.toPx()
+                        frostHaptics.tap()
+                        val updatedPts = frostWipePoints.toMutableList()
+                        val updatedCells = frostWipedCells.toMutableSet()
+                        if (updatedPts.size < 260) updatedPts.add(lastPt)
+                        markCells(lastPt, cardW, frostH, updatedCells)
+                        frostWipePoints = updatedPts
+                        frostWipedCells = updatedCells
+                        if (!frostAutoThawing && (updatedCells.size >= 18 || updatedPts.size >= 16)) {
+                            frostAutoThawing = true
+                        }
+                        do {
+                            val event = awaitPointerEvent()
+                            val activeChange = event.changes.firstOrNull { it.pressed }
+                            if (activeChange != null) {
+                                activeChange.consume()
+                                val nextPt = Offset(activeChange.position.x, activeChange.position.y + yOff)
+                                val dist = kotlin.math.hypot(nextPt.x - lastPt.x, nextPt.y - lastPt.y)
+                                if (dist >= stepPx * 0.45f) {
+                                    val steps = (dist / stepPx).toInt().coerceAtLeast(1)
+                                    val buf = frostWipePoints.toMutableList()
+                                    val cellBuf = frostWipedCells.toMutableSet()
+                                    for (i in 1..steps) {
+                                        val frac = i.toFloat() / steps
+                                        val interp = Offset(
+                                            lastPt.x + (nextPt.x - lastPt.x) * frac,
+                                            lastPt.y + (nextPt.y - lastPt.y) * frac,
+                                        )
+                                        if (buf.size < 260) buf.add(interp)
+                                        markCells(interp, cardW, frostH, cellBuf)
+                                    }
+                                    lastPt = nextPt
+                                    frostWipePoints = buf
+                                    frostWipedCells = cellBuf
+                                    if (!frostAutoThawing && (cellBuf.size >= 18 || buf.size >= 16)) {
+                                        frostAutoThawing = true
+                                    }
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+                    }
+                }
             } else {
                 Modifier.pointerInput(Unit) {
                     val toggleAdmire = onToggleAdmire
@@ -1272,7 +1489,54 @@ private fun WinterNengajoFrontFace(
                             },
                         )
                         .then(admireGestureModifier),
-                )
+                ) {
+                    // Compact thaw progress pill shown strictly during Act I wiping (never overlaps the teaser quote).
+                    val thawProgress = maxOf(
+                        frostWipedCells.size / 18f,
+                        frostWipePoints.size / 16f,
+                    ).coerceIn(0f, 1f)
+                    val thawPct = (thawProgress * 100f).toInt().coerceIn(0, 100)
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isAct1 && !admire && frostWipePoints.isNotEmpty() && frostAutoMelt.value < 0.995f,
+                        enter = fadeIn(tween(180)),
+                        exit = fadeOut(tween(260)),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 6.dp),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Color(0xB80E1418), CircleShape)
+                                .border(0.8.dp, Color(0x55FFD898), CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(44.dp)
+                                    .height(3.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x40FFFFFF), CircleShape),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(thawProgress)
+                                        .height(3.dp)
+                                        .background(Color(0xFFFFD898), CircleShape),
+                                )
+                            }
+                            Text(
+                                text = "$thawPct%",
+                                color = Color(0xFFFFF2D8),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                    }
+                }
                 AnimatedVisibility(
                     visible = !admire,
                     enter = fadeIn(tween(520, easing = FastOutSlowInEasing)),
@@ -1301,6 +1565,7 @@ private fun WinterNengajoFrontFace(
                             onEnableCozyEvening = onEnableCozyEvening,
                             showTryWinterTheme = showTryWinterTheme,
                             cozyThemeAlreadyOn = cozyThemeAlreadyOn,
+                            frostThawed = frostAutoMelt.value >= 0.995f || frostAutoThawing,
                             motionEnabled = liveMotion,
                             modifier = Modifier.fillMaxWidth(),
                         )
@@ -1388,11 +1653,7 @@ private fun WinterNengajoFrontFace(
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    text = if (isRussian) {
-                        "${palette.admireSubtitle}\nНажмите, чтобы вернуть текст"
-                    } else {
-                        "${palette.admireSubtitle}\nTap to bring the text back"
-                    },
+                    text = stringResource(AYMR.strings.winter_m_dialog_002, palette.admireSubtitle),
                     color = Color(0xFFFFF2DE).copy(alpha = 0.88f),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
@@ -1428,6 +1689,7 @@ private fun WinterFrontBody(
     onEnableCozyEvening: () -> Unit,
     showTryWinterTheme: Boolean,
     cozyThemeAlreadyOn: Boolean,
+    frostThawed: Boolean = false,
     motionEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
@@ -1438,18 +1700,18 @@ private fun WinterFrontBody(
             pluralStringResource(AYMR.plurals.winter_days_until_new_year, days, days)
         } else {
             // Forced Act I previews outside December have no countdown; keep the copy warm.
-            if (isRussian) "Успеть до курантов" else "Before midnight chimes"
+            stringResource(AYMR.strings.winter_m_dialog_003)
         }
     } else {
         winterYearKicker(year, isRussian = isRussian)
     }
     val title = if (isAct1) {
-        if (isRussian) "Успеть до курантов" else "Before midnight chimes"
+        stringResource(AYMR.strings.winter_m_dialog_003)
     } else {
         winterYearTitle(stats, isRussian = isRussian)
     }
     val subtitle = if (isAct1) {
-        if (isRussian) "Тихие вечера для любимых историй" else "Quiet evenings for favorite stories"
+        stringResource(AYMR.strings.winter_m_dialog_004)
     } else {
         winterYearSubtitle(stats, isRussian = isRussian)
     }
@@ -1469,43 +1731,63 @@ private fun WinterFrontBody(
         if (isAct1) {
             WinterActOneCard(
                 stats = stats,
+                year = year,
                 today = today,
                 palette = palette,
                 isEInk = isEInk,
             )
             val washiUnlocked = isWashiDateUnlocked(today, LocalWinterSeasonState.current.debugActOverride)
             Text(
-                text = if (isRussian) {
+                text = stringResource(
                     if (washiUnlocked) {
-                        "«Вечерний уют» в одно нажатие включает тёплую палитру «Зимний очаг» " +
-                            "и мягкую зимнюю бумагу васи для чтения ранобэ. " +
-                            "Открытка с итогами и Омикудзи откроются 1 января."
+                        AYMR.strings.winter_act1_cozy_desc_washi
                     } else {
-                        "«Вечерний уют» в одно нажатие включает тёплую палитру «Зимний очаг». " +
-                            "Бумага васи откроется 25 декабря, а открытка с итогами и Омикудзи — 1 января."
-                    }
-                } else {
-                    if (washiUnlocked) {
-                        "Cozy Evening turns on the warm Winter Hearth palette and soft washi paper " +
-                            "for novel reading in one tap. Your recap postcard and Omikuji unlock on January 1."
-                    } else {
-                        "Cozy Evening turns on the warm Winter Hearth palette in one tap. " +
-                            "Washi paper unlocks on December 25, and your recap postcard and Omikuji unlock on January 1."
-                    }
-                },
+                        AYMR.strings.winter_act1_cozy_desc_no_washi
+                    },
+                ),
                 color = palette.muted,
                 fontSize = 12.sp,
                 lineHeight = 17.sp,
             )
-            WinterPrimaryButton(
-                text = if (cozyThemeAlreadyOn) {
-                    if (isRussian) "Уют уже с вами" else "Cozy mode is active"
-                } else {
-                    if (isRussian) "Включить вечерний уют" else "Enable cozy evening"
-                },
-                palette = palette,
-                onClick = onEnableCozyEvening,
-            )
+            if (cozyThemeAlreadyOn) {
+                // Dignified borderless tonal status strip (no hollow 1.dp outline box).
+                val statusShape = RoundedCornerShape(12.dp)
+                val statusBg = when {
+                    isEInk -> palette.surfaceRaised
+                    palette.isLight -> palette.title.copy(alpha = 0.06f)
+                    else -> Color(0xFFFFF8EC).copy(alpha = 0.07f)
+                }
+                val dotColor = if (isEInk) palette.title else Color(0xFFD97643)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 44.dp)
+                        .clip(statusShape)
+                        .background(statusBg, statusShape)
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .background(dotColor, CircleShape),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(AYMR.strings.winter_m_dialog_005),
+                        color = if (isEInk || palette.isLight) palette.title else Color(0xFFF6EFE2),
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            } else {
+                WinterPrimaryButton(
+                    text = stringResource(AYMR.strings.winter_m_dialog_006),
+                    palette = palette,
+                    onClick = onEnableCozyEvening,
+                )
+            }
         } else {
             // Newcomer First Read already lives interactively on the back face; omit duplicate box on front.
             if (stats.chaptersAndEpisodes > 0) {
@@ -1533,13 +1815,13 @@ private fun WinterFrontBody(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     WinterPrimaryButton(
-                        text = if (isRussian) "Сохранить" else "Save",
+                        text = stringResource(AYMR.strings.winter_m_dialog_007),
                         palette = palette,
                         onClick = onSavePostcard,
                         modifier = Modifier.weight(1.05f),
                     )
                     WinterSecondaryButton(
-                        text = if (isRussian) "Зимний очаг" else "Winter Hearth",
+                        text = stringResource(AYMR.strings.winter_hearth_title),
                         palette = palette,
                         onClick = onTryWinterTheme,
                         modifier = Modifier.weight(1f),
@@ -1547,7 +1829,7 @@ private fun WinterFrontBody(
                 }
             } else {
                 WinterPrimaryButton(
-                    text = if (isRussian) "Сохранить открытку" else "Save postcard",
+                    text = stringResource(AYMR.strings.winter_nengajo_save_postcard),
                     palette = palette,
                     onClick = onSavePostcard,
                 )
@@ -1556,13 +1838,18 @@ private fun WinterFrontBody(
 
         val editionName = palette.editionName
         WinterColophon(
-            left = if (isRussian) "Издание «$editionName»" else "Edition “$editionName”",
-            right = if (isEInk) {
-                if (isRussian) "Выпуск I" else "Issue I"
+            left = stringResource(AYMR.strings.winter_m_dialog_008, editionName),
+            right = if (isAct1 && frostThawed) {
+                stringResource(AYMR.strings.winter_frost_peek_thawed)
+            } else if (isEInk) {
+                stringResource(AYMR.strings.winter_m_dialog_009)
+            } else if (isAct1) {
+                stringResource(AYMR.strings.winter_frost_peek_hint)
             } else {
-                if (isRussian) "Удерживайте арт" else "Hold artwork"
+                stringResource(AYMR.strings.winter_m_dialog_010)
             },
-            showTouchHint = !isEInk,
+            showTouchHint = !isEInk && !(isAct1 && frostThawed),
+            showCheckIcon = isAct1 && frostThawed,
             palette = palette,
         )
     }
@@ -1589,9 +1876,9 @@ private fun WinterTopBar(
             WinterIconAction(
                 icon = if (admire) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
                 contentDescription = if (admire) {
-                    if (isRussian) "Вернуть текст" else "Show text"
+                    stringResource(AYMR.strings.winter_m_dialog_011)
                 } else {
-                    if (isRussian) "Чистый арт" else "Clean artwork"
+                    stringResource(AYMR.strings.winter_m_dialog_012)
                 },
                 tint = if (admire) palette.accent else palette.title,
                 isEInk = false,
@@ -1600,7 +1887,7 @@ private fun WinterTopBar(
             if (!isAct1) {
                 WinterIconAction(
                     icon = Icons.Outlined.Refresh,
-                    contentDescription = if (isRussian) "Оборот" else "Flip card",
+                    contentDescription = stringResource(AYMR.strings.winter_m_dialog_013),
                     tint = palette.title,
                     isEInk = false,
                     onClick = onFlip,
@@ -1609,7 +1896,7 @@ private fun WinterTopBar(
         } else if (!isAct1) {
             WinterIconAction(
                 icon = Icons.Outlined.Refresh,
-                contentDescription = if (isRussian) "Оборот" else "Flip card",
+                contentDescription = stringResource(AYMR.strings.winter_m_dialog_013),
                 tint = palette.title,
                 isEInk = true,
                 onClick = onFlip,
@@ -1618,7 +1905,7 @@ private fun WinterTopBar(
         Spacer(Modifier.weight(1f))
         WinterIconAction(
             icon = Icons.Outlined.Close,
-            contentDescription = if (isRussian) "Закрыть" else "Close",
+            contentDescription = stringResource(AYMR.strings.winter_m_sheets_010),
             tint = palette.title,
             isEInk = isEInk,
             onClick = onDismiss,
@@ -1731,6 +2018,7 @@ private fun WinterHankoButton(
     val scale = remember { Animatable(1f) }
     val top = if (isAct1) "冬" else edition.hankoTop
     val bottom = if (isAct1) "夜" else edition.hankoBottom
+    val hankoCd = stringResource(AYMR.strings.winter_m_dialog_014, palette.editionName)
     Box(
         modifier = modifier
             .size(width = 48.dp, height = 58.dp)
@@ -1744,11 +2032,7 @@ private fun WinterHankoButton(
             }
             .semantics {
                 role = Role.Button
-                contentDescription = if (isRussian) {
-                    "Печать издания «${palette.editionName}»"
-                } else {
-                    "Edition seal “${palette.editionName}”"
-                }
+                contentDescription = hankoCd
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -2088,86 +2372,224 @@ private fun WinterStatColumn(
 @Composable
 private fun WinterActOneCard(
     stats: WinterReaderStats,
+    year: Int,
     today: LocalDate,
     palette: WinterNengajoPalette,
     isEInk: Boolean,
 ) {
     val isRussian = isWinterRussianLocale()
-    val shape = RoundedCornerShape(16.dp)
-    val seasonStart = remember(today) {
-        LocalDate.of(resolveWinterYearForSeason(today) - 1, 12, 22)
-    }
-    val elapsedDays = java.time.temporal.ChronoUnit.DAYS.between(seasonStart, today)
-    val progress = (elapsedDays / 10f).coerceIn(0f, 1f)
+    val daysRemaining = remember(today, year) { winterDaysUntilNewYear(today, year) }
+    val countdownProgress = remember(today, year) { winterNewYearCountdownProgress(today, year) }
     val progressShape = CircleShape
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(palette.surfaceRaised, shape)
-            .border(1.dp, palette.divider, shape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Text(
-            text = if (isRussian) {
-                "БЛИЖЕ ВСЕГО К ФИНАЛУ В ВАШЕЙ ОЧЕРЕДИ"
-            } else {
-                "CLOSEST TO FINISHING IN YOUR QUEUE"
-            },
-            color = palette.muted,
-            fontSize = 9.5.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.5.sp,
-        )
-        Spacer(Modifier.height(5.dp))
-        Text(
-            text = stats.topTitle.takeIf { it.isNotBlank() }
-                ?: if (isRussian) "Последняя глава года" else "Final chapter of the year",
-            color = palette.title,
-            fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            lineHeight = 20.sp,
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (stats.topTitle.isNotBlank()) {
-                if (isRussian) {
-                    "Осталось совсем немного до финала — как раз на один тихий вечер."
-                } else {
-                    "Only a little left until the finale — just right for one quiet evening."
-                }
-            } else {
-                if (isRussian) {
-                    "Выберите историю, которая скрасит ожидание курантов."
-                } else {
-                    "Pick a story to keep you company until midnight chimes."
-                }
-            },
-            color = palette.muted,
-            fontSize = 11.5.sp,
-            lineHeight = 16.sp,
-        )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        WinterOrnamentalDivider(palette = palette, isEInk = isEInk)
         Spacer(Modifier.height(10.dp))
-        Box(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(4.dp)
-                .clip(progressShape)
-                .background(if (isEInk) palette.surface else palette.divider, progressShape)
-                .then(
-                    if (isEInk) {
-                        Modifier.border(1.dp, palette.divider, progressShape)
-                    } else {
-                        Modifier
-                    },
-                ),
+                .height(IntrinsicSize.Min),
         ) {
             Box(
                 modifier = Modifier
-                    .fillMaxWidth(progress)
-                    .height(4.dp)
-                    .background(palette.accent, progressShape),
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(if (isEInk) palette.title else palette.accent, CircleShape),
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(AYMR.strings.winter_m_dialog_015),
+                    color = palette.muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = stats.topTitle.takeIf { it.isNotBlank() }
+                        ?: stringResource(AYMR.strings.winter_m_dialog_016),
+                    color = palette.title,
+                    fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
+                    fontSize = 16.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    lineHeight = 20.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(AYMR.strings.winter_m_dialog_017),
+                        color = palette.muted,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = if (daysRemaining > 0) {
+                            pluralStringResource(AYMR.plurals.winter_days_until_new_year, daysRemaining, daysRemaining)
+                        } else {
+                            stringResource(AYMR.strings.winter_m_dialog_018)
+                        },
+                        color = if (isEInk) palette.title else palette.accent,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .clip(progressShape)
+                        .background(
+                            if (isEInk) palette.surface else palette.title.copy(alpha = 0.10f),
+                            progressShape,
+                        ),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(countdownProgress)
+                            .height(2.dp)
+                            .background(if (isEInk) palette.title else palette.accent, progressShape),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Renders the real fractal frost windowpane overlay over the Act I hero artwork.
+ * Each finger drag point erases a soft circular hole (DstOut) so the sharp Teahouse
+ * and hidden teaser quote emerge physically word-by-word.
+ */
+@Composable
+private fun WinterAct1FrostCanvas(
+    editionDrawableRes: Int,
+    wipePoints: List<Offset>,
+    autoMeltFraction: Float,
+    modifier: Modifier = Modifier,
+) {
+    val frostBitmap = ImageBitmap.imageResource(R.drawable.winter_frost_window_overlay)
+    val artBitmap = ImageBitmap.imageResource(editionDrawableRes)
+    val icyFilter = remember {
+        val sat = ColorMatrix().apply { setToSaturation(0.20f) }
+        val lift = ColorMatrix(
+            floatArrayOf(
+                0.80f, 0f, 0f, 0f, 34f,
+                0f, 0.86f, 0f, 0f, 44f,
+                0f, 0f, 0.94f, 0f, 56f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        sat.timesAssign(lift)
+        ColorFilter.colorMatrix(sat)
+    }
+    val eraseRadiusPx = with(androidx.compose.ui.platform.LocalDensity.current) { 44.dp.toPx() }
+    Canvas(
+        modifier = modifier.graphicsLayer {
+            compositingStrategy = CompositingStrategy.Offscreen
+            alpha = (1f - autoMeltFraction).coerceIn(0f, 1f)
+        },
+    ) {
+        val frostH = size.height * 0.64f
+        val dstW = size.width.toInt().coerceAtLeast(1)
+        val dstH = size.height.toInt().coerceAtLeast(1)
+        val frostDstH = frostH.toInt().coerceAtLeast(1)
+        // Compute exact ContentScale.Crop + Alignment.TopCenter source crop so the frost matches the hero art 1:1.
+        val srcRatio = artBitmap.width.toFloat() / artBitmap.height.toFloat().coerceAtLeast(1f)
+        val dstRatio = size.width / size.height.coerceAtLeast(1f)
+        val srcCropW: Int
+        val srcCropH: Int
+        val srcCropX: Int
+        if (srcRatio > dstRatio) {
+            srcCropH = artBitmap.height
+            srcCropW = (artBitmap.height * dstRatio).toInt().coerceIn(1, artBitmap.width)
+            srcCropX = ((artBitmap.width - srcCropW) / 2).coerceAtLeast(0)
+        } else {
+            srcCropW = artBitmap.width
+            srcCropH = (artBitmap.width / dstRatio).toInt().coerceIn(1, artBitmap.height)
+            srcCropX = 0
+        }
+        // 1) 100% OPAQUE icy-desaturated copy of the artwork conceals the teaser quote completely (0% bleed-through).
+        drawImage(
+            image = artBitmap,
+            srcOffset = androidx.compose.ui.unit.IntOffset(srcCropX, 0),
+            srcSize = IntSize(srcCropW, srcCropH),
+            dstOffset = androidx.compose.ui.unit.IntOffset.Zero,
+            dstSize = IntSize(dstW, dstH),
+            alpha = 1f,
+            colorFilter = icyFilter,
+        )
+        // 2) Cold milky ice haze over the frosted glass pane.
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.00f to Color(0xBCD4E6F6),
+                0.50f to Color(0x9CB8D4EC),
+                1.00f to Color(0x66A8C4DC),
+                startY = 0f,
+                endY = frostH,
+            ),
+            topLeft = Offset.Zero,
+            size = Size(size.width, frostH),
+        )
+        // 3) User's real fractal fern frost texture stretched organically across the windowpane.
+        drawImage(
+            image = frostBitmap,
+            srcOffset = androidx.compose.ui.unit.IntOffset.Zero,
+            srcSize = IntSize(frostBitmap.width, frostBitmap.height),
+            dstOffset = androidx.compose.ui.unit.IntOffset.Zero,
+            dstSize = IntSize(dstW, frostDstH),
+            alpha = 0.96f,
+        )
+        // 4) Feather ONLY the lower seam below the teaser quote (0..54% stays 100% opaque).
+        drawRect(
+            brush = Brush.verticalGradient(
+                0.00f to Color.Black,
+                0.54f to Color.Black,
+                0.64f to Color.Transparent,
+                1.00f to Color.Transparent,
+                startY = 0f,
+                endY = size.height,
+            ),
+            size = size,
+            blendMode = BlendMode.DstIn,
+        )
+        // 5) Physical erase holes carved straight through opaque frost at the user's drag path.
+        for (pt in wipePoints) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.00f to Color.Black,
+                    0.56f to Color.Black,
+                    1.00f to Color.Transparent,
+                    center = pt,
+                    radius = eraseRadiusPx,
+                ),
+                radius = eraseRadiusPx,
+                center = pt,
+                blendMode = BlendMode.DstOut,
+            )
+        }
+        // 6) Soft warm golden breath rim on the wet edge of the newest wipe points (no heavy droplets).
+        val tailStart = (wipePoints.size - 16).coerceAtLeast(0)
+        for (i in tailStart until wipePoints.size) {
+            val pt = wipePoints[i]
+            val ageFraction = (i - tailStart + 1).toFloat() / (wipePoints.size - tailStart).coerceAtLeast(1)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.62f to Color.Transparent,
+                    0.82f to Color(0xFFFFD68A).copy(alpha = 0.26f * ageFraction),
+                    1.00f to Color.Transparent,
+                    center = pt,
+                    radius = eraseRadiusPx * 1.18f,
+                ),
+                radius = eraseRadiusPx * 1.18f,
+                center = pt,
+                blendMode = BlendMode.SrcAtop,
             )
         }
     }
@@ -2180,6 +2602,7 @@ private fun WinterColophon(
     palette: WinterNengajoPalette,
     modifier: Modifier = Modifier,
     showTouchHint: Boolean = false,
+    showCheckIcon: Boolean = false,
 ) {
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -2203,6 +2626,13 @@ private fun WinterColophon(
                     imageVector = Icons.Outlined.TouchApp,
                     contentDescription = null,
                     tint = palette.muted.copy(alpha = 0.85f),
+                    modifier = Modifier.size(13.dp),
+                )
+            } else if (showCheckIcon) {
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = palette.accent,
                     modifier = Modifier.size(13.dp),
                 )
             }
@@ -2338,239 +2768,127 @@ private fun winterBackEditionMeta(
         serial = "№ 001 / $year",
         serialCode = "001",
         sealLine = "KINTSUGI EDITION",
-        glowTag = if (isRussian) "Золото" else "Gold",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_019),
         rhythmPrefix = "Night Owl",
-        wish = if (isRussian) {
-            "«Пусть золотые швы хранят лучшие истории нового года.»"
-        } else {
-            "“May golden seams preserve your finest stories of the new year.”"
-        },
-        letterNote = if (isRussian) {
-            "Золото не прячет трещины — оно делает их частью красоты. Пусть всё прожитое в прошлом году бережно свяжется в новый том, полный спокойной силы и смелых глав."
-        } else {
-            "Gold does not hide the seams — it turns them into beauty. May every chapter of the past year bind gently into a new volume filled with quiet strength."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_020),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_021),
     )
     NengajoEdition.HOKKAIDO -> WinterBackEditionMeta(
         serial = "№ 002 / $year",
         serialCode = "002",
         sealLine = "HOKKAIDO STATION",
-        glowTag = if (isRussian) "Серебро" else "Silver",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_022),
         rhythmPrefix = "Late Express",
-        wish = if (isRussian) {
-            "«Пусть зимний путь принесёт новые захватывающие истории.»"
-        } else {
-            "“May the winter line carry you toward unforgettable stories.”"
-        },
-        letterNote = if (isRussian) {
-            "За окном вечернего экспресса мерцают огни тихих станций. Пусть дорога в $year‑м году приведёт к историям, от которых не захочется отрываться до конечной."
-        } else {
-            "Outside the night express window, quiet station lights drift past. May the line ahead in $year lead to stories you never want to close before the final stop."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_023),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_024, (year).toString()),
     )
     NengajoEdition.FUSHIMI -> WinterBackEditionMeta(
         serial = "№ 003 / $year",
         serialCode = "003",
         sealLine = "FUSHIMI SHRINE",
-        glowTag = if (isRussian) "Киноварь" else "Crimson",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_025),
         rhythmPrefix = "Evening Light",
-        wish = if (isRussian) {
-            "«Пусть свет алых фонарей ведёт к любимым главам.»"
-        } else {
-            "“May warm crimson lanterns guide you to your favorite chapters.”"
-        },
-        letterNote = if (isRussian) {
-            "Под снегом горят алые фонари, освещая ступени к новому началу. Пусть в $year‑м году всегда хватает света и тишины для самых тёплых открытий."
-        } else {
-            "Beneath falling snow, crimson lanterns light the steps toward a new beginning. May $year always hold warmth and quiet light for your favorite discoveries."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_026),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_027, (year).toString()),
     )
     NengajoEdition.CRANES -> WinterBackEditionMeta(
         serial = "№ 004 / $year",
         serialCode = "004",
         sealLine = "WINTER HEARTH POST",
-        glowTag = if (isRussian) "Рассвет" else "Dawn",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_028),
         rhythmPrefix = "Dawn Reader",
-        wish = if (isRussian) {
-            "«Пусть первый рассвет принесёт вдохновение на весь год.»"
-        } else {
-            "“May the first sunrise bring quiet inspiration all year long.”"
-        },
-        letterNote = if (isRussian) {
-            "Три журавля летят над ещё сонными хребтами в первом свете января. Пусть в $year‑м году каждое утро приносит лёгкость, тёплые вечера и истории, к которым хочется возвращаться."
-        } else {
-            "Three cranes cross the quiet ridges in the first light of January. May $year bring calm mornings, warm evenings, and stories you will want to return to again and again."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_029),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_030, (year).toString()),
     )
     NengajoEdition.TEAHOUSE -> WinterBackEditionMeta(
         serial = "№ 005 / $year",
         serialCode = "005",
         sealLine = "TEAHOUSE GARDEN",
-        glowTag = if (isRussian) "Матча" else "Moss",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_031),
         rhythmPrefix = "Quiet Hour",
-        wish = if (isRussian) {
-            "«Пусть всегда найдётся час для тихой главы у тёплого света.»"
-        } else {
-            "“May there always be an hour for a quiet chapter by warm light.”"
-        },
-        letterNote = if (isRussian) {
-            "Пар над тёплой чашей, снег на бамбуковой крыше и раскрытый томик на коленях. Пусть в $year‑м году спешка иногда уступает место такому тихому часу."
-        } else {
-            "Steam rising above a warm cup, snow resting on bamboo eaves, and an open volume in hand. May $year always leave room for a quiet hour like this."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_032),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_033, (year).toString()),
     )
     NengajoEdition.OBSERVATORY -> WinterBackEditionMeta(
         serial = "№ 006 / $year",
         serialCode = "006",
         sealLine = "MOON OBSERVATORY",
-        glowTag = if (isRussian) "Индиго" else "Indigo",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_034),
         rhythmPrefix = "Stargazer",
-        wish = if (isRussian) {
-            "«Пусть ночное небо откроет новые миры и сюжеты.»"
-        } else {
-            "“May the night sky reveal new worlds and rare tales.”"
-        },
-        letterNote = if (isRussian) {
-            "Январское небо яснее всего после полуночи. Пусть в $year‑м году созвездия любимых миров сияют ярко и приводят к новым редким историям."
-        } else {
-            "The January sky burns clearest past midnight. May the constellations of your favorite worlds shine brightly in $year and guide you to rare new tales."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_035),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_036, (year).toString()),
     )
     NengajoEdition.ONSEN -> WinterBackEditionMeta(
         serial = "№ 007 / $year",
         serialCode = "007",
         sealLine = "SNOWY ONSEN",
-        glowTag = if (isRussian) "Латунь" else "Brass",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_037),
         rhythmPrefix = "Warm Spring",
-        wish = if (isRussian) {
-            "«Пусть зима будет тёплой, как пар над горячим источником.»"
-        } else {
-            "“May winter feel as warm as rising hot-spring steam.”"
-        },
-        letterNote = if (isRussian) {
-            "Тёплый пар поднимается сквозь холодный воздух над кедровыми ветками. Пусть $year‑й год бережно согреет после долгих дней и подарит заслуженный отдых."
-        } else {
-            "Warm steam curls into crisp winter air beneath cedar branches. May $year gently restore you after long days with stories that feel like home."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_038),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_039, (year).toString()),
     )
     NengajoEdition.BAMBOO_MOON -> WinterBackEditionMeta(
         serial = "№ 008 / $year",
         serialCode = "008",
         sealLine = "ARASHIYAMA MOON",
-        glowTag = if (isRussian) "Нефрит" else "Jade",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_040),
         rhythmPrefix = "Silver Grove",
-        wish = if (isRussian) {
-            "«Пусть в новом году всегда будет тишина для любимой книги.»"
-        } else {
-            "“May the new year always hold stillness for a beloved book.”"
-        },
-        letterNote = if (isRussian) {
-            "Ветер шелестит в высоком бамбуке, пока луна рисует тени на снегу. Пусть в $year‑м году всегда находится место для спокойного чтения и ясных мыслей."
-        } else {
-            "Wind brushes high bamboo while moonlight traces shadows on the snow. May $year always preserve stillness for peaceful reading and clear thoughts."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_041),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_042, (year).toString()),
     )
     NengajoEdition.DARUMA_CRAFT -> WinterBackEditionMeta(
         serial = "№ 009 / $year",
         serialCode = "009",
         sealLine = "DARUMA ATELIER",
-        glowTag = if (isRussian) "Кармин" else "Vermilion",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_043),
         rhythmPrefix = "Brush & Gold",
-        wish = if (isRussian) {
-            "«Пусть каждый замысел обретёт форму, как штрих на васи.»"
-        } else {
-            "“May every wish take shape like a brushstroke on washi.”"
-        },
-        letterNote = if (isRussian) {
-            "Один верный штрих начинает большую картину. Пусть каждое желание, загаданное под бой курантов, обретёт форму в $year‑м году."
-        } else {
-            "One steady brushstroke begins a grand picture. May every wish made at midnight steadily take shape throughout $year."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_044),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_045, (year).toString()),
     )
     NengajoEdition.SHRINE_BELL -> WinterBackEditionMeta(
         serial = "№ 010 / $year",
         serialCode = "010",
         sealLine = "JOYA NO KANE",
-        glowTag = if (isRussian) "Бронза" else "Bronze",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_046),
         rhythmPrefix = "Marathon Bell",
-        wish = if (isRussian) {
-            "«Пусть сто восемь ударов откроют путь к большим историям.»"
-        } else {
-            "“May one hundred and eight bell strokes open the way to great epics.”"
-        },
-        letterNote = if (isRussian) {
-            "Низкий звон бронзового колокола уходит далеко в заснеженные холмы, унося лишнее. Пусть $year‑й год откроется чисто и принесёт по-настоящему большие истории."
-        } else {
-            "The deep ring of the bronze bell carries across snowy hills, clearing the year behind. May $year open gently and lead you to truly unforgettable epics."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_047),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_048, (year).toString()),
     )
     NengajoEdition.KOTATSU_CAT -> WinterBackEditionMeta(
         serial = "№ 011 / $year",
         serialCode = "011",
         sealLine = "KOTATSU CORNER",
-        glowTag = if (isRussian) "Янтарь" else "Amber",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_049),
         rhythmPrefix = "Manga Cozy",
-        wish = if (isRussian) {
-            "«Пусть под пледом всегда ждут чай, мандарины и свежие главы.»"
-        } else {
-            "“May warm tea, mandarins, and fresh chapters wait beneath the blanket.”"
-        },
-        letterNote = if (isRussian) {
-            "За окном тихо падает январский снег, а внутри пахнет цедрой мандарина и свежезаваренным чаем. Пусть в $year‑м году всегда найдётся тёплое место для ещё одной любимой главы."
-        } else {
-            "Outside, January snow falls quietly while mandarin peel and warm tea fill the room. May $year always keep a cozy corner open for one more chapter."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_050),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_051, (year).toString()),
     )
     NengajoEdition.PAPER_LANTERN -> WinterBackEditionMeta(
         serial = "№ 012 / $year",
         serialCode = "012",
         sealLine = "SKY LANTERNS",
-        glowTag = if (isRussian) "Янтарь" else "Lantern",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_052),
         rhythmPrefix = "Night Viewer",
-        wish = if (isRussian) {
-            "«Пусть каждый новый сезон сияет, как фонарь над озером.»"
-        } else {
-            "“May every new season glow like a lantern over still winter water.”"
-        },
-        letterNote = if (isRussian) {
-            "Тёплые огоньки поднимаются в тёмное небо, отражаясь в тихой воде. Пусть каждая серия и каждый вечер $year‑го года хранят своё маленькое свечение."
-        } else {
-            "Warm lanterns drift upward into the dark sky, mirrored on still water. May every season and evening of $year carry its own gentle glow."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_053),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_054, (year).toString()),
     )
     NengajoEdition.LIBRARY_SNOW -> WinterBackEditionMeta(
         serial = "№ 013 / $year",
         serialCode = "013",
         sealLine = "WINTER LIBRARY",
-        glowTag = if (isRussian) "Пергамент" else "Parchment",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_055),
         rhythmPrefix = "Novel Keeper",
-        wish = if (isRussian) {
-            "«Пусть лампа горит ровно столько, сколько хочется читать.»"
-        } else {
-            "“May your desk lamp stay lit for as long as you wish to read.”"
-        },
-        letterNote = if (isRussian) {
-            "Высокие полки, мягкий круг света на столе и тишина снегопада за окном. Пусть в $year‑м году всегда найдутся строки, ради которых захочется пролистнуть ещё одну страницу."
-        } else {
-            "Tall shelves, a soft pool of lamplight, and snowfall hush beyond the glass. May $year always offer sentences worth turning just one more page for."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_056),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_057, (year).toString()),
     )
     NengajoEdition.FUJI_DAWN -> WinterBackEditionMeta(
         serial = "№ 014 / $year",
         serialCode = "014",
         sealLine = "FUJI HATSUHINODE",
-        glowTag = if (isRussian) "Закат" else "Sunrise",
+        glowTag = resolveWinterMoko(AYMR.strings.winter_m_dialog_058),
         rhythmPrefix = "First Dawn",
-        wish = if (isRussian) {
-            "«Пусть первый рассвет года осветит самые смелые цели.»"
-        } else {
-            "“May the first sunrise of the year brighten your boldest dreams.”"
-        },
-        letterNote = if (isRussian) {
-            "Говорят, тот, кто встретит первый рассвет над Фудзи, унесёт его свет через весь год. Пусть этот маленький огонь Огненной Козы греет ваши мечты в каждую зимнюю ночь."
-        } else {
-            "They say whoever greets the first sunrise over Fuji carries its glow all year. May this gentle ember of the Fire Goat warm your dreams through every winter night."
-        },
+        wish = resolveWinterMoko(AYMR.strings.winter_m_dialog_059),
+        letterNote = resolveWinterMoko(AYMR.strings.winter_m_dialog_060),
     )
 }
 
@@ -2607,89 +2925,63 @@ private fun WinterNengajoBackFace(
     }
     val cleanOwner = ownerName?.trim().orEmpty()
     val isolatedOwner = if (cleanOwner.isNotEmpty()) "\u2068$cleanOwner\u2069" else ""
-    val greeting = when {
-        cleanOwner.isBlank() && isRussian -> "С Новым годом"
-        cleanOwner.isBlank() -> "Happy New Year"
-        isRussian -> "Для $isolatedOwner"
-        else -> "For $isolatedOwner"
+    val greeting = if (cleanOwner.isBlank()) {
+        stringResource(
+            AYMR.strings.winter_letter_greeting_default_b,
+        )
+    } else {
+        stringResource(AYMR.strings.winter_letter_greeting_for_b, isolatedOwner)
     }
     val isLongName = cleanOwner.length > 10 || greeting.length > 15
     val isNewcomer = stats.chaptersAndEpisodes <= 0
     val isSingleAnime = !isNewcomer && stats.animePct >= 95 && stats.mangaPct == 0 && stats.novelPct == 0
 
-    val atogakiText = remember(stats, isRussian, palette.accent, isNewcomer, isSingleAnime, year) {
+    val newcomerAtogaki = stringResource(AYMR.strings.winter_m_dialog_061, year.toString())
+    val animeLeadStr = stringResource(AYMR.strings.winter_atogaki_anime_lead, stats.chaptersAndEpisodes.toString())
+    val animeWithStr = stringResource(AYMR.strings.winter_atogaki_anime_with)
+    val hoursStr = stringResource(AYMR.strings.winter_atogaki_hours, stats.totalHours.toString())
+    val itemsStr = stringResource(AYMR.strings.winter_atogaki_items, stats.chaptersAndEpisodes.toString())
+    val withStr = stringResource(AYMR.strings.winter_atogaki_with)
+    val tailStr = stringResource(AYMR.strings.winter_atogaki_tail)
+    val atogakiText = remember(
+        stats, isRussian, palette.accent, isNewcomer, isSingleAnime, year,
+        newcomerAtogaki, animeLeadStr, animeWithStr, hoursStr, itemsStr, withStr, tailStr,
+    ) {
         fun cleanTop(raw: String): String =
             raw.trim().removeSurrounding("«", "»").removeSurrounding("“", "”").removeSurrounding("\"", "\"")
+        val openQ = if (isRussian) "«" else "“"
+        val closeQ = if (isRussian) "»" else "”"
         buildAnnotatedString {
             when {
-                isNewcomer -> append(
-                    if (isRussian) {
-                        "Чистый первый лист. Пусть в $year‑м найдётся история, от которой захочется не спать до рассвета."
-                    } else {
-                        "A blank first page. May $year bring a story worth staying up until dawn for."
-                    },
-                )
+                isNewcomer -> append(newcomerAtogaki)
                 isSingleAnime -> {
                     val top = stats.topTitle.takeIf { it.isNotBlank() }?.let(::cleanTop)?.takeIf { it.isNotBlank() }
-                    if (isRussian) {
-                        append("${stats.chaptersAndEpisodes} серий за год — целый сезон, прожитый на одном дыхании")
-                        if (top != null) {
-                            append(", особенно с ")
-                            withStyle(SpanStyle(color = palette.accent, fontStyle = FontStyle.Italic)) {
-                                append("«\u2068$top\u2069»")
-                            }
+                    append(animeLeadStr)
+                    if (top != null) {
+                        append(animeWithStr)
+                        withStyle(SpanStyle(color = palette.accent, fontStyle = FontStyle.Italic)) {
+                            append("$openQ\u2068$top\u2069$closeQ")
                         }
-                        append(".")
-                    } else {
-                        append("${stats.chaptersAndEpisodes} episodes this year — a full season lived in one breath")
-                        if (top != null) {
-                            append(", led by ")
-                            withStyle(SpanStyle(color = palette.accent, fontStyle = FontStyle.Italic)) {
-                                append("“\u2068$top\u2069”")
-                            }
-                        }
-                        append(".")
                     }
+                    append(".")
                 }
                 else -> {
                     val top = stats.topTitle.takeIf { it.isNotBlank() }?.let(::cleanTop)?.takeIf { it.isNotBlank() }
                     val hours = stats.totalHours.takeIf { it > 0 }
-                    if (isRussian) {
-                        if (hours != null) {
-                            append("$hours ч под тихий свет экрана")
-                        } else {
-                            append("${stats.chaptersAndEpisodes} глав и серий за год")
+                    append(if (hours != null) hoursStr else itemsStr)
+                    if (top != null) {
+                        append(withStr)
+                        withStyle(SpanStyle(color = palette.accent, fontStyle = FontStyle.Italic)) {
+                            append("$openQ\u2068$top\u2069$closeQ")
                         }
-                        if (top != null) {
-                            append(" — чаще всего с ")
-                            withStyle(SpanStyle(color = palette.accent, fontStyle = FontStyle.Italic)) {
-                                append("«\u2068$top\u2069»")
-                            }
-                        } else {
-                            append(" — от последней серии до строки после полуночи")
-                        }
-                        append(".")
                     } else {
-                        if (hours != null) {
-                            append("${hours}h by a quiet screen")
-                        } else {
-                            append("${stats.chaptersAndEpisodes} chapters and episodes")
-                        }
-                        if (top != null) {
-                            append(" — most often with ")
-                            withStyle(SpanStyle(color = palette.accent, fontStyle = FontStyle.Italic)) {
-                                append("“\u2068$top\u2069”")
-                            }
-                        } else {
-                            append(" — from final episode to a line past midnight")
-                        }
-                        append(".")
+                        append(tailStr)
                     }
+                    append(".")
                 }
             }
         }
     }
-
     Box(
         modifier = modifier
             .clip(shape)
@@ -2790,374 +3082,365 @@ private fun WinterNengajoBackFace(
                 modifier = columnModifier,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-            // Top row: bare back arrow + clean clickable perforated mini-postcard (no ПОЧТА pill!).
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-            ) {
-                WinterIconAction(
-                    icon = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = if (isRussian) "К гравюре" else "Back to front",
-                    tint = palette.title,
-                    isEInk = isEInk,
-                    onClick = onBack,
-                    modifier = Modifier.offset(x = (-10).dp, y = (-4).dp),
-                )
-                Spacer(Modifier.weight(1f))
-                WinterPostalStamp(
+                // Top row: bare back arrow + clean clickable perforated mini-postcard (no ПОЧТА pill!).
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    WinterIconAction(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(AYMR.strings.winter_m_dialog_062),
+                        tint = palette.title,
+                        isEInk = isEInk,
+                        onClick = onBack,
+                        modifier = Modifier.offset(x = (-10).dp, y = (-4).dp),
+                    )
+                    Spacer(Modifier.weight(1f))
+                    WinterPostalStamp(
+                        palette = palette,
+                        isEInk = isEInk,
+                        isEInkColor = palette.isEInkColor,
+                        edition = draw.edition,
+                        year = year,
+                        wreathActive = relicRing,
+                        onClick = {
+                            haptics.tap()
+                            onOpenLetter()
+                        },
+                        modifier = Modifier.offset(y = 2.dp),
+                    )
+                }
+
+                // Centerpiece V3-B medallion: edition-tinted metallic Fire Goat 2027 emblem + single 未 glyph.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.offset(y = (-18).dp),
+                ) {
+                    Text(
+                        text = "未",
+                        color = palette.accent.copy(alpha = 0.90f),
+                        style = TextStyle(
+                            fontFamily = FontFamily.Serif,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            shadow = textShadow,
+                        ),
+                    )
+                    Text(
+                        text = stringResource(AYMR.strings.winter_m_dialog_063, (year).toString()),
+                        color = palette.accent.copy(alpha = 0.90f),
+                        style = TextStyle(
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.8.sp,
+                            shadow = textShadow,
+                        ),
+                        maxLines = 1,
+                    )
+                }
+                WinterGoat2027Medallion(
                     palette = palette,
                     isEInk = isEInk,
-                    isEInkColor = palette.isEInkColor,
-                    edition = draw.edition,
-                    year = year,
-                    wreathActive = relicRing,
-                    onClick = {
-                        haptics.tap()
-                        onOpenLetter()
-                    },
-                    modifier = Modifier.offset(y = 2.dp),
+                    modifier = Modifier
+                        .offset(y = (-10).dp)
+                        .size(medallionSize),
                 )
-            }
 
-            // Centerpiece V3-B medallion: edition-tinted metallic Fire Goat 2027 emblem + single 未 glyph.
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                modifier = Modifier.offset(y = (-18).dp),
-            ) {
+                // Personalized salutation + edition serial (generous air, lighter editorial serif).
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(top = 2.dp),
+                ) {
+                    Text(
+                        text = greeting,
+                        color = palette.title,
+                        style = TextStyle(
+                            fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
+                            fontSize = if (isLongName) 19.sp else 23.sp,
+                            lineHeight = if (isLongName) 22.sp else 26.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 0.25.sp,
+                            textAlign = TextAlign.Center,
+                            shadow = textShadow,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "${palette.editionName} · ${meta.serial}",
+                        color = palette.muted.copy(alpha = 0.85f),
+                        style = TextStyle(
+                            fontSize = 9.8.sp,
+                            letterSpacing = 0.6.sp,
+                            textAlign = TextAlign.Center,
+                            shadow = textShadow,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Spacer(Modifier.height(10.dp))
+
+                // Heartfelt adaptive atogaki prose line (clean sans-serif contrast, zero truncation).
                 Text(
-                    text = "未",
-                    color = palette.accent.copy(alpha = 0.90f),
+                    text = atogakiText,
+                    color = palette.title.copy(alpha = 0.82f),
                     style = TextStyle(
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium,
+                        fontFamily = FontFamily.SansSerif,
+                        fontSize = 11.8.sp,
+                        lineHeight = 17.sp,
+                        textAlign = TextAlign.Center,
                         shadow = textShadow,
                     ),
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp),
                 )
-                Text(
-                    text = if (isRussian) "ОГНЕННАЯ КОЗА · $year" else "FIRE GOAT · $year",
-                    color = palette.accent.copy(alpha = 0.90f),
-                    style = TextStyle(
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.8.sp,
-                        shadow = textShadow,
-                    ),
-                    maxLines = 1,
-                )
-            }
-            WinterGoat2027Medallion(
-                palette = palette,
-                isEInk = isEInk,
-                modifier = Modifier
-                    .offset(y = (-10).dp)
-                    .size(medallionSize),
-            )
 
-            // Personalized salutation + edition serial (generous air, lighter editorial serif).
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                modifier = Modifier.padding(top = 2.dp),
-            ) {
+                // 3-value airy horizontal ledger (honest newcomer vs reader states).
+                val trio = if (isNewcomer) {
+                    listOf(
+                        (stringResource(AYMR.strings.winter_m_dialog_064)) to
+                            (stringResource(AYMR.strings.winter_m_dialog_065)),
+                        year.toString() to (stringResource(AYMR.strings.winter_m_dialog_066)),
+                        (stringResource(AYMR.strings.winter_m_dialog_067)) to
+                            (stringResource(AYMR.strings.winter_m_dialog_068)),
+                    )
+                } else {
+                    val firstMetric = if (stats.totalHours > 0) {
+                        (stringResource(AYMR.strings.winter_m_dialog_069, (stats.totalHours).toString())) to
+                            (stringResource(AYMR.strings.winter_m_dialog_070))
+                    } else {
+                        stats.titlesCount.toString() to (stringResource(AYMR.strings.winter_m_dialog_071))
+                    }
+                    listOf(
+                        firstMetric,
+                        stats.chaptersAndEpisodes.toString() to stringResource(
+                            if (isSingleAnime) AYMR.strings.winter_unit_episodes else AYMR.strings.winter_unit_ch_ep,
+                        ),
+                        (stringResource(AYMR.strings.winter_m_dialog_072, (stats.activeDays).toString())) to
+                            (stringResource(AYMR.strings.winter_m_dialog_073)),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp, bottom = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    trio.forEachIndexed { idx, (value, label) ->
+                        if (idx > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .width(0.6.dp)
+                                    .height(22.dp)
+                                    .background(
+                                        if (isEInk) palette.divider else palette.accent.copy(alpha = 0.22f),
+                                    ),
+                            )
+                        }
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = value,
+                                color = if (isEInk) palette.title else palette.accent,
+                                style = TextStyle(
+                                    fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    shadow = textShadow,
+                                ),
+                                maxLines = 1,
+                            )
+                            Text(
+                                text = label,
+                                color = palette.muted.copy(alpha = 0.85f),
+                                fontSize = 8.8.sp,
+                                letterSpacing = 0.4.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
+
+                // Quiet poetic wish quote (ample breathing room above the divider).
                 Text(
-                    text = greeting,
-                    color = palette.title,
+                    text = meta.wish,
+                    color = palette.muted.copy(alpha = 0.94f),
                     style = TextStyle(
                         fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
-                        fontSize = if (isLongName) 19.sp else 23.sp,
-                        lineHeight = if (isLongName) 22.sp else 26.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 0.25.sp,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 12.sp,
+                        lineHeight = 16.5.sp,
                         textAlign = TextAlign.Center,
                         shadow = textShadow,
                     ),
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 14.dp),
                 )
-                Text(
-                    text = "${palette.editionName} · ${meta.serial}",
-                    color = palette.muted.copy(alpha = 0.85f),
-                    style = TextStyle(
-                        fontSize = 9.8.sp,
-                        letterSpacing = 0.6.sp,
-                        textAlign = TextAlign.Center,
-                        shadow = textShadow,
-                    ),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
 
-            Spacer(Modifier.height(10.dp))
+                WinterOrnamentalDivider(palette = palette, isEInk = isEInk)
 
-            // Heartfelt adaptive atogaki prose line (clean sans-serif contrast, zero truncation).
-            Text(
-                text = atogakiText,
-                color = palette.title.copy(alpha = 0.82f),
-                style = TextStyle(
-                    fontFamily = FontFamily.SansSerif,
-                    fontSize = 11.8.sp,
-                    lineHeight = 17.sp,
-                    textAlign = TextAlign.Center,
-                    shadow = textShadow,
-                ),
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp),
-            )
-
-            // 3-value airy horizontal ledger (honest newcomer vs reader states).
-            val trio = if (isNewcomer) {
-                listOf(
-                    (if (isRussian) "Том I" else "Vol. I") to (if (isRussian) "издание" else "edition"),
-                    year.toString() to (if (isRussian) "год Козы" else "Fire Goat"),
-                    (if (isRussian) "Чист" else "Blank") to (if (isRussian) "первый лист" else "first page"),
-                )
-            } else {
-                val firstMetric = if (stats.totalHours > 0) {
-                    (if (isRussian) "${stats.totalHours}\u00A0ч" else "${stats.totalHours}h") to
-                        (if (isRussian) "в мирах" else "in worlds")
-                } else {
-                    stats.titlesCount.toString() to (if (isRussian) "тайтлов" else "titles")
-                }
-                listOf(
-                    firstMetric,
-                    stats.chaptersAndEpisodes.toString() to when {
-                        isSingleAnime && isRussian -> "серий"
-                        isSingleAnime -> "episodes"
-                        isRussian -> "глав и эп."
-                        else -> "ch. & ep."
-                    },
-                    (if (isRussian) "${stats.activeDays}\u00A0дн." else "${stats.activeDays}d") to
-                        (if (isRussian) "вместе" else "together"),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 14.dp, bottom = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                trio.forEachIndexed { idx, (value, label) ->
-                    if (idx > 0) {
-                        Box(
-                            modifier = Modifier
-                                .width(0.6.dp)
-                                .height(22.dp)
-                                .background(
-                                    if (isEInk) palette.divider else palette.accent.copy(alpha = 0.22f),
-                                ),
-                        )
-                    }
+                // Shiori silk-ribbon First Read row.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp),
+                ) {
+                    WinterShioriBookmark(
+                        filled = hatsuyomiTitle.isNotBlank(),
+                        accent = palette.accent,
+                        isEInk = isEInk,
+                        eInkColor = palette.title,
+                    )
                     Column(
                         modifier = Modifier.weight(1f),
-                        horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
                         Text(
-                            text = value,
-                            color = if (isEInk) palette.title else palette.accent,
+                            text = stringResource(AYMR.strings.winter_m_dialog_074),
+                            color = palette.muted.copy(alpha = 0.82f),
+                            fontSize = 8.2.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.2.sp,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = hatsuyomiTitle.ifBlank {
+                                stringResource(AYMR.strings.winter_m_dialog_075)
+                            },
+                            color = palette.title,
                             style = TextStyle(
                                 fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
-                                fontSize = 15.sp,
+                                fontSize = 13.8.sp,
+                                lineHeight = 17.sp,
+                                fontWeight = FontWeight.Medium,
+                                shadow = textShadow,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Text(
+                        text = if (hatsuyomiTitle.isBlank()) {
+                            stringResource(AYMR.strings.winter_m_dialog_076)
+                        } else {
+                            stringResource(AYMR.strings.winter_m_dialog_077)
+                        },
+                        color = palette.accent,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable(role = Role.Button) {
+                                haptics.tap()
+                                onPinHatsuyomi()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+
+                HorizontalDivider(
+                    modifier = Modifier.fillMaxWidth(),
+                    thickness = 0.5.dp,
+                    color = if (isEInk) palette.divider else palette.accent.copy(alpha = 0.14f),
+                )
+
+                // Bespoke slim Mizuhiki bead-cord wreath toggle row (zero orphan wrap).
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(AYMR.strings.winter_m_dialog_078),
+                            color = palette.title,
+                            style = TextStyle(
+                                fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
+                                fontSize = 13.8.sp,
+                                lineHeight = 17.sp,
                                 fontWeight = FontWeight.Medium,
                                 shadow = textShadow,
                             ),
                             maxLines = 1,
                         )
                         Text(
-                            text = label,
-                            color = palette.muted.copy(alpha = 0.85f),
-                            fontSize = 8.8.sp,
-                            letterSpacing = 0.4.sp,
+                            text = stringResource(AYMR.strings.winter_m_dialog_079, meta.glowTag),
+                            color = palette.muted,
+                            fontSize = 10.5.sp,
+                            lineHeight = 13.sp,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-            }
-
-            // Quiet poetic wish quote (ample breathing room above the divider).
-            Text(
-                text = meta.wish,
-                color = palette.muted.copy(alpha = 0.94f),
-                style = TextStyle(
-                    fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
-                    fontStyle = FontStyle.Italic,
-                    fontSize = 12.sp,
-                    lineHeight = 16.5.sp,
-                    textAlign = TextAlign.Center,
-                    shadow = textShadow,
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 14.dp),
-            )
-
-            WinterOrnamentalDivider(palette = palette, isEInk = isEInk)
-
-            // Shiori silk-ribbon First Read row.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(11.dp),
-            ) {
-                WinterShioriBookmark(
-                    filled = hatsuyomiTitle.isNotBlank(),
-                    accent = palette.accent,
-                    isEInk = isEInk,
-                    eInkColor = palette.title,
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = if (isRussian) "ПЕРВОЕ ЧТЕНИЕ" else "FIRST READ",
-                        color = palette.muted.copy(alpha = 0.82f),
-                        fontSize = 8.2.sp,
-                        fontWeight = FontWeight.Medium,
-                        letterSpacing = 1.2.sp,
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = hatsuyomiTitle.ifBlank {
-                            if (isRussian) "Ждёт истории" else "Awaits a story"
-                        },
-                        color = palette.title,
-                        style = TextStyle(
-                            fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
-                            fontSize = 13.8.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.Medium,
-                            shadow = textShadow,
-                        ),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Text(
-                    text = if (hatsuyomiTitle.isBlank()) {
-                        if (isRussian) "Закрепить" else "Pin"
-                    } else {
-                        if (isRussian) "Сменить" else "Change"
-                    },
-                    color = palette.accent,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable(role = Role.Button) {
+                    WinterMizuhikiToggle(
+                        checked = relicRing,
+                        palette = palette,
+                        isEInk = isEInk,
+                        onCheckedChange = {
                             haptics.tap()
-                            onPinHatsuyomi()
-                        }
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                )
-            }
-
-            HorizontalDivider(
-                modifier = Modifier.fillMaxWidth(),
-                thickness = 0.5.dp,
-                color = if (isEInk) palette.divider else palette.accent.copy(alpha = 0.14f),
-            )
-
-            // Bespoke slim Mizuhiki bead-cord wreath toggle row (zero orphan wrap).
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = if (isRussian) "Ободок в профиле" else "Profile wreath",
-                        color = palette.title,
-                        style = TextStyle(
-                            fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
-                            fontSize = 13.8.sp,
-                            lineHeight = 17.sp,
-                            fontWeight = FontWeight.Medium,
-                            shadow = textShadow,
-                        ),
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = if (isRussian) {
-                            "Шёлковый отсвет · ${meta.glowTag}"
-                        } else {
-                            "Silk glow · ${meta.glowTag}"
+                            onRelicRingChange(it)
                         },
-                        color = palette.muted,
-                        fontSize = 10.5.sp,
-                        lineHeight = 13.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                WinterMizuhikiToggle(
-                    checked = relicRing,
+
+                // Flexible sky window lets the flying cranes breathe unobstructed.
+                if (!compactBack) {
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    Spacer(Modifier.height(10.dp))
+                }
+
+                WinterPrimaryButton(
+                    text = stringResource(AYMR.strings.winter_nengajo_greet_friend),
                     palette = palette,
-                    isEInk = isEInk,
-                    onCheckedChange = {
-                        haptics.tap()
-                        onRelicRingChange(it)
-                    },
+                    onClick = onGreetFriend,
+                    modifier = Modifier.fillMaxWidth(),
                 )
+
+                Spacer(Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable(role = Role.Button) { onBack() }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(AYMR.strings.winter_m_dialog_080, (year).toString(), meta.serialCode),
+                        color = palette.muted,
+                        style = TextStyle(fontSize = 9.sp, letterSpacing = 0.6.sp, shadow = textShadow),
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = stringResource(AYMR.strings.winter_m_dialog_081),
+                        color = palette.muted,
+                        style = TextStyle(fontSize = 9.5.sp, shadow = textShadow),
+                        maxLines = 1,
+                    )
+                }
             }
-
-            // Flexible sky window lets the flying cranes breathe unobstructed.
-            if (!compactBack) {
-                Spacer(Modifier.weight(1f))
-            } else {
-                Spacer(Modifier.height(10.dp))
-            }
-
-            WinterPrimaryButton(
-                text = if (isRussian) "Поздравить друга" else "Greet a friend",
-                palette = palette,
-                onClick = onGreetFriend,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(role = Role.Button) { onBack() }
-                    .padding(horizontal = 4.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = if (isRussian) {
-                        "◆ НОМЕР · $year · ${meta.serialCode}"
-                    } else {
-                        "◆ SERIAL · $year · ${meta.serialCode}"
-                    },
-                    color = palette.muted,
-                    style = TextStyle(fontSize = 9.sp, letterSpacing = 0.6.sp, shadow = textShadow),
-                    maxLines = 1,
-                )
-                Text(
-                    text = if (isRussian) "Коснитесь, чтобы вернуть" else "Tap to flip back",
-                    color = palette.muted,
-                    style = TextStyle(fontSize = 9.5.sp, shadow = textShadow),
-                    maxLines = 1,
-                )
-            }
-        }
         }
     }
 }
@@ -3375,20 +3658,47 @@ private fun WinterUnfoldedLetterOverlay(
     val meta = remember(edition, year, isRussian) {
         winterBackEditionMeta(edition, year, isRussian = isRussian)
     }
+    val letterIndex = remember(edition, year, ownerName) {
+        resolveWinterLetterIndex(edition = edition, year = year, ownerName = ownerName)
+    }
+    val letterBody = stringResource(winterLetterStringResource(letterIndex))
     val cleanOwner = ownerName?.trim().orEmpty()
     val isolatedOwner = if (cleanOwner.isNotEmpty()) "\u2068$cleanOwner\u2069" else ""
-    val greeting = when {
-        cleanOwner.isBlank() && isRussian -> "С Новым годом"
-        cleanOwner.isBlank() -> "Happy New Year"
-        isRussian -> "Для $isolatedOwner"
-        else -> "For $isolatedOwner"
+    val greeting = if (cleanOwner.isBlank()) {
+        stringResource(AYMR.strings.winter_letter_greeting_default)
+    } else {
+        stringResource(AYMR.strings.winter_letter_greeting_for, isolatedOwner)
     }
-    val paperBg = if (isEInk) palette.surface else Color(0xFFF6EFE4)
-    val inkTitle = if (isEInk) palette.title else Color(0xFF231814)
-    val inkMuted = if (isEInk) palette.muted else Color(0xFF6B5950)
-    val inkAccent = if (isEInk) palette.title else Color(0xFFA83A2F)
+    val postmarkLabel = stringResource(AYMR.strings.winter_letter_postmark)
+    val useLightStationery = palette.isLight
+    val stationeryRes = if (useLightStationery) {
+        R.drawable.winter_letter_stationery_light
+    } else {
+        R.drawable.winter_letter_stationery_dark
+    }
+    val inkTitle = when {
+        isEInk -> palette.title
+        useLightStationery -> Color(0xFF231814)
+        else -> Color(0xFFF6EFE4)
+    }
+    val inkBody = when {
+        isEInk -> palette.title
+        useLightStationery -> Color(0xFF2F211B)
+        else -> Color(0xFFECE3D4)
+    }
+    val inkMuted = when {
+        isEInk -> palette.muted
+        useLightStationery -> Color(0xFF6B5950)
+        else -> Color(0xFFC3B7A8)
+    }
+    val inkAccent = when {
+        isEInk -> palette.title
+        useLightStationery -> Color(0xFFA83A2F)
+        else -> Color(0xFFE6B66A)
+    }
     val goatMask = ImageBitmap.imageResource(R.drawable.winter_goat_2027_seal)
     val cardShape = RoundedCornerShape(22.dp)
+    val letterScrollState = rememberScrollState()
 
     AnimatedVisibility(
         visible = visible,
@@ -3399,101 +3709,119 @@ private fun WinterUnfoldedLetterOverlay(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(if (isEInk) palette.surface.copy(alpha = 0.94f) else Color.Black.copy(alpha = 0.68f))
+                .background(if (isEInk) palette.surface.copy(alpha = 0.94f) else Color.Black.copy(alpha = 0.72f))
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = onClose,
                 )
-                .padding(horizontal = 22.dp, vertical = 32.dp),
+                .padding(horizontal = 20.dp, vertical = 24.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier = Modifier
                     .animateEnterExit(
-                        enter = scaleIn(tween(if (isEInk) 0 else 280, easing = FastOutSlowInEasing), initialScale = 0.88f),
-                        exit = scaleOut(tween(if (isEInk) 0 else 180), targetScale = 0.92f),
-                    ),
-            ) {
-                Column(
-                modifier = Modifier
+                        enter = scaleIn(
+                            tween(if (isEInk) 0 else 280, easing = FastOutSlowInEasing),
+                            initialScale = 0.90f,
+                        ),
+                        exit = scaleOut(tween(if (isEInk) 0 else 180), targetScale = 0.94f),
+                    )
                     .widthIn(max = 360.dp)
                     .fillMaxWidth()
+                    .aspectRatio(9f / 16f, matchHeightConstraintsFirst = false)
+                    .heightIn(max = 640.dp)
                     .clip(cardShape)
-                    .background(paperBg, cardShape)
-                    .border(if (isEInk) 1.5.dp else 1.dp, if (isEInk) palette.title else palette.accent.copy(alpha = 0.45f), cardShape)
+                    .background(
+                        if (isEInk) {
+                            palette.surface
+                        } else if (useLightStationery) {
+                            Color(0xFFF6EFE4)
+                        } else {
+                            Color(0xFF1A2632)
+                        },
+                        cardShape,
+                    )
+                    .border(
+                        width = if (isEInk) 1.5.dp else 1.dp,
+                        color = if (isEInk) palette.title else inkAccent.copy(alpha = 0.38f),
+                        shape = cardShape,
+                    )
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {},
                     ),
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(210.dp),
-                ) {
+                if (!isEInk) {
                     Image(
-                        painter = painterResource(id = edition.drawableRes),
+                        painter = painterResource(id = stationeryRes),
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
-                        alignment = Alignment.TopCenter,
                         modifier = Modifier.fillMaxSize(),
                     )
-                    WinterIconAction(
-                        icon = Icons.Outlined.Close,
-                        contentDescription = if (isRussian) "Закрыть" else "Close",
-                        tint = Color(0xFFFFF8EE),
-                        isEInk = false,
-                        onClick = onClose,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp),
-                    )
                 }
+
+                // Keep all copy strictly inside the unobstructed central canvas below the
+                // top-left goat/postbox vignette (~0..35%) and above the bottom-right kotatsu.
                 Column(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                        .fillMaxSize()
+                        .verticalScroll(letterScrollState)
+                        .padding(
+                            start = 28.dp,
+                            end = 30.dp,
+                            top = if (isEInk) 48.dp else 190.dp,
+                            bottom = if (isEInk) 28.dp else 128.dp,
+                        ),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = greeting,
-                            color = inkTitle,
-                            fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
+                            text = postmarkLabel,
+                            color = inkAccent,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            letterSpacing = 1.1.sp,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             text = meta.serial,
                             color = inkMuted,
                             fontSize = 10.sp,
-                            letterSpacing = 0.6.sp,
+                            letterSpacing = 0.5.sp,
                             maxLines = 1,
                         )
                     }
+                    Text(
+                        text = greeting,
+                        color = inkTitle,
+                        fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
+                        fontSize = 23.sp,
+                        lineHeight = 27.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                     HorizontalDivider(
                         thickness = 0.6.dp,
-                        color = inkMuted.copy(alpha = 0.25f),
+                        color = inkAccent.copy(alpha = 0.30f),
                     )
                     Text(
-                        text = meta.letterNote,
-                        color = inkTitle.copy(alpha = 0.90f),
+                        text = letterBody,
+                        color = inkBody,
                         fontFamily = if (isEInk) FontFamily.Default else FontFamily.Serif,
-                        fontSize = 14.sp,
-                        lineHeight = 20.5.sp,
+                        fontSize = 14.5.sp,
+                        lineHeight = 22.sp,
                     )
+                    Spacer(Modifier.height(6.dp))
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Image(
@@ -3513,30 +3841,27 @@ private fun WinterUnfoldedLetterOverlay(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (isRussian) {
-                                    "Символ $year · Огненная Коза"
-                                } else {
-                                    "$year Emblem · Fire Goat"
-                                },
+                                text = stringResource(AYMR.strings.winter_letter_seal_subtitle, year),
                                 color = inkMuted,
                                 fontSize = 10.sp,
                                 maxLines = 1,
                             )
                         }
-                        Text(
-                            text = if (isRussian) "Сложить" else "Fold",
-                            color = inkAccent,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .border(1.dp, inkAccent.copy(alpha = 0.45f), CircleShape)
-                                .clickable(role = Role.Button, onClick = onClose)
-                                .padding(horizontal = 14.dp, vertical = 7.dp),
-                        )
                     }
                 }
-            }
+
+                // Placed AFTER the full-size scrollable column with higher zIndex so taps always close.
+                WinterIconAction(
+                    icon = Icons.Outlined.Close,
+                    contentDescription = stringResource(AYMR.strings.winter_m_sheets_010),
+                    tint = inkTitle,
+                    isEInk = isEInk,
+                    onClick = onClose,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .zIndex(2f)
+                        .padding(14.dp),
+                )
             }
         }
     }
@@ -3859,11 +4184,31 @@ private fun DrawScope.drawPostalSnowflake(center: Offset, radius: Float, color: 
     val stroke = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round)
     for (i in 0 until 6) {
         rotate(degrees = i * 60f, pivot = center) {
-            drawLine(color, center, Offset(center.x, center.y - radius), strokeWidth = stroke.width, cap = StrokeCap.Round)
+            drawLine(
+                color,
+                center,
+                Offset(center.x, center.y - radius),
+                strokeWidth = stroke.width,
+                cap = StrokeCap.Round,
+            )
             val branchY = center.y - radius * 0.6f
             val bLen = radius * 0.30f
-            drawLine(color, Offset(center.x, branchY), Offset(center.x - bLen * 0.7f, branchY - bLen * 0.6f), strokeWidth = stroke.width * 0.8f, cap = StrokeCap.Round)
-            drawLine(color, Offset(center.x, branchY), Offset(center.x + bLen * 0.7f, branchY - bLen * 0.6f), strokeWidth = stroke.width * 0.8f, cap = StrokeCap.Round)
+            drawLine(
+                color,
+                Offset(center.x, branchY),
+                Offset(center.x - bLen * 0.7f, branchY - bLen * 0.6f),
+                strokeWidth =
+                stroke.width * 0.8f,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color,
+                Offset(center.x, branchY),
+                Offset(center.x + bLen * 0.7f, branchY - bLen * 0.6f),
+                strokeWidth =
+                stroke.width * 0.8f,
+                cap = StrokeCap.Round,
+            )
         }
     }
 }
@@ -3894,7 +4239,7 @@ private fun WinterMediaBalance(
     val isRussian = isWinterRussianLocale()
     val badgeText = rhythmLabel.ifBlank {
         if (stats.peakHourLabel.isNotBlank()) {
-            if (isRussian) "Пик ${stats.peakHourLabel}" else "Peak ${stats.peakHourLabel}"
+            stringResource(AYMR.strings.winter_m_dialog_082, stats.peakHourLabel)
         } else {
             "Winter $previousYear–$shortYear"
         }
@@ -3905,7 +4250,7 @@ private fun WinterMediaBalance(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = if (isRussian) "БАЛАНС ТРЁХ МИРОВ" else "BALANCE OF THREE WORLDS",
+                text = stringResource(AYMR.strings.winter_m_dialog_083),
                 color = palette.muted,
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -3966,9 +4311,24 @@ private fun WinterMediaBalance(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            WinterBalanceLegendItem(if (isRussian) "Аниме" else "Anime", stats.animePct, animeColor, palette)
-            WinterBalanceLegendItem(if (isRussian) "Манга" else "Manga", stats.mangaPct, mangaColor, palette)
-            WinterBalanceLegendItem(if (isRussian) "Ранобэ" else "Novels", stats.novelPct, novelColor, palette)
+            WinterBalanceLegendItem(
+                stringResource(AYMR.strings.winter_triptych_slot_anime),
+                stats.animePct,
+                animeColor,
+                palette,
+            )
+            WinterBalanceLegendItem(
+                stringResource(AYMR.strings.winter_triptych_slot_manga),
+                stats.mangaPct,
+                mangaColor,
+                palette,
+            )
+            WinterBalanceLegendItem(
+                stringResource(AYMR.strings.winter_m_sheets_013),
+                stats.novelPct,
+                novelColor,
+                palette,
+            )
         }
     }
 }
@@ -4091,29 +4451,13 @@ private fun WinterPostcardPreviewLayer(
 
     fun handleResult(result: WinterPostcardResult, fromShare: Boolean) {
         status = when (result) {
-            is WinterPostcardResult.Saved -> if (isRussian) {
-                "Открытка сохранена в галерею"
-            } else {
-                "Postcard saved to gallery"
-            }
+            is WinterPostcardResult.Saved -> resolveWinterMoko(AYMR.strings.winter_m_dialog_084)
             is WinterPostcardResult.ShareRequired -> {
                 val launched = WinterPostcardExporter.launchShare(context, result.intent)
                 when {
-                    !launched -> if (isRussian) {
-                        "Не удалось открыть меню «Поделиться»"
-                    } else {
-                        "Could not open share sheet"
-                    }
-                    fromShare -> if (isRussian) {
-                        "Выберите, куда поделиться"
-                    } else {
-                        "Choose where to share"
-                    }
-                    else -> if (isRussian) {
-                        "Открытка готова — выберите приложение или галерею"
-                    } else {
-                        "Postcard ready — pick an app or gallery"
-                    }
+                    !launched -> resolveWinterMoko(AYMR.strings.winter_m_dialog_085)
+                    fromShare -> resolveWinterMoko(AYMR.strings.winter_m_dialog_086)
+                    else -> resolveWinterMoko(AYMR.strings.winter_m_dialog_087)
                 }
             }
             is WinterPostcardResult.Failed -> result.message
@@ -4146,7 +4490,7 @@ private fun WinterPostcardPreviewLayer(
                 )
                 WinterIconAction(
                     icon = Icons.Outlined.Close,
-                    contentDescription = if (isRussian) "Закрыть" else "Close",
+                    contentDescription = stringResource(AYMR.strings.winter_m_sheets_010),
                     tint = palette.title,
                     isEInk = isEInk,
                     onClick = onClose,
@@ -4163,11 +4507,7 @@ private fun WinterPostcardPreviewLayer(
                 if (rendered != null && !rendered.isRecycled) {
                     Image(
                         bitmap = rendered.asImageBitmap(),
-                        contentDescription = if (isRussian) {
-                            "Предпросмотр новогодней открытки"
-                        } else {
-                            "New Year postcard preview"
-                        },
+                        contentDescription = stringResource(AYMR.strings.winter_m_dialog_088),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .aspectRatio(4f / 5f)
@@ -4180,7 +4520,7 @@ private fun WinterPostcardPreviewLayer(
             }
             if (mode == PostcardExportMode.GREET_FRIEND) {
                 WinterSecondaryButton(
-                    text = if (isRussian) "Другой тост" else "Another wish",
+                    text = stringResource(AYMR.strings.winter_m_dialog_089),
                     palette = palette,
                     onClick = onNextWish,
                     modifier = Modifier.fillMaxWidth(),
@@ -4192,9 +4532,9 @@ private fun WinterPostcardPreviewLayer(
             ) {
                 WinterSecondaryButton(
                     text = if (busy) {
-                        if (isRussian) "Готовим…" else "Preparing…"
+                        stringResource(AYMR.strings.winter_m_dialog_090)
                     } else {
-                        if (isRussian) "Поделиться" else "Share"
+                        stringResource(AYMR.strings.winter_m_dialog_091)
                     },
                     palette = palette,
                     enabled = !busy,
@@ -4213,9 +4553,9 @@ private fun WinterPostcardPreviewLayer(
                 )
                 WinterPrimaryButton(
                     text = if (busy) {
-                        if (isRussian) "Готовим…" else "Preparing…"
+                        stringResource(AYMR.strings.winter_m_dialog_090)
                     } else {
-                        if (isRussian) "Сохранить" else "Save"
+                        stringResource(AYMR.strings.winter_m_dialog_007)
                     },
                     palette = palette,
                     enabled = !busy,
@@ -4269,14 +4609,14 @@ private fun WinterPostcardModeToggle(
         horizontalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         WinterModeTab(
-            label = if (isRussian) "Мои итоги" else "My recap",
+            label = stringResource(AYMR.strings.winter_m_dialog_092),
             selected = mode == PostcardExportMode.MY_YEAR,
             palette = palette,
             isEInk = isEInk,
             onClick = { onModeChange(PostcardExportMode.MY_YEAR) },
         )
         WinterModeTab(
-            label = if (isRussian) "Поздравить друга" else "Greet a friend",
+            label = stringResource(AYMR.strings.winter_nengajo_greet_friend),
             selected = mode == PostcardExportMode.GREET_FRIEND,
             palette = palette,
             isEInk = isEInk,

@@ -4273,7 +4273,11 @@ class ReelsFeedScreenModelTest {
     @Test
     fun `order-capable album search source exposes orders and reloads when order changes`() = runTest(testDispatcher) {
         val requests = mutableListOf<Pair<String, String?>>()
-        val source = object : AnimeFeedSource, AnimeAlbumSearchSource, AnimeAlbumSearchOrderSource, AnimeFeedBrowseSource {
+        val source = object :
+            AnimeFeedSource,
+            AnimeAlbumSearchSource,
+            AnimeAlbumSearchOrderSource,
+            AnimeFeedBrowseSource {
             override val id: Long = 9209L
             override val name: String = "Ordered Album Search"
             override val lang: String = "all"

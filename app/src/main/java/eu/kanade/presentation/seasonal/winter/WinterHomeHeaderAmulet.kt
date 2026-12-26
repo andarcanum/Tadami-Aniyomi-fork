@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import kotlinx.coroutines.delay
+import tachiyomi.i18n.aniyomi.AYMR
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -93,7 +94,7 @@ internal fun winterAmuletLabel(
             val targetYear = winterTargetYear(nowMillis, zone)
             val newYearDay = LocalDate.of(targetYear, 1, 1)
             val days = ChronoUnit.DAYS.between(now.toLocalDate(), newYearDay).coerceAtLeast(0L)
-            if (isRussian) "$days дн." else "${days}d"
+            resolveWinterMoko(AYMR.strings.winter_amulet_days, days.toString())
         }
 
         WinterAct.ACT2_NEW_YEARS_EVE -> {
@@ -230,8 +231,9 @@ fun WinterSeasonalStreakCapsule(
 ) {
     val colors = AuroraTheme.colors
     val shouldTick = when (winterState.act) {
-        WinterAct.ACT2_NEW_YEARS_EVE -> !winterState.canUnsealEnvelope &&
-            winterState.effectiveDate.monthValue != 1
+        WinterAct.ACT2_NEW_YEARS_EVE ->
+            !winterState.canUnsealEnvelope &&
+                winterState.effectiveDate.monthValue != 1
         WinterAct.ACT1_ANTICIPATION -> true
         else -> false
     }

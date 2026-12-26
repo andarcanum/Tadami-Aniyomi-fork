@@ -28,9 +28,9 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.domain.tutorial.TutorialPreferences
 import eu.kanade.domain.tutorial.model.TutorialMode
 import eu.kanade.domain.ui.UiPreferences
-import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.UserProfilePreferences
 import eu.kanade.domain.ui.model.AnimeMetadataSource
+import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.model.AuroraTitleHeroCtaMode
 import eu.kanade.domain.ui.model.BottomNavAppearance
 import eu.kanade.domain.ui.model.EInkProfile
@@ -160,7 +160,9 @@ object SettingsAppearanceScreen : SearchableSettings {
                                 amoled = amoled,
                                 onItemClick = {
                                     appThemePref.set(it)
-                                    if (it == AppTheme.WINTER_HEARTH && winterState.eventPhase == WinterEventPhase.IN_SEASON) {
+                                    if (it == AppTheme.WINTER_HEARTH &&
+                                        winterState.eventPhase == WinterEventPhase.IN_SEASON
+                                    ) {
                                         addOwnedWinterRelics(uiPreferences, WinterRelicKey.THEME)
                                     }
                                     // Track theme change for achievement

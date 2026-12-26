@@ -313,7 +313,10 @@ internal fun applyReelsAudioPreference(
     } else {
         val currentAudioOverrideLang = currentOverrideLanguage(player, C.TRACK_TYPE_AUDIO)
         if (clearOverrides ||
-            (hasOverrideOfType(player, C.TRACK_TYPE_AUDIO) && currentAudioOverrideLang != normalizeTrackLanguage(audioPref))
+            (
+                hasOverrideOfType(player, C.TRACK_TYPE_AUDIO) &&
+                    currentAudioOverrideLang != normalizeTrackLanguage(audioPref)
+                )
         ) {
             builder.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
         }
@@ -349,7 +352,10 @@ internal fun applyReelsTextPreference(
         else -> {
             val currentTextOverrideLang = currentOverrideLanguage(player, C.TRACK_TYPE_TEXT)
             if (clearOverrides ||
-                (hasOverrideOfType(player, C.TRACK_TYPE_TEXT) && currentTextOverrideLang != normalizeTrackLanguage(textPref))
+                (
+                    hasOverrideOfType(player, C.TRACK_TYPE_TEXT) &&
+                        currentTextOverrideLang != normalizeTrackLanguage(textPref)
+                    )
             ) {
                 builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
             }

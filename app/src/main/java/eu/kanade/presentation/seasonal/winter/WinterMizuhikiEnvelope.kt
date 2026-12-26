@@ -78,6 +78,8 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import com.tadami.aurora.R
 import kotlinx.coroutines.delay
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.stringResource
 import java.util.Locale
 import kotlin.math.max
 
@@ -279,6 +281,10 @@ fun WinterMizuhikiEnvelope(
         label = "envelopeTapPulse",
     )
 
+    val envelopeCd = stringResource(AYMR.strings.winter_envelope_cd)
+    val envelopeUnmuteCd = stringResource(AYMR.strings.winter_audio_unmute)
+    val envelopeMuteCd = stringResource(AYMR.strings.winter_audio_mute)
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -291,11 +297,7 @@ fun WinterMizuhikiEnvelope(
                 }
             }
             .semantics {
-                contentDescription = if (isRussian) {
-                    "Новогодний конверт Нэнгадзё"
-                } else {
-                    "New Year Nengajō envelope"
-                }
+                contentDescription = envelopeCd
                 role = Role.Button
             }
             .clickable(
@@ -368,75 +370,67 @@ fun WinterMizuhikiEnvelope(
                     ),
                 ),
         ) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.navigationBars)
-                        .padding(horizontal = 24.dp, vertical = 28.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = if (isRussian) "Нэнгадзё · $year" else "Nengajō · $year",
-                        style = TextStyle(
-                            color = EnvelopeTitleGold,
-                            fontFamily = FontFamily.Serif,
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 18.sp,
-                            letterSpacing = 1.2.sp,
-                            shadow = Shadow(color = Color(0xCC060508), blurRadius = 12f),
-                        ),
-                        textAlign = TextAlign.Center,
-                    )
-                    Text(
-                        text = if (isRussian) {
-                            "Нажмите на печать, чтобы распечатать"
-                        } else {
-                            "Tap the seal to unseal"
-                        },
-                        style = TextStyle(
-                            color = EnvelopeSubtitleCream.copy(alpha = 0.88f),
-                            fontFamily = FontFamily.Serif,
-                            fontStyle = FontStyle.Italic,
-                            fontSize = 13.sp,
-                            letterSpacing = 0.4.sp,
-                            shadow = Shadow(color = Color(0xAA060508), blurRadius = 10f),
-                        ),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-            Box(
+            Column(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .windowInsetsPadding(WindowInsets.statusBars)
-                    .padding(14.dp)
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x6608070B), CircleShape)
-                    .clickable(role = Role.Button) { isMuted = !isMuted }
-                    .semantics {
-                        contentDescription = if (isMuted) {
-                            if (isRussian) "Включить звук" else "Unmute"
-                        } else {
-                            if (isRussian) "Выключить звук" else "Mute"
-                        }
-                    },
-                contentAlignment = Alignment.Center,
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 24.dp, vertical = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Icon(
-                    imageVector = if (isMuted) {
-                        Icons.AutoMirrored.Rounded.VolumeOff
-                    } else {
-                        Icons.AutoMirrored.Rounded.VolumeUp
-                    },
-                    contentDescription = null,
-                    tint = Color(0xFFFFF4E0),
-                    modifier = Modifier.size(20.dp),
+                Text(
+                    text = stringResource(AYMR.strings.winter_envelope_title_year, year),
+                    style = TextStyle(
+                        color = EnvelopeTitleGold,
+                        fontFamily = FontFamily.Serif,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 18.sp,
+                        letterSpacing = 1.2.sp,
+                        shadow = Shadow(color = Color(0xCC060508), blurRadius = 12f),
+                    ),
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = stringResource(AYMR.strings.winter_envelope_tap_seal),
+                    style = TextStyle(
+                        color = EnvelopeSubtitleCream.copy(alpha = 0.88f),
+                        fontFamily = FontFamily.Serif,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 13.sp,
+                        letterSpacing = 0.4.sp,
+                        shadow = Shadow(color = Color(0xAA060508), blurRadius = 10f),
+                    ),
+                    textAlign = TextAlign.Center,
                 )
             }
         }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(14.dp)
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(Color(0x6608070B), CircleShape)
+                .clickable(role = Role.Button) { isMuted = !isMuted }
+                .semantics {
+                    contentDescription = if (isMuted) envelopeUnmuteCd else envelopeMuteCd
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = if (isMuted) {
+                    Icons.AutoMirrored.Rounded.VolumeOff
+                } else {
+                    Icons.AutoMirrored.Rounded.VolumeUp
+                },
+                contentDescription = null,
+                tint = Color(0xFFFFF4E0),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
 }
 
 private fun applyEnvelopeCenterCrop(view: TextureView, videoWidth: Int, videoHeight: Int) {

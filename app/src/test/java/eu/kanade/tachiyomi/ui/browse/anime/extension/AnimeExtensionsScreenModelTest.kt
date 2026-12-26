@@ -286,9 +286,10 @@ class AnimeExtensionsScreenModelTest {
                 repoUrl = "https://example.org/repo",
                 source = animeSource(),
             )
-            val mismatchEvents = kotlinx.coroutines.flow.MutableSharedFlow<AnimeExtensionManager.SignatureMismatchEvent>(
-                extraBufferCapacity = 4,
-            )
+            val mismatchEvents = kotlinx.coroutines.flow
+                .MutableSharedFlow<AnimeExtensionManager.SignatureMismatchEvent>(
+                    extraBufferCapacity = 4,
+                )
             val started = mutableListOf<String>()
             val manager = mockk<AnimeExtensionManager>(relaxed = true)
             every { manager.signatureMismatchEvents } returns mismatchEvents
@@ -351,9 +352,10 @@ class AnimeExtensionsScreenModelTest {
                 repoUrl = "https://example.org/repo",
                 source = animeSource(),
             )
-            val mismatchEvents = kotlinx.coroutines.flow.MutableSharedFlow<AnimeExtensionManager.SignatureMismatchEvent>(
-                extraBufferCapacity = 4,
-            )
+            val mismatchEvents = kotlinx.coroutines.flow
+                .MutableSharedFlow<AnimeExtensionManager.SignatureMismatchEvent>(
+                    extraBufferCapacity = 4,
+                )
             val replaceGate = kotlinx.coroutines.CompletableDeferred<Unit>()
             val started = mutableListOf<String>()
             val manager = mockk<AnimeExtensionManager>(relaxed = true)

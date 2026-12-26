@@ -103,6 +103,9 @@ import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.entries.components.AuroraEntryDropdownMenu
 import eu.kanade.presentation.entries.components.AuroraEntryDropdownMenuItem
+import eu.kanade.presentation.more.settings.AuroraTopBarIconButton
+import eu.kanade.presentation.more.settings.AuroraTopBarTitleText
+import eu.kanade.presentation.more.settings.auroraCardStyle
 import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
 import eu.kanade.presentation.seasonal.winter.WinterAct
 import eu.kanade.presentation.seasonal.winter.WinterRenderTier
@@ -111,9 +114,6 @@ import eu.kanade.presentation.seasonal.winter.drawWinterPillGlint
 import eu.kanade.presentation.seasonal.winter.winterFrostedCapsule
 import eu.kanade.presentation.seasonal.winter.winterSnowCap
 import eu.kanade.presentation.seasonal.winter.winterTabSwitchWake
-import eu.kanade.presentation.more.settings.AuroraTopBarIconButton
-import eu.kanade.presentation.more.settings.AuroraTopBarTitleText
-import eu.kanade.presentation.more.settings.auroraCardStyle
 import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
@@ -756,7 +756,10 @@ internal fun AuroraTabRow(
             winterPillGlintAnim.snapTo(0f)
             winterPillGlintAnim.animateTo(
                 targetValue = 1f,
-                animationSpec = tween(durationMillis = 560, easing = androidx.compose.animation.core.FastOutSlowInEasing),
+                animationSpec = tween(
+                    durationMillis = 560,
+                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                ),
             )
         }
     }
@@ -868,246 +871,246 @@ internal fun AuroraTabRow(
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-            .then(
-                if (showTabGlow && !colors.isEInk) {
-                    val glowColor = colors.accent
-                    Modifier
-                        .zIndex(1f)
-                        .drawBehind {
-                            // Cosmetic reward: a soft warm halo around the whole capsule.
-                            // The capsule shape is clipped OUT (ClipOp.Difference) so the bloom
-                            // is only painted OUTSIDE the bar. This prevents the translucent tab
-                            // container from revealing layered "waves" across the tabs, while
-                            // still giving an ambient glow that is strongest along the bottom.
-                            val radiusPx = size.height / 2f
-                            glowCapsulePath.reset()
-                            glowCapsulePath.addRoundRect(
-                                RoundRect(
-                                    left = 0f,
-                                    top = 0f,
-                                    right = size.width,
-                                    bottom = size.height,
-                                    cornerRadius = CornerRadius(radiusPx, radiusPx),
-                                ),
-                            )
-                            clipPath(glowCapsulePath, clipOp = ClipOp.Difference) {
-                                // Bottom rim light only. Each thin layer is the capsule shape
-                                // pushed DOWNWARD (and barely widened), so once the capsule is
-                                // clipped out only a soft band below the bar remains. Stacking
-                                // many low-alpha layers yields a smooth bottom glow with no ring
-                                // around the top or sides.
-                                val steps = 10
-                                val maxDrop = 5.dp.toPx()
-                                val maxSideSpread = 0.dp.toPx()
-                                val layerAlpha = 0.029f
-                                for (i in steps downTo 1) {
-                                    val t = i / steps.toFloat()
-                                    val drop = maxDrop * t
-                                    val spread = maxSideSpread * t
-                                    drawRoundRect(
-                                        color = glowColor.copy(alpha = layerAlpha),
-                                        topLeft = Offset(-spread, drop),
-                                        size = Size(
-                                            width = size.width + spread * 2f,
-                                            height = size.height,
-                                        ),
+                .then(
+                    if (showTabGlow && !colors.isEInk) {
+                        val glowColor = colors.accent
+                        Modifier
+                            .zIndex(1f)
+                            .drawBehind {
+                                // Cosmetic reward: a soft warm halo around the whole capsule.
+                                // The capsule shape is clipped OUT (ClipOp.Difference) so the bloom
+                                // is only painted OUTSIDE the bar. This prevents the translucent tab
+                                // container from revealing layered "waves" across the tabs, while
+                                // still giving an ambient glow that is strongest along the bottom.
+                                val radiusPx = size.height / 2f
+                                glowCapsulePath.reset()
+                                glowCapsulePath.addRoundRect(
+                                    RoundRect(
+                                        left = 0f,
+                                        top = 0f,
+                                        right = size.width,
+                                        bottom = size.height,
                                         cornerRadius = CornerRadius(radiusPx, radiusPx),
-                                    )
+                                    ),
+                                )
+                                clipPath(glowCapsulePath, clipOp = ClipOp.Difference) {
+                                    // Bottom rim light only. Each thin layer is the capsule shape
+                                    // pushed DOWNWARD (and barely widened), so once the capsule is
+                                    // clipped out only a soft band below the bar remains. Stacking
+                                    // many low-alpha layers yields a smooth bottom glow with no ring
+                                    // around the top or sides.
+                                    val steps = 10
+                                    val maxDrop = 5.dp.toPx()
+                                    val maxSideSpread = 0.dp.toPx()
+                                    val layerAlpha = 0.029f
+                                    for (i in steps downTo 1) {
+                                        val t = i / steps.toFloat()
+                                        val drop = maxDrop * t
+                                        val spread = maxSideSpread * t
+                                        drawRoundRect(
+                                            color = glowColor.copy(alpha = layerAlpha),
+                                            topLeft = Offset(-spread, drop),
+                                            size = Size(
+                                                width = size.width + spread * 2f,
+                                                height = size.height,
+                                            ),
+                                            cornerRadius = CornerRadius(radiusPx, radiusPx),
+                                        )
+                                    }
                                 }
                             }
-                        }
-                } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (isLightTheme) {
-                    Modifier
-                        .drawBehind {
-                            val radius = size.height / 2f
-                            val cornerRadius = CornerRadius(radius, radius)
-
-                            val neutralOffsetY = 3.dp.toPx()
-                            val warmOffsetY = 5.dp.toPx()
-
-                            val neutralInset = 1.dp.toPx()
-                            val warmInset = 3.dp.toPx()
-
-                            // 1. Neutral shadow
-                            drawRoundRect(
-                                color = Color.Black.copy(alpha = 0.035f),
-                                topLeft = Offset(x = neutralInset, y = neutralOffsetY),
-                                size = Size(width = size.width - neutralInset * 2, height = size.height),
-                                cornerRadius = cornerRadius,
-                            )
-
-                            // 2. Accent glow
-                            drawRoundRect(
-                                color = colors.accent.copy(alpha = 0.025f),
-                                topLeft = Offset(x = warmInset, y = warmOffsetY),
-                                size = Size(width = size.width - warmInset * 2, height = size.height),
-                                cornerRadius = cornerRadius,
-                            )
-                        }
-                        .background(
-                            brush = lightBgBrush,
-                            shape = tabShape,
-                        )
-                        .border(
-                            width = 1.dp,
-                            brush = if (showTabGlow) lightBorderGlowBrush else lightBorderPlainBrush,
-                            shape = tabShape,
-                        )
-                } else if (colors.isDark && !colors.isEInk) {
-                    Modifier
-                        .auroraCardStyle(
-                            colors = colors,
-                            shape = tabShape,
-                            applyDarkRimLight = !showTabGlow,
-                            applyDarkShadow = false,
-                        )
-                        .then(
-                            if (showTabGlow) {
-                                Modifier.border(
-                                    width = 1.dp,
-                                    brush = darkCombinedBorderBrush,
-                                    shape = tabShape,
-                                )
-                            } else {
-                                Modifier
-                            },
-                        )
-                } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (winterTabEffectsActive) {
-                    Modifier.winterFrostedCapsule(
-                        winterState = winterState,
-                        colors = colors,
-                        shape = tabShape,
-                    )
-                } else {
-                    Modifier
-                },
-            ),
-        shape = tabShape,
-        colors = CardDefaults.cardColors(
-            containerColor = if (isLightTheme) Color.Transparent else tabContainerColor,
-        ),
-        border = if (showBorderFinal) {
-            if (colors.isDark) {
-                null
-            } else {
-                BorderStroke(0.75.dp, menuBorderBrush)
-            }
-        } else {
-            null
-        },
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = 0.dp,
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .onSizeChanged { containerWidthPx = it.width }
-                .padding(6.dp)
-                .then(if (scrollable) Modifier.horizontalScroll(scrollState) else Modifier)
-                .drawBehind {
-                    val animatedLeft = animatedLeftState.value
-                    val animatedRight = animatedRightState.value
-                    val animatedHeight = animatedHeightState.value
-                    val animatedY = animatedYState.value
-                    if (animatedRight > animatedLeft && animatedHeight > 0f) {
-                        val minWidth = minOf(activeWidth, animatedHeight)
-                        val drawWidth = (animatedRight - animatedLeft).coerceAtLeast(minWidth)
-                        val drawX = if (animatedRight - animatedLeft < minWidth) {
-                            animatedLeft - (minWidth - (animatedRight - animatedLeft)) / 2f
-                        } else {
-                            animatedLeft
-                        }
-
-                        val radiusPx = (animatedHeight / 2f) *
-                            resolveAsymmetricTabStretchRadiusFactor(drawWidth, activeWidth.coerceAtLeast(1f))
-                        drawRoundRect(
-                            brush = selectedTabBrush,
-                            topLeft = Offset(drawX, animatedY),
-                            size = Size(drawWidth, animatedHeight),
-                            cornerRadius = CornerRadius(radiusPx, radiusPx),
-                        )
-                        drawRoundRect(
-                            color = selectedTabBorderColor,
-                            topLeft = Offset(drawX, animatedY),
-                            size = Size(drawWidth, animatedHeight),
-                            cornerRadius = CornerRadius(radiusPx, radiusPx),
-                            style = Stroke(width = 1.dp.toPx()),
-                        )
-                        if (winterPillGlintActive) {
-                            drawWinterPillGlint(
-                                left = drawX,
-                                top = animatedY,
-                                width = drawWidth,
-                                height = animatedHeight,
-                                cornerRadiusPx = radiusPx,
-                                progress = winterPillGlintAnim.value,
-                                warm = winterState.thermalProfile == WinterThermalProfile.WARM_HEARTH,
-                                isDark = colors.isDark,
-                                clipPathCache = winterGlintPath,
-                            )
-                        }
-                    }
-                },
-            horizontalArrangement = if (scrollable) Arrangement.spacedBy(8.dp) else Arrangement.SpaceEvenly,
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val isSelected = index == selectedIndex
-                val isExtensionsTab = tab.titleRes == tachiyomi.i18n.aniyomi.AYMR.strings.label_manga_extensions ||
-                    tab.titleRes == tachiyomi.i18n.aniyomi.AYMR.strings.label_anime_extensions ||
-                    tab.titleRes == tachiyomi.i18n.aniyomi.AYMR.strings.label_novel_extensions
-                val tabModifier = if (scrollable) {
-                    Modifier
-                } else {
-                    Modifier.weight(1f)
-                }.then(
-                    if (isExtensionsTab) {
-                        Modifier.coachAnchor(eu.kanade.presentation.tutorial.TipAnchor.ADD_REPO_BUTTON)
                     } else {
                         Modifier
                     },
                 )
-                AuroraTab(
-                    text = stringResource(tab.titleRes),
-                    isSelected = isSelected,
-                    badgeCount = tab.badgeNumber,
-                    onClick = { onTabSelected(index) },
-                    fillAvailableWidth = !scrollable,
-                    compact = compact,
-                    horizontalPadding = tabHorizontalPadding,
-                    fontSize = dynamicFontSizeSp.sp,
-                    onTextOverflow = if (!scrollable) {
-                        {
-                            if (dynamicFontSizeSp > 9.5f) {
-                                dynamicFontSizeSp = (dynamicFontSizeSp - 0.5f).coerceAtLeast(9.5f)
+                .then(
+                    if (isLightTheme) {
+                        Modifier
+                            .drawBehind {
+                                val radius = size.height / 2f
+                                val cornerRadius = CornerRadius(radius, radius)
+
+                                val neutralOffsetY = 3.dp.toPx()
+                                val warmOffsetY = 5.dp.toPx()
+
+                                val neutralInset = 1.dp.toPx()
+                                val warmInset = 3.dp.toPx()
+
+                                // 1. Neutral shadow
+                                drawRoundRect(
+                                    color = Color.Black.copy(alpha = 0.035f),
+                                    topLeft = Offset(x = neutralInset, y = neutralOffsetY),
+                                    size = Size(width = size.width - neutralInset * 2, height = size.height),
+                                    cornerRadius = cornerRadius,
+                                )
+
+                                // 2. Accent glow
+                                drawRoundRect(
+                                    color = colors.accent.copy(alpha = 0.025f),
+                                    topLeft = Offset(x = warmInset, y = warmOffsetY),
+                                    size = Size(width = size.width - warmInset * 2, height = size.height),
+                                    cornerRadius = cornerRadius,
+                                )
+                            }
+                            .background(
+                                brush = lightBgBrush,
+                                shape = tabShape,
+                            )
+                            .border(
+                                width = 1.dp,
+                                brush = if (showTabGlow) lightBorderGlowBrush else lightBorderPlainBrush,
+                                shape = tabShape,
+                            )
+                    } else if (colors.isDark && !colors.isEInk) {
+                        Modifier
+                            .auroraCardStyle(
+                                colors = colors,
+                                shape = tabShape,
+                                applyDarkRimLight = !showTabGlow,
+                                applyDarkShadow = false,
+                            )
+                            .then(
+                                if (showTabGlow) {
+                                    Modifier.border(
+                                        width = 1.dp,
+                                        brush = darkCombinedBorderBrush,
+                                        shape = tabShape,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(
+                    if (winterTabEffectsActive) {
+                        Modifier.winterFrostedCapsule(
+                            winterState = winterState,
+                            colors = colors,
+                            shape = tabShape,
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
+            shape = tabShape,
+            colors = CardDefaults.cardColors(
+                containerColor = if (isLightTheme) Color.Transparent else tabContainerColor,
+            ),
+            border = if (showBorderFinal) {
+                if (colors.isDark) {
+                    null
+                } else {
+                    BorderStroke(0.75.dp, menuBorderBrush)
+                }
+            } else {
+                null
+            },
+            elevation = CardDefaults.cardElevation(
+                defaultElevation = 0.dp,
+            ),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onSizeChanged { containerWidthPx = it.width }
+                    .padding(6.dp)
+                    .then(if (scrollable) Modifier.horizontalScroll(scrollState) else Modifier)
+                    .drawBehind {
+                        val animatedLeft = animatedLeftState.value
+                        val animatedRight = animatedRightState.value
+                        val animatedHeight = animatedHeightState.value
+                        val animatedY = animatedYState.value
+                        if (animatedRight > animatedLeft && animatedHeight > 0f) {
+                            val minWidth = minOf(activeWidth, animatedHeight)
+                            val drawWidth = (animatedRight - animatedLeft).coerceAtLeast(minWidth)
+                            val drawX = if (animatedRight - animatedLeft < minWidth) {
+                                animatedLeft - (minWidth - (animatedRight - animatedLeft)) / 2f
+                            } else {
+                                animatedLeft
+                            }
+
+                            val radiusPx = (animatedHeight / 2f) *
+                                resolveAsymmetricTabStretchRadiusFactor(drawWidth, activeWidth.coerceAtLeast(1f))
+                            drawRoundRect(
+                                brush = selectedTabBrush,
+                                topLeft = Offset(drawX, animatedY),
+                                size = Size(drawWidth, animatedHeight),
+                                cornerRadius = CornerRadius(radiusPx, radiusPx),
+                            )
+                            drawRoundRect(
+                                color = selectedTabBorderColor,
+                                topLeft = Offset(drawX, animatedY),
+                                size = Size(drawWidth, animatedHeight),
+                                cornerRadius = CornerRadius(radiusPx, radiusPx),
+                                style = Stroke(width = 1.dp.toPx()),
+                            )
+                            if (winterPillGlintActive) {
+                                drawWinterPillGlint(
+                                    left = drawX,
+                                    top = animatedY,
+                                    width = drawWidth,
+                                    height = animatedHeight,
+                                    cornerRadiusPx = radiusPx,
+                                    progress = winterPillGlintAnim.value,
+                                    warm = winterState.thermalProfile == WinterThermalProfile.WARM_HEARTH,
+                                    isDark = colors.isDark,
+                                    clipPathCache = winterGlintPath,
+                                )
                             }
                         }
-                    } else {
-                        null
                     },
-                    modifier = tabModifier
-                        .onGloballyPositioned { coords ->
-                            val w = coords.size.width.toFloat()
-                            val h = coords.size.height.toFloat()
-                            val pos = coords.positionInParent()
-                            if (tabWidths[index] != w) tabWidths[index] = w
-                            if (tabHeights[index] != h) tabHeights[index] = h
-                            if (tabPositionsX[index] != pos.x) tabPositionsX[index] = pos.x
-                            if (tabPositionsY[index] != pos.y) tabPositionsY[index] = pos.y
+                horizontalArrangement = if (scrollable) Arrangement.spacedBy(8.dp) else Arrangement.SpaceEvenly,
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    val isSelected = index == selectedIndex
+                    val isExtensionsTab = tab.titleRes == tachiyomi.i18n.aniyomi.AYMR.strings.label_manga_extensions ||
+                        tab.titleRes == tachiyomi.i18n.aniyomi.AYMR.strings.label_anime_extensions ||
+                        tab.titleRes == tachiyomi.i18n.aniyomi.AYMR.strings.label_novel_extensions
+                    val tabModifier = if (scrollable) {
+                        Modifier
+                    } else {
+                        Modifier.weight(1f)
+                    }.then(
+                        if (isExtensionsTab) {
+                            Modifier.coachAnchor(eu.kanade.presentation.tutorial.TipAnchor.ADD_REPO_BUTTON)
+                        } else {
+                            Modifier
                         },
-                )
+                    )
+                    AuroraTab(
+                        text = stringResource(tab.titleRes),
+                        isSelected = isSelected,
+                        badgeCount = tab.badgeNumber,
+                        onClick = { onTabSelected(index) },
+                        fillAvailableWidth = !scrollable,
+                        compact = compact,
+                        horizontalPadding = tabHorizontalPadding,
+                        fontSize = dynamicFontSizeSp.sp,
+                        onTextOverflow = if (!scrollable) {
+                            {
+                                if (dynamicFontSizeSp > 9.5f) {
+                                    dynamicFontSizeSp = (dynamicFontSizeSp - 0.5f).coerceAtLeast(9.5f)
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                        modifier = tabModifier
+                            .onGloballyPositioned { coords ->
+                                val w = coords.size.width.toFloat()
+                                val h = coords.size.height.toFloat()
+                                val pos = coords.positionInParent()
+                                if (tabWidths[index] != w) tabWidths[index] = w
+                                if (tabHeights[index] != h) tabHeights[index] = h
+                                if (tabPositionsX[index] != pos.x) tabPositionsX[index] = pos.x
+                                if (tabPositionsY[index] != pos.y) tabPositionsY[index] = pos.y
+                            },
+                    )
+                }
             }
-        }
         }
     }
 } // close AuroraTabRow

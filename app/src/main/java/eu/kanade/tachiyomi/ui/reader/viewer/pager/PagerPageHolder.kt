@@ -318,7 +318,9 @@ class PagerPageHolder(
                                 height = it.height,
                             )
                         }
-                        if (!prepared.isAnimated && page !is InsertPage && !viewer.config.dualPageSplit && !viewer.config.dualPageRotateToFit) {
+                        if (!prepared.isAnimated && page !is InsertPage && !viewer.config.dualPageSplit &&
+                            !viewer.config.dualPageRotateToFit
+                        ) {
                             val statsKey = ReaderPageStatsCache.key(
                                 chapterId = page.chapter.chapter.id,
                                 pageIndex = page.index,
@@ -374,7 +376,9 @@ class PagerPageHolder(
                         )
                         if (page !is InsertPage) {
                             val localKey =
-                                "local:${page.chapter.chapter.id}:${page.index}:${System.identityHashCode(prepared.bitmap)}"
+                                "local:${page.chapter.chapter.id}:${page.index}:${System.identityHashCode(
+                                    prepared.bitmap,
+                                )}"
                             lastAnalysisKey = localKey
                             lastAnalysisStreamFn = null
                             lastAnalysisIsLocalBitmap = true

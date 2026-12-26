@@ -209,6 +209,35 @@ class UiPreferences(
 
     fun winterDebugRarityOverride() = preferenceStore.getString("winter_debug_rarity_override", "AUTO")
 
+    // Winter Edition I secret expansion preferences (permanent once unlocked)
+    fun winterFrostPeekUnlocked() = preferenceStore.getBoolean("winter_frost_peek_unlocked", false)
+
+    fun winterSecretChimeUnlocked() = preferenceStore.getBoolean("winter_secret_chime_unlocked", false)
+
+    fun winterSecretChimeTimbre() = preferenceStore.getString("winter_secret_chime_timbre", "crystal")
+
+    fun winterAuroraSkyUnlocked() = preferenceStore.getBoolean("winter_aurora_sky_unlocked", false)
+
+    fun winterAuroraSkyEnabled() = preferenceStore.getBoolean("winter_aurora_sky_enabled", false)
+
+    fun winterKotatsuPresetUnlocked() = preferenceStore.getBoolean("winter_kotatsu_preset_unlocked", false)
+
+    fun winterTriptychMangaTitle() = preferenceStore.getString("winter_triptych_manga_title", "")
+
+    fun winterTriptychAnimeTitle() = preferenceStore.getString("winter_triptych_anime_title", "")
+
+    fun winterTriptychNovelTitle() = preferenceStore.getString("winter_triptych_novel_title", "")
+
+    fun winterTriptychYear() = preferenceStore.getInt("winter_triptych_year", 0)
+
+    fun winterTriptychRingUnlocked() = preferenceStore.getBoolean("winter_triptych_ring_unlocked", false)
+
+    fun winterTriptychRingEquipped() = preferenceStore.getBoolean("winter_triptych_ring_equipped", false)
+
+    fun winterHearthPreserved() = preferenceStore.getBoolean("winter_hearth_preserved", false)
+
+    fun winterLauncherIconEnabled() = preferenceStore.getBoolean("winter_launcher_icon_enabled", false)
+
     fun eInkProfile() = preferenceStore.getEnum("e_ink_profile", EInkProfile.OFF)
 
     fun eInkThemeMode() = preferenceStore.getEnum("e_ink_theme_mode", EInkThemeMode.SYSTEM)

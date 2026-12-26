@@ -1,8 +1,6 @@
 package eu.kanade.presentation.seasonal.winter.treasury
 
 import android.graphics.Bitmap
-import android.graphics.Canvas as AndroidCanvas
-import android.graphics.Paint as AndroidPaint
 import android.graphics.RadialGradient
 import android.graphics.Shader
 import androidx.compose.animation.AnimatedVisibility
@@ -35,7 +33,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,6 +41,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -57,8 +55,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.CardGiftcard
-import androidx.compose.material.icons.outlined.NotificationsActive
-import androidx.compose.material.icons.outlined.NotificationsOff
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material.icons.outlined.WbSunny
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Check
@@ -107,6 +104,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -126,13 +124,22 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import coil3.compose.AsyncImage
 import com.tadami.aurora.R
+import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.seasonal.winter.NengajoEdition
 import eu.kanade.presentation.seasonal.winter.WinterCrystalArchetype
+import eu.kanade.presentation.seasonal.winter.WinterLauncherIconManager
 import eu.kanade.presentation.seasonal.winter.drawCrystalSprite
+import eu.kanade.presentation.seasonal.winter.emitWinterSecretFeature
 import eu.kanade.presentation.seasonal.winter.isWinterRussianLocale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import tachiyomi.domain.achievement.model.AchievementEvent
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.LocalAppHaptics
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -141,6 +148,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
+import android.graphics.Canvas as AndroidCanvas
+import android.graphics.Paint as AndroidPaint
 
 private const val MAX_PHYSICS_DT = 0.033f
 private const val WHISPER_AUTO_DISMISS_MS = 3200L
@@ -460,9 +469,14 @@ fun WinterTreasurySceneContent(
     onOpenRelic: (WinterTreasuryRelic) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isRussianScene = isWinterRussianLocale()
+    val fallbackLockLabel = stringResource(AYMR.strings.winter_ornament_unlocks_later)
     val haptics = LocalAppHaptics.current
+    val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
+    var showFarewellDialog by remember { mutableStateOf(false) }
+    val sceneUiPrefs = remember { runCatching { Injekt.get<UiPreferences>() }.getOrNull() }
     val lifecycleOwner = LocalLifecycleOwner.current
     val lifecycleState by lifecycleOwner.lifecycle.currentStateAsState()
     val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
@@ -487,10 +501,28 @@ fun WinterTreasurySceneContent(
     var lightsBright by remember { mutableStateOf(false) }
     var hapticsEnabled by remember { mutableStateOf(true) }
     var hintVisible by remember { mutableStateOf(true) }
+    var lockHintText by remember { mutableStateOf<String?>(null) }
+    var lockHintToken by remember { mutableLongStateOf(0L) }
     var activeWhisper by remember { mutableStateOf<ActiveWhisper?>(null) }
     var dedLineIdx by remember { mutableIntStateOf(0) }
     var snegLineIdx by remember { mutableIntStateOf(0) }
     var whisperToken by remember { mutableLongStateOf(0L) }
+
+    // Auto-hide initial scene hint after 4.5s per visit (never persisted, so returning users get a soft reminder).
+    LaunchedEffect(Unit) {
+        delay(4_500L)
+        hintVisible = false
+    }
+
+    // Auto-clear locked ornament hint after 2.5s.
+    LaunchedEffect(lockHintToken) {
+        if (lockHintText == null) return@LaunchedEffect
+        val token = lockHintToken
+        delay(2_500L)
+        if (lockHintToken == token) {
+            lockHintText = null
+        }
+    }
 
     val dedBounce = remember { Animatable(0f) }
     val snegBounce = remember { Animatable(0f) }
@@ -663,7 +695,8 @@ fun WinterTreasurySceneContent(
                             val breeze = sin(timeSec * 1.25f + anchor.xPx * 0.02f) * 0.045f
                             p.velocity += (accel + breeze) * dt
                             p.velocity *= damping
-                            p.angle = (p.angle + p.velocity * dt).coerceIn(-MAX_PENDULUM_ANGLE_RAD, MAX_PENDULUM_ANGLE_RAD)
+                            p.angle =
+                                (p.angle + p.velocity * dt).coerceIn(-MAX_PENDULUM_ANGLE_RAD, MAX_PENDULUM_ANGLE_RAD)
                             p.syncToCompose()
                         }
                     }
@@ -858,6 +891,24 @@ fun WinterTreasurySceneContent(
                     colorFilter = bgFilter,
                     modifier = Modifier.fillMaxSize(),
                 )
+                val showAuroraArt = snapshot.auroraSkyUnlocked && snapshot.auroraSkyEnabled
+                val auroraArtAlpha by animateFloatAsState(
+                    targetValue = if (showAuroraArt) 1f else 0f,
+                    animationSpec = if (palette.isEInk) tween(0) else tween(durationMillis = 900),
+                    label = "auroraArtAlpha",
+                )
+                if (auroraArtAlpha > 0.005f) {
+                    Image(
+                        painter = painterResource(R.drawable.winter_treasury_stage_bg_aurora),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.Center,
+                        colorFilter = bgFilter,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = auroraArtAlpha },
+                    )
+                }
 
                 // Edition atmosphere tint & festive bloom (hidden in E-Ink).
                 if (!palette.isEInk) {
@@ -1005,7 +1056,7 @@ fun WinterTreasurySceneContent(
 
                 Image(
                     painter = painterResource(R.drawable.winter_treasury_tree),
-                    contentDescription = if (isWinterRussianLocale()) "Новогодняя ёлка" else "Holiday tree",
+                    contentDescription = stringResource(AYMR.strings.winter_scene_tree_cd),
                     contentScale = ContentScale.FillWidth,
                     colorFilter = artFilter,
                     modifier = Modifier
@@ -1027,11 +1078,7 @@ fun WinterTreasurySceneContent(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClickLabel = if (isWinterRussianLocale()) {
-                                "Зажечь гирлянду на ёлке"
-                            } else {
-                                "Light the tree garland"
-                            },
+                            onClickLabel = stringResource(AYMR.strings.winter_scene_star_cd),
                         ) { triggerStarTap() },
                 )
             }
@@ -1047,187 +1094,269 @@ fun WinterTreasurySceneContent(
                         }
                     },
             ) {
-                // Ground shadow under Ded Moroz.
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = dedLeftDp + 14.dp, bottom = charBottomDp - 4.dp)
-                        .width(dedWidthDp * 0.80f)
-                        .height(20.dp)
-                        .background(
-                            brush = Brush.radialGradient(
-                                0f to if (palette.isEInk) Color(0x47111111) else Color(0x9E0C1626),
-                                0.52f to if (palette.isEInk) Color.Transparent else Color(0x47101C30),
-                                1f to Color.Transparent,
-                            ),
-                            shape = CircleShape,
-                        ),
-                )
-
-                // Ground shadow under Snegurochka.
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = snegRightDp + 10.dp, bottom = charBottomDp - 4.dp)
-                        .width(snegWidthDp * 0.86f)
-                        .height(20.dp)
-                        .background(
-                            brush = Brush.radialGradient(
-                                0f to if (palette.isEInk) Color(0x47111111) else Color(0x9E0C1626),
-                                0.52f to if (palette.isEInk) Color.Transparent else Color(0x47101C30),
-                                1f to Color.Transparent,
-                            ),
-                            shape = CircleShape,
-                        ),
-                )
-
                 val isRussian = isWinterRussianLocale()
-                val dedLines = remember(isRussian) { dedWhisperLines(isRussian) }
-                val snegLines = remember(isRussian) { snegWhisperLines(isRussian) }
-                // Ded Moroz (left hero).
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(start = dedLeftDp, bottom = charBottomDp)
-                        .width(dedWidthDp)
-                        .graphicsLayer {
-                            transformOrigin = TransformOrigin(0.5f, 0.96f)
-                            if (!palette.isEInk) {
-                                val b = dedBounce.value
-                                scaleX = 1f + b * 0.055f
-                                scaleY = 1f - b * 0.035f
-                                translationY = -b * 8.dp.toPx()
-                                rotationZ = -b * 2.2f
-                            }
-                        }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClickLabel = if (isRussian) "Дед Мороз" else "Ded Moroz",
-                        ) {
-                            hintVisible = false
-                            if (trayOpen) onTrayOpenChange(false)
-                            fireHaptic(strong = false)
-                            val line = dedLines[dedLineIdx % dedLines.size]
-                            dedLineIdx++
-                            whisperToken++
-                            activeWhisper = ActiveWhisper(WhisperSpeaker.DED, line, whisperToken)
-                            spawnBurst(stageWidthPx * 0.30f, stageHeightPx * 0.58f, 22, isGold = true)
-                            if (!palette.isEInk) {
-                                scope.launch {
-                                    dedBounce.snapTo(0f)
-                                    dedBounce.animateTo(1f, tween(durationMillis = 120))
-                                    dedBounce.animateTo(
-                                        0f,
-                                        spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow),
-                                    )
-                                }
-                            }
-                        },
-                ) {
-                    if (!palette.isEInk) {
-                        val flicker = 0.74f + 0.26f * sin(timeSec * 2.5f)
-                        val lgScale = 0.96f + 0.12f * sin(timeSec * 2.5f) + dedBounce.value * 0.55f
+                if (snapshot.isFarewell) {
+                    // Act IV Farewell (Jan 13–14): Ded Moroz & Snegurochka depart, leaving only the Last Ember
+                    // brazier grounded cleanly on the open snow below the tree trunk.
+                    val emberBottomDp = (charBottomDp - 52.dp).coerceAtLeast(86.dp)
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = emberBottomDp)
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = stringResource(AYMR.strings.winter_farewell_title),
+                            ) {
+                                fireHaptic(strong = false)
+                                showFarewellDialog = true
+                            },
+                        contentAlignment = Alignment.BottomCenter,
+                    ) {
+                        // Crisp snow-contact shadow anchored directly beneath the brazier's ceramic feet.
                         Box(
                             modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .offset(x = (-10).dp, y = 20.dp)
-                                .size(66.dp)
-                                .graphicsLayer {
-                                    scaleX = lgScale
-                                    scaleY = lgScale
-                                    alpha = flicker.coerceIn(0f, 1f)
-                                }
+                                .align(Alignment.BottomCenter)
+                                .offset(y = 6.dp)
+                                .width(102.dp)
+                                .height(20.dp)
                                 .background(
                                     brush = Brush.radialGradient(
-                                        0f to Color(0xE6FFD678),
-                                        0.44f to Color(0x4DFFA23E),
-                                        0.72f to Color.Transparent,
+                                        0f to if (palette.isEInk) Color(0x55111111) else Color(0xB8090D16),
+                                        0.55f to if (palette.isEInk) Color.Transparent else Color(0x4D0D1420),
+                                        1f to Color.Transparent,
                                     ),
                                     shape = CircleShape,
                                 ),
                         )
+                        if (!palette.isEInk) {
+                            val emberPulse = 0.72f + 0.28f * sin(timeSec * 1.9f)
+                            // Warm orange bounce light spilling onto the surrounding snow.
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .offset(y = 14.dp)
+                                    .width(196.dp)
+                                    .height(54.dp)
+                                    .graphicsLayer { alpha = emberPulse.coerceIn(0f, 1f) }
+                                    .background(
+                                        brush = Brush.radialGradient(
+                                            0f to Color(0x88FF9642),
+                                            0.48f to Color(0x36C85224),
+                                            0.82f to Color.Transparent,
+                                        ),
+                                        shape = CircleShape,
+                                    ),
+                            )
+                            // Soft upward hearth bloom cradling the glowing coal.
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .offset(y = (-14).dp)
+                                    .size(136.dp)
+                                    .graphicsLayer { alpha = (emberPulse * 0.85f).coerceIn(0f, 1f) }
+                                    .background(
+                                        brush = Brush.radialGradient(
+                                            0f to Color(0x88FFAC58),
+                                            0.45f to Color(0x2EC84E24),
+                                            0.78f to Color.Transparent,
+                                        ),
+                                        shape = CircleShape,
+                                    ),
+                            )
+                        }
+                        Image(
+                            painter = painterResource(R.drawable.winter_treasury_last_ember),
+                            contentDescription = stringResource(AYMR.strings.winter_farewell_title),
+                            contentScale = ContentScale.Fit,
+                            colorFilter = artFilter,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .size(98.dp),
+                        )
                     }
-                    Image(
-                        painter = painterResource(R.drawable.winter_treasury_ded_moroz),
-                        contentDescription = if (isRussian) "Дед Мороз" else "Ded Moroz",
-                        contentScale = ContentScale.FillWidth,
-                        colorFilter = artFilter,
-                        modifier = Modifier.fillMaxWidth(),
+                } else {
+                    // Ground shadow under Ded Moroz.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = dedLeftDp + 14.dp, bottom = charBottomDp - 4.dp)
+                            .width(dedWidthDp * 0.80f)
+                            .height(20.dp)
+                            .background(
+                                brush = Brush.radialGradient(
+                                    0f to if (palette.isEInk) Color(0x47111111) else Color(0x9E0C1626),
+                                    0.52f to if (palette.isEInk) Color.Transparent else Color(0x47101C30),
+                                    1f to Color.Transparent,
+                                ),
+                                shape = CircleShape,
+                            ),
                     )
-                }
 
-                // Snegurochka (right hero).
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = snegRightDp, bottom = charBottomDp)
-                        .width(snegWidthDp)
-                        .graphicsLayer {
-                            transformOrigin = TransformOrigin(0.5f, 0.96f)
-                            if (!palette.isEInk) {
-                                val b = snegBounce.value
-                                scaleX = 1f + b * 0.05f
-                                scaleY = 1f + b * 0.03f
-                                translationY = -b * 9.dp.toPx()
-                                rotationZ = b * 3.0f
-                            }
-                        }
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null,
-                            onClickLabel = if (isRussian) "Снегурочка" else "Snegurochka",
-                        ) {
-                            hintVisible = false
-                            if (trayOpen) onTrayOpenChange(false)
-                            fireHaptic(strong = false)
-                            val line = snegLines[snegLineIdx % snegLines.size]
-                            snegLineIdx++
-                            whisperToken++
-                            activeWhisper = ActiveWhisper(WhisperSpeaker.SNEG, line, whisperToken)
-                            spawnBurst(stageWidthPx * 0.74f, stageHeightPx * 0.63f, 24, isGold = false)
-                            if (!palette.isEInk) {
-                                scope.launch {
-                                    snegBounce.snapTo(0f)
-                                    snegBounce.animateTo(1f, tween(durationMillis = 120))
-                                    snegBounce.animateTo(
-                                        0f,
-                                        spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow),
-                                    )
-                                }
-                            }
-                        },
-                ) {
-                    if (!palette.isEInk) {
-                        val shimmer = 0.65f + 0.35f * sin(timeSec * 2.24f)
-                        val cgScale = 0.94f + 0.16f * sin(timeSec * 2.24f) + snegBounce.value * 0.55f
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopStart)
-                                .offset(x = (-4).dp, y = 74.dp)
-                                .size(64.dp)
-                                .graphicsLayer {
-                                    scaleX = cgScale
-                                    scaleY = cgScale
-                                    alpha = shimmer.coerceIn(0f, 1f)
-                                }
-                                .background(
-                                    brush = Brush.radialGradient(
-                                        0f to Color(0xE6FFF2C8),
-                                        0.42f to Color(0x52B8E6FF),
-                                        0.72f to Color.Transparent,
-                                    ),
-                                    shape = CircleShape,
+                    // Ground shadow under Snegurochka.
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = snegRightDp + 10.dp, bottom = charBottomDp - 4.dp)
+                            .width(snegWidthDp * 0.86f)
+                            .height(20.dp)
+                            .background(
+                                brush = Brush.radialGradient(
+                                    0f to if (palette.isEInk) Color(0x47111111) else Color(0x9E0C1626),
+                                    0.52f to if (palette.isEInk) Color.Transparent else Color(0x47101C30),
+                                    1f to Color.Transparent,
                                 ),
+                                shape = CircleShape,
+                            ),
+                    )
+
+                    val dedLines = DED_WHISPER_LINE_RES.map { stringResource(it) }
+                    val snegLines = SNEG_WHISPER_LINE_RES.map { stringResource(it) }
+                    // Ded Moroz (left hero).
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = dedLeftDp, bottom = charBottomDp)
+                            .width(dedWidthDp)
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(0.5f, 0.96f)
+                                if (!palette.isEInk) {
+                                    val b = dedBounce.value
+                                    scaleX = 1f + b * 0.055f
+                                    scaleY = 1f - b * 0.035f
+                                    translationY = -b * 8.dp.toPx()
+                                    rotationZ = -b * 2.2f
+                                }
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = stringResource(AYMR.strings.winter_scene_ded_moroz),
+                            ) {
+                                hintVisible = false
+                                if (trayOpen) onTrayOpenChange(false)
+                                fireHaptic(strong = false)
+                                val line = dedLines[dedLineIdx % dedLines.size]
+                                dedLineIdx++
+                                whisperToken++
+                                activeWhisper = ActiveWhisper(WhisperSpeaker.DED, line, whisperToken)
+                                spawnBurst(stageWidthPx * 0.30f, stageHeightPx * 0.58f, 22, isGold = true)
+                                if (!palette.isEInk) {
+                                    scope.launch {
+                                        dedBounce.snapTo(0f)
+                                        dedBounce.animateTo(1f, tween(durationMillis = 120))
+                                        dedBounce.animateTo(
+                                            0f,
+                                            spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow),
+                                        )
+                                    }
+                                }
+                            },
+                    ) {
+                        if (!palette.isEInk) {
+                            val flicker = 0.74f + 0.26f * sin(timeSec * 2.5f)
+                            val lgScale = 0.96f + 0.12f * sin(timeSec * 2.5f) + dedBounce.value * 0.55f
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(x = (-10).dp, y = 20.dp)
+                                    .size(66.dp)
+                                    .graphicsLayer {
+                                        scaleX = lgScale
+                                        scaleY = lgScale
+                                        alpha = flicker.coerceIn(0f, 1f)
+                                    }
+                                    .background(
+                                        brush = Brush.radialGradient(
+                                            0f to Color(0xE6FFD678),
+                                            0.44f to Color(0x4DFFA23E),
+                                            0.72f to Color.Transparent,
+                                        ),
+                                        shape = CircleShape,
+                                    ),
+                            )
+                        }
+                        Image(
+                            painter = painterResource(R.drawable.winter_treasury_ded_moroz),
+                            contentDescription = stringResource(AYMR.strings.winter_scene_ded_moroz),
+                            contentScale = ContentScale.FillWidth,
+                            colorFilter = artFilter,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
-                    Image(
-                        painter = painterResource(R.drawable.winter_treasury_snegurochka),
-                        contentDescription = if (isRussian) "Снегурочка" else "Snegurochka",
-                        contentScale = ContentScale.FillWidth,
-                        colorFilter = artFilter,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+
+                    // Snegurochka (right hero).
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = snegRightDp, bottom = charBottomDp)
+                            .width(snegWidthDp)
+                            .graphicsLayer {
+                                transformOrigin = TransformOrigin(0.5f, 0.96f)
+                                if (!palette.isEInk) {
+                                    val b = snegBounce.value
+                                    scaleX = 1f + b * 0.05f
+                                    scaleY = 1f + b * 0.03f
+                                    translationY = -b * 9.dp.toPx()
+                                    rotationZ = b * 3.0f
+                                }
+                            }
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClickLabel = stringResource(AYMR.strings.winter_scene_snegurochka),
+                            ) {
+                                hintVisible = false
+                                if (trayOpen) onTrayOpenChange(false)
+                                fireHaptic(strong = false)
+                                val line = snegLines[snegLineIdx % snegLines.size]
+                                snegLineIdx++
+                                whisperToken++
+                                activeWhisper = ActiveWhisper(WhisperSpeaker.SNEG, line, whisperToken)
+                                spawnBurst(stageWidthPx * 0.74f, stageHeightPx * 0.63f, 24, isGold = false)
+                                if (!palette.isEInk) {
+                                    scope.launch {
+                                        snegBounce.snapTo(0f)
+                                        snegBounce.animateTo(1f, tween(durationMillis = 120))
+                                        snegBounce.animateTo(
+                                            0f,
+                                            spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMediumLow),
+                                        )
+                                    }
+                                }
+                            },
+                    ) {
+                        if (!palette.isEInk) {
+                            val shimmer = 0.65f + 0.35f * sin(timeSec * 2.24f)
+                            val cgScale = 0.94f + 0.16f * sin(timeSec * 2.24f) + snegBounce.value * 0.55f
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .offset(x = (-4).dp, y = 74.dp)
+                                    .size(64.dp)
+                                    .graphicsLayer {
+                                        scaleX = cgScale
+                                        scaleY = cgScale
+                                        alpha = shimmer.coerceIn(0f, 1f)
+                                    }
+                                    .background(
+                                        brush = Brush.radialGradient(
+                                            0f to Color(0xE6FFF2C8),
+                                            0.42f to Color(0x52B8E6FF),
+                                            0.72f to Color.Transparent,
+                                        ),
+                                        shape = CircleShape,
+                                    ),
+                            )
+                        }
+                        Image(
+                            painter = painterResource(R.drawable.winter_treasury_snegurochka),
+                            contentDescription = stringResource(AYMR.strings.winter_scene_snegurochka),
+                            contentScale = ContentScale.FillWidth,
+                            colorFilter = artFilter,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
 
                 // Subtle foreground snow drift nestling boots into the snowbank (hidden in E-Ink).
@@ -1272,7 +1401,11 @@ fun WinterTreasurySceneContent(
                         anchors = anchors,
                         bulbGlowSprite = bulbGlowSprite,
                         timeSec = timeSec,
-                        garlandWave = garlandWave,
+                        garlandWave = if (snapshot.isTriptychComplete && !palette.isEInk) {
+                            garlandWave.coerceAtLeast(0.32f)
+                        } else {
+                            garlandWave
+                        },
                         lightsBright = updatedLightsBright,
                         pointerActive = pointerActive,
                         pointerX = pointerX - ornOffX,
@@ -1292,7 +1425,13 @@ fun WinterTreasurySceneContent(
                 }
                 for (i in 0 until drawCount) {
                     val f = flakes[i]
-                    val drawSize = if (palette.isEInk) (f.radius * 0.9f).coerceAtLeast(6f * density.density) else f.radius
+                    val drawSize = if (palette.isEInk) {
+                        (f.radius * 0.9f).coerceAtLeast(
+                            6f * density.density,
+                        )
+                    } else {
+                        f.radius
+                    }
                     val drawAlpha = if (palette.isEInk) 0.34f else f.alpha
                     drawCrystalSprite(
                         archetype = f.archetype,
@@ -1361,7 +1500,14 @@ fun WinterTreasurySceneContent(
                             if (!palette.isEInk) {
                                 p.velocity += if (rng.nextBoolean()) 1.6f else -1.6f
                             }
-                            onOpenRelic(anchor.relic)
+                            if (locked) {
+                                hintVisible = false
+                                if (trayOpen) onTrayOpenChange(false)
+                                lockHintText = availability.shortLockLabel(isRussianScene) ?: fallbackLockLabel
+                                lockHintToken += 1L
+                            } else {
+                                onOpenRelic(anchor.relic)
+                            }
                         },
                         onReleaseSwing = {
                             if (!palette.isEInk) fireHaptic(strong = false)
@@ -1470,7 +1616,12 @@ fun WinterTreasurySceneContent(
                             animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
                         )
                     },
-                    exit = if (palette.isEInk) fadeOut(tween(0)) else fadeOut(tween(180)) + scaleOut(targetScale = 0.92f),
+                    exit = if (palette.isEInk) {
+                        fadeOut(tween(0))
+                    } else {
+                        fadeOut(tween(180)) +
+                            scaleOut(targetScale = 0.92f)
+                    },
                     modifier = Modifier
                         .offset {
                             IntOffset(
@@ -1514,7 +1665,7 @@ fun WinterTreasurySceneContent(
 
             // ── Subtle Interaction Hint Pill above Bottom Dock ──
             AnimatedVisibility(
-                visible = hintVisible && !trayOpen && activeSheet == null,
+                visible = (hintVisible || lockHintText != null) && !trayOpen && activeSheet == null,
                 enter = fadeIn(tween(if (palette.isEInk) 0 else 280)),
                 exit = fadeOut(tween(if (palette.isEInk) 0 else 240)),
                 modifier = Modifier
@@ -1544,10 +1695,10 @@ fun WinterTreasurySceneContent(
                         .padding(horizontal = 13.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = if (isWinterRussianLocale()) {
-                            "Тяните шары или коснитесь героев"
+                        text = lockHintText ?: if (snapshot.isFarewell) {
+                            stringResource(AYMR.strings.winter_farewell_hint)
                         } else {
-                            "Drag ornaments or tap the characters"
+                            stringResource(AYMR.strings.winter_scene_drag_hint)
                         },
                         color = if (palette.isEInk) palette.text else palette.text.copy(alpha = 0.88f),
                         fontSize = 11.sp,
@@ -1613,6 +1764,112 @@ fun WinterTreasurySceneContent(
                     .padding(horizontal = if (isCompact) 12.dp else 14.dp)
                     .padding(bottom = 16.dp),
             )
+        }
+        if (showFarewellDialog) {
+            AuroraFrostDialog(
+                onDismiss = { showFarewellDialog = false },
+                title = stringResource(AYMR.strings.winter_farewell_title),
+                closeLabel = stringResource(AYMR.strings.winter_farewell_close),
+                contentSpacing = 14.dp,
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF141B1A))
+                            .border(1.dp, Color(0x55E6B66A), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.ic_launcher_winter_2027_fg),
+                            contentDescription = null,
+                            modifier = Modifier.size(48.dp),
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(AYMR.strings.winter_launcher_icon_title),
+                            color = palette.text,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = stringResource(AYMR.strings.winter_launcher_icon_desc),
+                            color = palette.textMuted,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                }
+                Text(
+                    text = if (snapshot.hearthPreserved) {
+                        stringResource(AYMR.strings.winter_farewell_preserved)
+                    } else {
+                        stringResource(AYMR.strings.winter_farewell_body)
+                    },
+                    color = palette.textMuted,
+                    fontSize = 13.5.sp,
+                    lineHeight = 19.sp,
+                )
+                if (!snapshot.hearthPreserved) {
+                    SheetCtaButton(
+                        text = stringResource(AYMR.strings.winter_farewell_preserve),
+                        palette = palette,
+                        isPrimary = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            runCatching {
+                                sceneUiPrefs?.winterHearthPreserved()?.set(true)
+                            }
+                            emitWinterSecretFeature(AchievementEvent.Feature.WINTER_HEARTH_PRESERVED)
+                            showFarewellDialog = false
+                        },
+                    )
+                } else {
+                    val nextEnabled = !snapshot.launcherIconEnabled
+                    SheetCtaButton(
+                        text = stringResource(
+                            if (snapshot.launcherIconEnabled) {
+                                AYMR.strings.winter_launcher_icon_disable
+                            } else {
+                                AYMR.strings.winter_launcher_icon_enable
+                            },
+                        ),
+                        palette = palette,
+                        isPrimary = !snapshot.launcherIconEnabled,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            showFarewellDialog = false
+                            scope.launch {
+                                delay(180)
+                                runCatching {
+                                    WinterLauncherIconManager.setWinterIconEnabled(context, nextEnabled)
+                                    sceneUiPrefs?.winterLauncherIconEnabled()?.set(nextEnabled)
+                                }
+                            }
+                        },
+                    )
+                    Text(
+                        text = stringResource(AYMR.strings.winter_launcher_icon_restart_note),
+                        color = palette.textMuted.copy(alpha = 0.78f),
+                        fontSize = 11.sp,
+                        lineHeight = 15.sp,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                SheetCtaButton(
+                    text = stringResource(AYMR.strings.winter_farewell_close),
+                    palette = palette,
+                    isPrimary = false,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showFarewellDialog = false },
+                )
+            }
         }
     }
 }
@@ -1880,11 +2137,11 @@ private fun HangingOrnament(
 
         val isRussian = isWinterRussianLocale()
         val label = when (anchor.relic) {
-            WinterTreasuryRelic.NENGAJO -> if (isRussian) "Нэнгадзё" else "Nengajō"
-            WinterTreasuryRelic.THEME -> if (isRussian) "Тема" else "Theme"
-            WinterTreasuryRelic.WASHI -> if (isRussian) "Бумага васи" else "Washi paper"
-            WinterTreasuryRelic.RING -> if (isRussian) "Ободок" else "Wreath"
-            WinterTreasuryRelic.HATSUYOMI -> if (isRussian) "Первое чтение" else "First Read"
+            WinterTreasuryRelic.NENGAJO -> stringResource(AYMR.strings.winter_relic_short_nengajo)
+            WinterTreasuryRelic.THEME -> stringResource(AYMR.strings.winter_relic_short_theme)
+            WinterTreasuryRelic.WASHI -> stringResource(AYMR.strings.winter_relic_washi_full)
+            WinterTreasuryRelic.RING -> stringResource(AYMR.strings.winter_relic_short_ring)
+            WinterTreasuryRelic.HATSUYOMI -> stringResource(AYMR.strings.winter_relic_hatsuyomi_full)
         }
 
         Column(
@@ -1965,7 +2222,12 @@ private fun HangingOrnament(
                         .border(
                             width = 0.6.dp,
                             color = if (palette.isEInk) Color(0xFF111111) else Color(0xA6FFF0C6),
-                            shape = RoundedCornerShape(topStart = 4.dp, topEnd = 4.dp, bottomStart = 2.dp, bottomEnd = 2.dp),
+                            shape = RoundedCornerShape(
+                                topStart = 4.dp,
+                                topEnd = 4.dp,
+                                bottomStart = 2.dp,
+                                bottomEnd = 2.dp,
+                            ),
                         ),
                 )
             }
@@ -1987,7 +2249,11 @@ private fun HangingOrnament(
                     WinterTreasuryRelic.WASHI -> WashiLanternOrnamentBody(palette = palette)
                     WinterTreasuryRelic.RING -> RingLocketOrnamentBody(
                         avatarUrl = snapshot.profileAvatarUrl,
-                        ringDrawableRes = editionMeta.ringDrawableRes,
+                        ringDrawableRes = if (snapshot.triptychRingUnlocked && snapshot.triptychRingEquipped) {
+                            R.drawable.winter_ring_triptych_aurora
+                        } else {
+                            editionMeta.ringDrawableRes
+                        },
                         palette = palette,
                         artFilter = artFilter,
                     )
@@ -2035,7 +2301,7 @@ private fun HangingOrnament(
                 ) {
                     Text(
                         text = if (anchor.relic == WinterTreasuryRelic.HATSUYOMI) {
-                            if (isRussian) "Чтение" else "Read"
+                            stringResource(AYMR.strings.winter_relic_short_hatsuyomi)
                         } else {
                             label
                         },
@@ -2397,20 +2663,20 @@ private fun LockedPip(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .size(17.dp)
+            .size(20.dp)
             .clip(CircleShape)
-            .background(if (palette.isEInk) Color(0xFF111111) else Color(0xE6141A18))
+            .background(if (palette.isEInk) Color(0xFF111111) else Color(0xEE141A18))
             .border(
-                width = 1.25.dp,
-                color = if (palette.isEInk) Color(0xFFF7F7F5) else Color(0x99C7D6D0),
+                width = 1.4.dp,
+                color = if (palette.isEInk) Color(0xFFF7F7F5) else Color(0xCCE6EFEA),
                 shape = CircleShape,
             ),
     ) {
         Icon(
             imageVector = Icons.Rounded.Lock,
             contentDescription = null,
-            tint = if (palette.isEInk) Color(0xFFF7F7F5) else Color(0xFFE6EFEA),
-            modifier = Modifier.size(9.dp),
+            tint = if (palette.isEInk) Color(0xFFF7F7F5) else Color(0xFFF4F8F6),
+            modifier = Modifier.size(11.dp),
         )
     }
 }
@@ -2464,7 +2730,10 @@ private fun WhisperSpeechBubble(
                 .fillMaxWidth()
                 .height(8.dp),
         ) {
-            val tipX = (size.width * pointerFraction).coerceIn(14.dp.toPx(), (size.width - 14.dp.toPx()).coerceAtLeast(14.dp.toPx()))
+            val tipX = (size.width * pointerFraction).coerceIn(
+                14.dp.toPx(),
+                (size.width - 14.dp.toPx()).coerceAtLeast(14.dp.toPx()),
+            )
             val halfBase = 6.dp.toPx()
             notchPath.reset()
             notchPath.moveTo(tipX - halfBase, 0f)
@@ -2502,86 +2771,90 @@ private fun SceneTopBar(
     modifier: Modifier = Modifier,
 ) {
     val isRussian = isWinterRussianLocale()
-    // 3-column symmetric row guarantees the title pill stays DEAD CENTER regardless of button widths.
+    // Fixed-size side lenses + flexible centered title pill prevent button squishing & overlap on 360dp.
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier,
     ) {
-        Box(
-            contentAlignment = Alignment.CenterStart,
-            modifier = Modifier.weight(1f),
-        ) {
-            OpticalIconLens(
-                icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                contentDescription = if (isRussian) "Назад в Сокровища" else "Back to Treasury",
-                active = false,
-                palette = palette,
-                onClick = onBack,
-            )
-        }
+        OpticalIconLens(
+            icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+            contentDescription = stringResource(AYMR.strings.winter_m_scene_001),
+            active = false,
+            palette = palette,
+            onClick = onBack,
+        )
 
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
-                .winterOpticalRim(
-                    shape = CircleShape,
-                    fillBrush = if (palette.isEInk) {
-                        null
-                    } else if (palette.isDark) {
-                        Brush.verticalGradient(listOf(Color(0xB8242E2A), Color(0xD6101613)))
-                    } else {
-                        Brush.verticalGradient(listOf(Color(0xEBFFFFFD), Color(0xEBF0F0EA)))
-                    },
-                    fillColor = palette.surface,
-                    rimTop = palette.rimTop,
-                    rimMid = palette.rimMid,
-                    rimBot = palette.rimBot,
-                    isEInk = palette.isEInk,
-                    einkBorderColor = palette.einkBorder,
-                    borderWidth = if (palette.isEInk) 1.5.dp else 1.dp,
-                )
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .weight(1f)
+                .padding(horizontal = 8.dp),
         ) {
-            Text(
-                text = if (isRussian) "Зимний очаг" else "Winter Hearth",
-                color = palette.text,
-                fontFamily = FontFamily.Serif,
-                fontSize = 18.sp,
-                lineHeight = 19.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                softWrap = false,
-            )
-            Text(
-                text = if (isRussian) "Выпуск I · $editionName" else "Issue I · $editionName",
-                color = palette.textMuted,
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .winterOpticalRim(
+                        shape = CircleShape,
+                        fillBrush = if (palette.isEInk) {
+                            null
+                        } else if (palette.isDark) {
+                            Brush.verticalGradient(listOf(Color(0xB8242E2A), Color(0xD6101613)))
+                        } else {
+                            Brush.verticalGradient(listOf(Color(0xEBFFFFFD), Color(0xEBF0F0EA)))
+                        },
+                        fillColor = palette.surface,
+                        rimTop = palette.rimTop,
+                        rimMid = palette.rimMid,
+                        rimBot = palette.rimBot,
+                        isEInk = palette.isEInk,
+                        einkBorderColor = palette.einkBorder,
+                        borderWidth = if (palette.isEInk) 1.5.dp else 1.dp,
+                    )
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = stringResource(AYMR.strings.winter_hearth_title),
+                    color = palette.text,
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 16.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(AYMR.strings.winter_scene_issue_sub, editionName),
+                    color = palette.textMuted,
+                    fontSize = 10.sp,
+                    lineHeight = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f),
         ) {
             OpticalIconLens(
                 icon = Icons.Outlined.WbSunny,
-                contentDescription = if (isRussian) "Праздничный свет" else "Festive lights",
+                contentDescription = stringResource(AYMR.strings.winter_scene_lights_cd),
                 active = lightsBright,
                 palette = palette,
                 onClick = onToggleLights,
             )
             OpticalIconLens(
-                icon = if (hapticsEnabled) Icons.Outlined.NotificationsActive else Icons.Outlined.NotificationsOff,
-                contentDescription = if (isRussian) {
-                    if (hapticsEnabled) "Выключить отклик" else "Включить отклик"
-                } else {
-                    if (hapticsEnabled) "Mute feedback" else "Enable feedback"
-                },
+                icon = Icons.Outlined.TouchApp,
+                contentDescription = stringResource(
+                    if (hapticsEnabled) {
+                        AYMR.strings.winter_scene_haptics_mute_cd
+                    } else {
+                        AYMR.strings.winter_scene_haptics_enable_cd
+                    },
+                ),
                 active = hapticsEnabled,
                 palette = palette,
                 onClick = onToggleHaptics,
@@ -2600,7 +2873,8 @@ private fun OpticalIconLens(
 ) {
     val fillBrush = when {
         palette.isEInk -> null
-        active -> Brush.verticalGradient(listOf(palette.crimsonHi, palette.crimsonLo))
+        active && palette.isDark -> Brush.verticalGradient(listOf(Color(0xD83D4F45), Color(0xE8212C26)))
+        active -> Brush.verticalGradient(listOf(Color(0xF0EEE6D3), Color(0xF0E2D6BA)))
         palette.isDark -> Brush.verticalGradient(listOf(Color(0xB8242E2A), Color(0xD6101613)))
         else -> Brush.verticalGradient(listOf(Color(0xEBFFFFFD), Color(0xEBF0F0EA)))
     }
@@ -2612,21 +2886,20 @@ private fun OpticalIconLens(
     val iconTint = when {
         palette.isEInk && active -> palette.bg
         palette.isEInk -> palette.text
-        active -> palette.onCrimson
-        palette.isDark -> Color(0xFFE6ECE8)
-        else -> palette.spruce
+        active -> palette.brassMuted
+        palette.isDark -> Color(0xFFE6ECE8).copy(alpha = 0.62f)
+        else -> palette.spruce.copy(alpha = 0.68f)
     }
     val rimTop = when {
         palette.isEInk -> palette.einkBorder
-        active -> Color(0x7AFFE0E4)
+        active -> palette.brassMuted.copy(alpha = 0.65f)
         else -> palette.rimTop
     }
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
-            .size(44.dp)
-            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+            .requiredSize(42.dp)
             .winterOpticalRim(
                 shape = CircleShape,
                 fillBrush = fillBrush,
@@ -2716,7 +2989,7 @@ private fun SceneRewardsTray(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = if (isRussian) "Подарки" else "Gifts",
+                    text = stringResource(AYMR.strings.winter_scene_gifts),
                     color = palette.text,
                     fontFamily = FontFamily.Serif,
                     fontSize = 20.sp,
@@ -2728,13 +3001,19 @@ private fun SceneRewardsTray(
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
+                        text = stringResource(AYMR.strings.winter_active_prefix_label),
+                        color = palette.textMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
                         text = "${snapshot.activeCount}",
                         color = if (palette.isEInk) palette.text else palette.spruceHi,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = if (isRussian) "из 5 активны" else "of 5 active",
+                        text = stringResource(AYMR.strings.winter_of_five_label),
                         color = palette.textMuted,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
@@ -2786,17 +3065,17 @@ private fun SceneRewardsTray(
                     WinterTreasuryRelic.HATSUYOMI -> snapshot.hatsuyomiTitle.isNotBlank()
                 }
                 val title = when (relic) {
-                    WinterTreasuryRelic.NENGAJO -> if (isRussian) "Нэнгадзё" else "Nengajō"
-                    WinterTreasuryRelic.THEME -> if (isRussian) "Тема" else "Theme"
-                    WinterTreasuryRelic.WASHI -> if (isRussian) "Васи" else "Washi"
-                    WinterTreasuryRelic.RING -> if (isRussian) "Ободок" else "Wreath"
-                    WinterTreasuryRelic.HATSUYOMI -> if (isRussian) "Чтение" else "Read"
+                    WinterTreasuryRelic.NENGAJO -> stringResource(AYMR.strings.winter_relic_short_nengajo)
+                    WinterTreasuryRelic.THEME -> stringResource(AYMR.strings.winter_relic_short_theme)
+                    WinterTreasuryRelic.WASHI -> stringResource(AYMR.strings.winter_relic_short_washi)
+                    WinterTreasuryRelic.RING -> stringResource(AYMR.strings.winter_relic_short_ring)
+                    WinterTreasuryRelic.HATSUYOMI -> stringResource(AYMR.strings.winter_relic_short_hatsuyomi)
                 }
                 val statusText = when {
-                    locked -> availability.shortLockLabel(isRussian) ?: if (isRussian) "Закрыто" else "Locked"
+                    locked -> availability.shortLockLabel(isRussian) ?: stringResource(AYMR.strings.winter_scene_locked)
                     relic == WinterTreasuryRelic.NENGAJO -> editionMeta.nameRu
-                    isEquipped -> if (isRussian) "Включено" else "Active"
-                    else -> if (isRussian) "Не активно" else "Inactive"
+                    isEquipped -> stringResource(AYMR.strings.winter_scene_status_active)
+                    else -> stringResource(AYMR.strings.winter_scene_status_inactive)
                 }
                 TrayRelicCard(
                     relic = relic,
@@ -2805,6 +3084,11 @@ private fun SceneRewardsTray(
                     equipped = isEquipped,
                     locked = locked,
                     editionMeta = editionMeta,
+                    ringDrawableRes = if (snapshot.triptychRingUnlocked && snapshot.triptychRingEquipped) {
+                        R.drawable.winter_ring_triptych_aurora
+                    } else {
+                        editionMeta.ringDrawableRes
+                    },
                     avatarUrl = snapshot.profileAvatarUrl,
                     palette = palette,
                     artFilter = artFilter,
@@ -2823,6 +3107,7 @@ private fun TrayRelicCard(
     equipped: Boolean,
     locked: Boolean = false,
     editionMeta: WinterEditionMeta,
+    ringDrawableRes: Int = editionMeta.ringDrawableRes,
     avatarUrl: String?,
     palette: WinterTreasuryPalette,
     artFilter: ColorFilter?,
@@ -3010,7 +3295,7 @@ private fun TrayRelicCard(
                             }
                         }
                         Image(
-                            painter = painterResource(editionMeta.ringDrawableRes),
+                            painter = painterResource(ringDrawableRes),
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             colorFilter = if (palette.isEInk) buildGrayscaleColorFilter(contrast = 1.6f) else null,
@@ -3172,7 +3457,7 @@ private fun SceneBottomDock(
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                text = if (isRussian) "Встряхнуть" else "Shake",
+                text = stringResource(AYMR.strings.winter_scene_shake),
                 color = if (palette.isEInk) palette.bg else palette.onCrimson,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -3237,7 +3522,7 @@ private fun SceneBottomDock(
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                text = if (isRussian) "Подарки · $activeCount/5" else "Gifts · $activeCount/5",
+                text = stringResource(AYMR.strings.winter_m_scene_002, (activeCount).toString()),
                 color = giftsTextColor,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,

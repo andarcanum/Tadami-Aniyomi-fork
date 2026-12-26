@@ -300,7 +300,13 @@ private fun LandscapeTopCircleButton(
         onClick = onClick,
         cinema = cinema,
         active = isActive,
-        tint = if (isActive) null else if (cinema.isEInk) cinema.textPrimary else tint,
+        tint = if (isActive) {
+            null
+        } else if (cinema.isEInk) {
+            cinema.textPrimary
+        } else {
+            tint
+        },
         touchSize = 48.dp,
         visualSize = REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp,
         iconSize = if (cinema.isEInk) 18.dp else iconSize,

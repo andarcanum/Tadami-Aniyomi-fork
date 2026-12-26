@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.lerp
 import com.tadami.aurora.R
 import eu.kanade.domain.ui.model.EInkProfile
 import eu.kanade.presentation.theme.AuroraTheme
+import tachiyomi.i18n.aniyomi.AYMR
 
 /**
  * Edition-coordinated color system for the collectible Nengajō card.
@@ -137,114 +138,57 @@ val NengajoEdition.aura: WinterNengajoAura
     }
 
 fun editionName(edition: NengajoEdition, isRussian: Boolean = isWinterRussianDefaultLocale()): String =
-    if (isRussian) {
-        when (edition) {
-            NengajoEdition.FUSHIMI -> "Храм Фусими"
-            NengajoEdition.HOKKAIDO -> "Экспресс Хоккайдо"
-            NengajoEdition.TEAHOUSE -> "Чайный сад"
-            NengajoEdition.CRANES -> "Рассветные журавли"
-            NengajoEdition.OBSERVATORY -> "Лунная обсерватория"
-            NengajoEdition.KINTSUGI -> "Кинцуги полуночи"
-            NengajoEdition.ONSEN -> "Снежный онсэн"
-            NengajoEdition.BAMBOO_MOON -> "Лунный бамбук"
-            NengajoEdition.DARUMA_CRAFT -> "Мастерская Дарумы"
-            NengajoEdition.SHRINE_BELL -> "Колокол 108 ударов"
-            NengajoEdition.KOTATSU_CAT -> "Котацу и мандарины"
-            NengajoEdition.PAPER_LANTERN -> "Небесные фонари"
-            NengajoEdition.LIBRARY_SNOW -> "Зимняя библиотека"
-            NengajoEdition.FUJI_DAWN -> "Рассвет на Фудзи"
-        }
-    } else {
-        when (edition) {
-            NengajoEdition.FUSHIMI -> "Fushimi Shrine"
-            NengajoEdition.HOKKAIDO -> "Hokkaido Express"
-            NengajoEdition.TEAHOUSE -> "Teahouse Garden"
-            NengajoEdition.CRANES -> "Dawn Cranes"
-            NengajoEdition.OBSERVATORY -> "Moon Observatory"
-            NengajoEdition.KINTSUGI -> "Midnight Kintsugi"
-            NengajoEdition.ONSEN -> "Snowy Onsen"
-            NengajoEdition.BAMBOO_MOON -> "Moonlit Bamboo"
-            NengajoEdition.DARUMA_CRAFT -> "Daruma Atelier"
-            NengajoEdition.SHRINE_BELL -> "108-Stroke Bell"
-            NengajoEdition.KOTATSU_CAT -> "Kotatsu & Tangerines"
-            NengajoEdition.PAPER_LANTERN -> "Sky Lanterns"
-            NengajoEdition.LIBRARY_SNOW -> "Winter Library"
-            NengajoEdition.FUJI_DAWN -> "Fuji First Dawn"
-        }
+    when (edition) {
+        NengajoEdition.FUSHIMI -> resolveWinterMoko(AYMR.strings.winter_ed_name_fushimi)
+        NengajoEdition.HOKKAIDO -> resolveWinterMoko(AYMR.strings.winter_ed_name_hokkaido)
+        NengajoEdition.TEAHOUSE -> resolveWinterMoko(AYMR.strings.winter_ed_name_teahouse)
+        NengajoEdition.CRANES -> resolveWinterMoko(AYMR.strings.winter_ed_name_cranes)
+        NengajoEdition.OBSERVATORY -> resolveWinterMoko(AYMR.strings.winter_ed_name_observatory)
+        NengajoEdition.KINTSUGI -> resolveWinterMoko(AYMR.strings.winter_ed_name_kintsugi)
+        NengajoEdition.ONSEN -> resolveWinterMoko(AYMR.strings.winter_ed_name_onsen)
+        NengajoEdition.BAMBOO_MOON -> resolveWinterMoko(AYMR.strings.winter_ed_name_bamboo_moon)
+        NengajoEdition.DARUMA_CRAFT -> resolveWinterMoko(AYMR.strings.winter_ed_name_daruma_craft)
+        NengajoEdition.SHRINE_BELL -> resolveWinterMoko(AYMR.strings.winter_ed_name_shrine_bell)
+        NengajoEdition.KOTATSU_CAT -> resolveWinterMoko(AYMR.strings.winter_ed_name_kotatsu_cat)
+        NengajoEdition.PAPER_LANTERN -> resolveWinterMoko(AYMR.strings.winter_ed_name_paper_lantern)
+        NengajoEdition.LIBRARY_SNOW -> resolveWinterMoko(AYMR.strings.winter_ed_name_library_snow)
+        NengajoEdition.FUJI_DAWN -> resolveWinterMoko(AYMR.strings.winter_ed_name_fuji_dawn)
     }
 
 fun editionBadge(edition: NengajoEdition, isRussian: Boolean = isWinterRussianDefaultLocale()): String =
-    if (isRussian) {
-        when (edition) {
-            NengajoEdition.FUSHIMI -> "ХРАМ ФУСИМИ"
-            NengajoEdition.HOKKAIDO -> "ХОККАЙДО"
-            NengajoEdition.TEAHOUSE -> "ЧАЙНЫЙ САД"
-            NengajoEdition.CRANES -> "РАССВЕТ"
-            NengajoEdition.OBSERVATORY -> "ОБСЕРВАТОРИЯ"
-            NengajoEdition.KINTSUGI -> "КИНЦУГИ 24K"
-            NengajoEdition.ONSEN -> "ОНСЭН"
-            NengajoEdition.BAMBOO_MOON -> "АРАСИЯМА"
-            NengajoEdition.DARUMA_CRAFT -> "ДАРУМА"
-            NengajoEdition.SHRINE_BELL -> "ДЗЁЯ-НО-КАНЭ"
-            NengajoEdition.KOTATSU_CAT -> "КОТАЦУ"
-            NengajoEdition.PAPER_LANTERN -> "НЕБЕСНЫЕ ФОНАРИ"
-            NengajoEdition.LIBRARY_SNOW -> "БИБЛИОТЕКА"
-            NengajoEdition.FUJI_DAWN -> "ХАЦУХИНОДЭ"
-        }
-    } else {
-        when (edition) {
-            NengajoEdition.FUSHIMI -> "FUSHIMI"
-            NengajoEdition.HOKKAIDO -> "HOKKAIDO"
-            NengajoEdition.TEAHOUSE -> "TEAHOUSE"
-            NengajoEdition.CRANES -> "FIRST DAWN"
-            NengajoEdition.OBSERVATORY -> "OBSERVATORY"
-            NengajoEdition.KINTSUGI -> "KINTSUGI 24K"
-            NengajoEdition.ONSEN -> "ONSEN"
-            NengajoEdition.BAMBOO_MOON -> "ARASHIYAMA"
-            NengajoEdition.DARUMA_CRAFT -> "DARUMA"
-            NengajoEdition.SHRINE_BELL -> "JOYA NO KANE"
-            NengajoEdition.KOTATSU_CAT -> "KOTATSU"
-            NengajoEdition.PAPER_LANTERN -> "SKY LANTERNS"
-            NengajoEdition.LIBRARY_SNOW -> "LIBRARY"
-            NengajoEdition.FUJI_DAWN -> "HATSUHINODE"
-        }
+    when (edition) {
+        NengajoEdition.FUSHIMI -> resolveWinterMoko(AYMR.strings.winter_ed_badge_fushimi)
+        NengajoEdition.HOKKAIDO -> resolveWinterMoko(AYMR.strings.winter_ed_badge_hokkaido)
+        NengajoEdition.TEAHOUSE -> resolveWinterMoko(AYMR.strings.winter_ed_badge_teahouse)
+        NengajoEdition.CRANES -> resolveWinterMoko(AYMR.strings.winter_ed_badge_cranes)
+        NengajoEdition.OBSERVATORY -> resolveWinterMoko(AYMR.strings.winter_ed_badge_observatory)
+        NengajoEdition.KINTSUGI -> resolveWinterMoko(AYMR.strings.winter_ed_badge_kintsugi)
+        NengajoEdition.ONSEN -> resolveWinterMoko(AYMR.strings.winter_ed_badge_onsen)
+        NengajoEdition.BAMBOO_MOON -> resolveWinterMoko(AYMR.strings.winter_ed_badge_bamboo_moon)
+        NengajoEdition.DARUMA_CRAFT -> resolveWinterMoko(AYMR.strings.winter_ed_badge_daruma_craft)
+        NengajoEdition.SHRINE_BELL -> resolveWinterMoko(AYMR.strings.winter_ed_badge_shrine_bell)
+        NengajoEdition.KOTATSU_CAT -> resolveWinterMoko(AYMR.strings.winter_ed_badge_kotatsu_cat)
+        NengajoEdition.PAPER_LANTERN -> resolveWinterMoko(AYMR.strings.winter_ed_badge_paper_lantern)
+        NengajoEdition.LIBRARY_SNOW -> resolveWinterMoko(AYMR.strings.winter_ed_badge_library_snow)
+        NengajoEdition.FUJI_DAWN -> resolveWinterMoko(AYMR.strings.winter_ed_badge_fuji_dawn)
     }
 
 fun admireSubtitle(edition: NengajoEdition, isRussian: Boolean = isWinterRussianDefaultLocale()): String =
-    if (isRussian) {
-        when (edition) {
-            NengajoEdition.FUSHIMI -> "Тёплый свет алых фонарей Фусими"
-            NengajoEdition.HOKKAIDO -> "Ночной экспресс над снежным виадуком Хоккайдо"
-            NengajoEdition.TEAHOUSE -> "Тёплый свет сёдзи в тихом зимнем саду"
-            NengajoEdition.CRANES -> "Первый рассвет над бумагой васи"
-            NengajoEdition.OBSERVATORY -> "Полярное сияние над лунной обсерваторией"
-            NengajoEdition.KINTSUGI -> "Сусальное золото 24K по трещинам ночного неба"
-            NengajoEdition.ONSEN -> "Тёплый пар горячего источника среди заснеженных сосен"
-            NengajoEdition.BAMBOO_MOON -> "Серебро полной луны в зимней роще Арасиямы"
-            NengajoEdition.DARUMA_CRAFT -> "Алый лак, тушь суми-э и золотые брызги на васи"
-            NengajoEdition.SHRINE_BELL -> "Сто восемь ударов бронзового колокола в метели"
-            NengajoEdition.KOTATSU_CAT -> "Уютный котацу, спящий кот и стопка любимой манги"
-            NengajoEdition.PAPER_LANTERN -> "Сотни тёплых фонарей над зеркальным зимним озером"
-            NengajoEdition.LIBRARY_SNOW -> "Лампа на дубовом столе, ранобэ и снег за окном"
-            NengajoEdition.FUJI_DAWN -> "Первый золотой рассвет нового года над вершиной Фудзи"
-        }
-    } else {
-        when (edition) {
-            NengajoEdition.FUSHIMI -> "Warm crimson lanterns of Fushimi"
-            NengajoEdition.HOKKAIDO -> "Night express crossing the snowy Hokkaido viaduct"
-            NengajoEdition.TEAHOUSE -> "Soft shoji light in a quiet winter garden"
-            NengajoEdition.CRANES -> "First dawn breaking over handmade washi"
-            NengajoEdition.OBSERVATORY -> "Polar aurora above the moonlit observatory"
-            NengajoEdition.KINTSUGI -> "24K gold leaf mended across the midnight sky"
-            NengajoEdition.ONSEN -> "Warm hot-spring steam amid snow-dusted pines"
-            NengajoEdition.BAMBOO_MOON -> "Silver full moon through Arashiyama bamboo"
-            NengajoEdition.DARUMA_CRAFT -> "Crimson lacquer, sumi-e ink, and gold leaf on washi"
-            NengajoEdition.SHRINE_BELL -> "One hundred and eight midnight bell strokes in snow"
-            NengajoEdition.KOTATSU_CAT -> "Warm kotatsu, sleeping cat, and stacked manga"
-            NengajoEdition.PAPER_LANTERN -> "Sky lanterns rising over a frozen mirror lake"
-            NengajoEdition.LIBRARY_SNOW -> "Banker lamp, open novel, and snowfall outside"
-            NengajoEdition.FUJI_DAWN -> "First golden sunrise above Mount Fuji"
-        }
+    when (edition) {
+        NengajoEdition.FUSHIMI -> resolveWinterMoko(AYMR.strings.winter_ed_admire_fushimi)
+        NengajoEdition.HOKKAIDO -> resolveWinterMoko(AYMR.strings.winter_ed_admire_hokkaido)
+        NengajoEdition.TEAHOUSE -> resolveWinterMoko(AYMR.strings.winter_ed_admire_teahouse)
+        NengajoEdition.CRANES -> resolveWinterMoko(AYMR.strings.winter_ed_admire_cranes)
+        NengajoEdition.OBSERVATORY -> resolveWinterMoko(AYMR.strings.winter_ed_admire_observatory)
+        NengajoEdition.KINTSUGI -> resolveWinterMoko(AYMR.strings.winter_ed_admire_kintsugi)
+        NengajoEdition.ONSEN -> resolveWinterMoko(AYMR.strings.winter_ed_admire_onsen)
+        NengajoEdition.BAMBOO_MOON -> resolveWinterMoko(AYMR.strings.winter_ed_admire_bamboo_moon)
+        NengajoEdition.DARUMA_CRAFT -> resolveWinterMoko(AYMR.strings.winter_ed_admire_daruma_craft)
+        NengajoEdition.SHRINE_BELL -> resolveWinterMoko(AYMR.strings.winter_ed_admire_shrine_bell)
+        NengajoEdition.KOTATSU_CAT -> resolveWinterMoko(AYMR.strings.winter_ed_admire_kotatsu_cat)
+        NengajoEdition.PAPER_LANTERN -> resolveWinterMoko(AYMR.strings.winter_ed_admire_paper_lantern)
+        NengajoEdition.LIBRARY_SNOW -> resolveWinterMoko(AYMR.strings.winter_ed_admire_library_snow)
+        NengajoEdition.FUJI_DAWN -> resolveWinterMoko(AYMR.strings.winter_ed_admire_fuji_dawn)
     }
 
 /** Display name, badge and admire-mode subtitle for each edition. */
@@ -436,9 +380,9 @@ private class WinterEditionSpec(
 
 private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when (edition) {
     NengajoEdition.FUSHIMI -> WinterEditionSpec(
-        name = "Храм Фусими",
-        badge = "ХРАМ ФУСИМИ",
-        admire = "Тёплый свет алых фонарей Фусими",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_fushimi),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_fushimi),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_fushimi),
         amoledBg = Color(0xFF060304),
         dark = WinterModeTokens(
             bg = Color(0xFF160D0F),
@@ -483,9 +427,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
     )
 
     NengajoEdition.HOKKAIDO -> WinterEditionSpec(
-        name = "Экспресс Хоккайдо",
-        badge = "ХОККАЙДО",
-        admire = "Ночной экспресс над снежным виадуком Хоккайдо",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_hokkaido),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_hokkaido),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_hokkaido),
         amoledBg = Color(0xFF03060B),
         dark = WinterModeTokens(
             bg = Color(0xFF0C1320),
@@ -530,9 +474,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
     )
 
     NengajoEdition.TEAHOUSE -> WinterEditionSpec(
-        name = "Чайный сад",
-        badge = "ЧАЙНЫЙ САД",
-        admire = "Тёплый свет сёдзи в тихом зимнем саду",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_teahouse),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_teahouse),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_teahouse),
         amoledBg = Color(0xFF030705),
         dark = WinterModeTokens(
             bg = Color(0xFF0B1612),
@@ -577,9 +521,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
     )
 
     NengajoEdition.CRANES -> WinterEditionSpec(
-        name = "Рассветные журавли",
-        badge = "РАССВЕТ",
-        admire = "Первый рассвет над бумагой васи",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_cranes),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_cranes),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_cranes),
         amoledBg = Color(0xFF070405),
         dark = WinterModeTokens(
             bg = Color(0xFF1A1015),
@@ -624,9 +568,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
     )
 
     NengajoEdition.OBSERVATORY -> WinterEditionSpec(
-        name = "Лунная обсерватория",
-        badge = "ОБСЕРВАТОРИЯ",
-        admire = "Полярное сияние над лунной обсерваторией",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_observatory),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_observatory),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_observatory),
         amoledBg = Color(0xFF04040A),
         dark = WinterModeTokens(
             bg = Color(0xFF101024),
@@ -670,9 +614,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
         ),
     )
     NengajoEdition.KINTSUGI -> WinterEditionSpec(
-        name = "Кинцуги полуночи",
-        badge = "КИНЦУГИ 24K",
-        admire = "Сусальное золото 24K по трещинам ночного неба",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_kintsugi),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_kintsugi),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_kintsugi),
         amoledBg = Color(0xFF030202),
         dark = WinterModeTokens(
             bg = Color(0xFF100D0B),
@@ -716,9 +660,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
         ),
     )
     NengajoEdition.ONSEN -> WinterEditionSpec(
-        name = "Снежный онсэн",
-        badge = "ОНСЭН",
-        admire = "Тёплый пар горячего источника среди заснеженных сосен",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_onsen),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_onsen),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_onsen),
         amoledBg = Color(0xFF03070A),
         dark = WinterModeTokens(
             bg = Color(0xFF0E1820),
@@ -762,9 +706,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
         ),
     )
     NengajoEdition.BAMBOO_MOON -> WinterEditionSpec(
-        name = "Лунный бамбук",
-        badge = "АРАСИЯМА",
-        admire = "Серебро полной луны в зимней роще Арасиямы",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_bamboo_moon),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_bamboo_moon),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_bamboo_moon),
         amoledBg = Color(0xFF030806),
         dark = WinterModeTokens(
             bg = Color(0xFF0D1B17),
@@ -808,9 +752,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
         ),
     )
     NengajoEdition.DARUMA_CRAFT -> WinterEditionSpec(
-        name = "Мастерская Дарумы",
-        badge = "ДАРУМА",
-        admire = "Алый лак, тушь суми-э и золотые брызги на васи",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_daruma_craft),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_daruma_craft),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_daruma_craft),
         amoledBg = Color(0xFF060202),
         dark = WinterModeTokens(
             bg = Color(0xFF1C0C0E),
@@ -854,9 +798,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
         ),
     )
     NengajoEdition.SHRINE_BELL -> WinterEditionSpec(
-        name = "Колокол 108 ударов",
-        badge = "ДЗЁЯ-НО-КАНЭ",
-        admire = "Сто восемь ударов бронзового колокола в метели",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_shrine_bell),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_shrine_bell),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_shrine_bell),
         amoledBg = Color(0xFF040409),
         dark = WinterModeTokens(
             bg = Color(0xFF101220),
@@ -900,9 +844,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
         ),
     )
     NengajoEdition.KOTATSU_CAT -> WinterEditionSpec(
-        name = "Котацу и мандарины",
-        badge = "КОТАЦУ",
-        admire = "Уютный котацу, спящий кот и стопка любимой манги",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_kotatsu_cat),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_kotatsu_cat),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_kotatsu_cat),
         amoledBg = Color(0xFF060402),
         dark = WinterModeTokens(
             bg = Color(0xFF1D140E),
@@ -946,9 +890,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
         ),
     )
     NengajoEdition.PAPER_LANTERN -> WinterEditionSpec(
-        name = "Небесные фонари",
-        badge = "НЕБЕСНЫЕ ФОНАРИ",
-        admire = "Сотни тёплых фонарей над зеркальным зимним озером",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_paper_lantern),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_paper_lantern),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_paper_lantern),
         amoledBg = Color(0xFF03050B),
         dark = WinterModeTokens(
             bg = Color(0xFF0C1429),
@@ -992,9 +936,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
         ),
     )
     NengajoEdition.LIBRARY_SNOW -> WinterEditionSpec(
-        name = "Зимняя библиотека",
-        badge = "БИБЛИОТЕКА",
-        admire = "Лампа на дубовом столе, ранобэ и снег за окном",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_library_snow),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_library_snow),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_library_snow),
         amoledBg = Color(0xFF050403),
         dark = WinterModeTokens(
             bg = Color(0xFF17120F),
@@ -1038,9 +982,9 @@ private fun winterEditionSpec(edition: NengajoEdition): WinterEditionSpec = when
         ),
     )
     NengajoEdition.FUJI_DAWN -> WinterEditionSpec(
-        name = "Рассвет на Фудзи",
-        badge = "ХАЦУХИНОДЭ",
-        admire = "Первый золотой рассвет нового года над вершиной Фудзи",
+        name = resolveWinterMoko(AYMR.strings.winter_ed_name_fuji_dawn),
+        badge = resolveWinterMoko(AYMR.strings.winter_ed_badge_fuji_dawn),
+        admire = resolveWinterMoko(AYMR.strings.winter_ed_admire_fuji_dawn),
         amoledBg = Color(0xFF060306),
         dark = WinterModeTokens(
             bg = Color(0xFF1A101B),
@@ -1114,144 +1058,123 @@ fun winterPluralRu(count: Int, one: String, few: String, many: String): String {
 fun winterStatLabels(
     stats: WinterReaderStats,
     isRussian: Boolean = isWinterRussianDefaultLocale(),
-): WinterStatLabels = if (isRussian) {
-    WinterStatLabels(
-        titles = winterPluralRu(stats.titlesCount, "тайтл", "тайтла", "тайтлов"),
-        chapters = winterPluralRu(stats.chaptersAndEpisodes, "глава и серия", "главы и серии", "глав и серий"),
-        streak = winterPluralRu(stats.longestStreak, "день подряд", "дня подряд", "дней подряд"),
-    )
-} else {
-    WinterStatLabels(
-        titles = if (kotlin.math.abs(stats.titlesCount) == 1) "title" else "titles",
-        chapters = if (kotlin.math.abs(stats.chaptersAndEpisodes) == 1) "chapter/ep" else "chapters & eps",
-        streak = if (kotlin.math.abs(stats.longestStreak) == 1) "day streak" else "days streak",
-    )
-}
+): WinterStatLabels = WinterStatLabels(
+    titles = winterPluralRu(
+        stats.titlesCount,
+        resolveWinterMoko(AYMR.strings.winter_pal_title_one),
+        resolveWinterMoko(AYMR.strings.winter_pal_title_few),
+        resolveWinterMoko(AYMR.strings.winter_pal_title_many),
+    ),
+    chapters = winterPluralRu(
+        stats.chaptersAndEpisodes,
+        resolveWinterMoko(AYMR.strings.winter_pal_ch_one),
+        resolveWinterMoko(AYMR.strings.winter_pal_ch_few),
+        resolveWinterMoko(AYMR.strings.winter_pal_ch_many),
+    ),
+    streak = winterPluralRu(
+        stats.longestStreak,
+        resolveWinterMoko(AYMR.strings.winter_pal_str_one),
+        resolveWinterMoko(AYMR.strings.winter_pal_str_few),
+        resolveWinterMoko(AYMR.strings.winter_pal_str_many),
+    ),
+)
 
 /** Helper for one-off copy such as "До Нового года осталось 4 дня". */
-fun winterPluralDaysRu(days: Int): String = winterPluralRu(days, "день", "дня", "дней")
+fun winterPluralDaysRu(days: Int): String = winterPluralRu(
+    days,
+    resolveWinterMoko(AYMR.strings.winter_pal_day_one),
+    resolveWinterMoko(AYMR.strings.winter_pal_day_few),
+    resolveWinterMoko(AYMR.strings.winter_pal_day_many),
+)
 
-/**
- * "Год в трёх мирах" style archetype computed honestly from the real stats:
- * it never claims three media when the reader only used one or two.
- */
 fun winterYearTitle(
     stats: WinterReaderStats,
     isRussian: Boolean = isWinterRussianDefaultLocale(),
-): String = if (isRussian) {
+): String = resolveWinterMoko(
     when {
-        stats.chaptersAndEpisodes <= 0 -> "Год только начинается"
-        stats.hasAllThreeMedia -> "Год в трёх мирах"
-        stats.titlesCount <= 0 -> "Год тёплых вечеров"
-        stats.titlesCount == 1 -> "Год одной истории"
-        else -> "Год любимых историй"
-    }
-} else {
-    when {
-        stats.chaptersAndEpisodes <= 0 -> "A new year begins"
-        stats.hasAllThreeMedia -> "A year in three worlds"
-        stats.titlesCount <= 0 -> "A year of warm evenings"
-        stats.titlesCount == 1 -> "A year of one story"
-        else -> "A year of favorite stories"
-    }
-}
+        stats.chaptersAndEpisodes <= 0 -> AYMR.strings.winter_pal_yr_new
+        stats.hasAllThreeMedia -> AYMR.strings.winter_pal_yr_three
+        stats.titlesCount <= 0 -> AYMR.strings.winter_pal_yr_warm
+        stats.titlesCount == 1 -> AYMR.strings.winter_pal_yr_one
+        else -> AYMR.strings.winter_pal_yr_fav
+    },
+)
 
 fun winterYearSubtitle(
     stats: WinterReaderStats,
     isRussian: Boolean = isWinterRussianDefaultLocale(),
 ): String {
     if (stats.chaptersAndEpisodes <= 0) {
-        return if (isRussian) {
-            "Откройте первую историю — закладка ждёт на обороте"
-        } else {
-            "Open your first story — bookmark it on the back"
-        }
+        return resolveWinterMoko(AYMR.strings.winter_pal_sub_new)
     }
     val parts = buildList {
         stats.topTitle.takeIf { it.isNotBlank() }?.let {
-            add(if (isRussian) "Главная история года — «$it»" else "Story of the year — “$it”")
+            add(resolveWinterMoko(AYMR.strings.winter_pal_sub_top, it))
         }
         stats.peakHourLabel.takeIf { it.isNotBlank() }?.let {
-            add(if (isRussian) "пик $it" else "peak $it")
+            add(resolveWinterMoko(AYMR.strings.winter_pal_sub_peak, it))
         }
     }
     return if (parts.isEmpty()) {
-        if (isRussian) {
-            "Тихие вечера, любимые истории и немного волшебства"
-        } else {
-            "Quiet evenings, favorite stories, and a touch of winter magic"
-        }
+        resolveWinterMoko(AYMR.strings.winter_pal_sub_empty)
     } else {
         parts.joinToString(" · ")
     }
 }
 
 fun winterYearKicker(year: Int, isRussian: Boolean = isWinterRussianDefaultLocale()): String =
-    if (isRussian) "Итоги ${year - 1} · Нэнгадзё" else "${year - 1} Recap · Nengajō"
+    resolveWinterMoko(AYMR.strings.winter_pal_kicker, (year - 1).toString())
 
 fun winterIssueLine(year: Int, isRussian: Boolean = isWinterRussianDefaultLocale()): String {
     val start = year - 1
     val end = (start + 1) % 100
-    return if (isRussian) {
-        "Выпуск I · Зима $start–${end.toString().padStart(2, '0')}"
-    } else {
-        "Issue I · Winter $start–${end.toString().padStart(2, '0')}"
-    }
+    return resolveWinterMoko(AYMR.strings.winter_pal_issue, start.toString(), end.toString().padStart(2, '0'))
 }
 
 fun winterFooterLine(year: Int, isRussian: Boolean = isWinterRussianDefaultLocale()): String =
     "Tadami · ${winterIssueLine(year, isRussian)}"
 
 fun winterNewYearGreeting(year: Int, isRussian: Boolean = isWinterRussianDefaultLocale()): String =
-    if (isRussian) "С Новым $year годом!" else "Happy New Year $year!"
+    resolveWinterMoko(AYMR.strings.winter_pal_greet, year.toString())
+
+const val WINTER_ANTICIPATION_DAYS = 10
 
 fun winterDaysUntilNewYear(date: java.time.LocalDate, year: Int): Int {
     val target = java.time.LocalDate.of(year, 1, 1)
     return java.time.temporal.ChronoUnit.DAYS.between(date, target).coerceAtLeast(0).toInt()
 }
 
+fun winterNewYearCountdownProgress(date: java.time.LocalDate, year: Int): Float {
+    val remaining = winterDaysUntilNewYear(date, year).coerceIn(0, WINTER_ANTICIPATION_DAYS)
+    return ((WINTER_ANTICIPATION_DAYS - remaining) / WINTER_ANTICIPATION_DAYS.toFloat()).coerceIn(0f, 1f)
+}
+
 /** Rarity labels (rank title with kanji, short pill, weight is in OmikujiRarity). */
 fun omikujiRarityTitle(
     rarity: OmikujiRarity,
     isRussian: Boolean = isWinterRussianDefaultLocale(),
-): String = if (isRussian) {
+): String = resolveWinterMoko(
     when (rarity) {
-        OmikujiRarity.SHOKICHI -> "小吉 · Сёкити — Малая удача"
-        OmikujiRarity.KICHI -> "吉 · Кити — Удача"
-        OmikujiRarity.CHUKICHI -> "中吉 · Тюкити — Светлая удача"
-        OmikujiRarity.DAIKICHI -> "大吉 · Дайкити — Большая удача"
-        OmikujiRarity.DAIDAIKICHI -> "大大吉 · Дайдайкити — Величайшая удача"
-    }
-} else {
-    when (rarity) {
-        OmikujiRarity.SHOKICHI -> "小吉 · Shōkichi — Small Blessing"
-        OmikujiRarity.KICHI -> "吉 · Kichi — Good Fortune"
-        OmikujiRarity.CHUKICHI -> "中吉 · Chūkichi — Bright Fortune"
-        OmikujiRarity.DAIKICHI -> "大吉 · Daikichi — Great Fortune"
-        OmikujiRarity.DAIDAIKICHI -> "大大吉 · Daidaikichi — Supreme Fortune"
-    }
-}
+        OmikujiRarity.SHOKICHI -> AYMR.strings.winter_rar_t_shokichi
+        OmikujiRarity.KICHI -> AYMR.strings.winter_rar_t_kichi
+        OmikujiRarity.CHUKICHI -> AYMR.strings.winter_rar_t_chukichi
+        OmikujiRarity.DAIKICHI -> AYMR.strings.winter_rar_t_daikichi
+        OmikujiRarity.DAIDAIKICHI -> AYMR.strings.winter_rar_t_daidaikichi
+    },
+)
 
 fun omikujiRarityPill(
     rarity: OmikujiRarity,
     isRussian: Boolean = isWinterRussianDefaultLocale(),
-): String = if (isRussian) {
+): String = resolveWinterMoko(
     when (rarity) {
-        OmikujiRarity.SHOKICHI -> "小吉 · Малая удача"
-        OmikujiRarity.KICHI -> "吉 · Удача"
-        OmikujiRarity.CHUKICHI -> "中吉 · Светлая удача"
-        OmikujiRarity.DAIKICHI -> "大吉 · Большая удача"
-        OmikujiRarity.DAIDAIKICHI -> "大大吉 · Величайшая удача"
-    }
-} else {
-    when (rarity) {
-        OmikujiRarity.SHOKICHI -> "小吉 · Small Blessing"
-        OmikujiRarity.KICHI -> "吉 · Good Fortune"
-        OmikujiRarity.CHUKICHI -> "中吉 · Bright Fortune"
-        OmikujiRarity.DAIKICHI -> "大吉 · Great Fortune"
-        OmikujiRarity.DAIDAIKICHI -> "大大吉 · Supreme Fortune"
-    }
-}
+        OmikujiRarity.SHOKICHI -> AYMR.strings.winter_rar_p_shokichi
+        OmikujiRarity.KICHI -> AYMR.strings.winter_rar_p_kichi
+        OmikujiRarity.CHUKICHI -> AYMR.strings.winter_rar_p_chukichi
+        OmikujiRarity.DAIKICHI -> AYMR.strings.winter_rar_p_daikichi
+        OmikujiRarity.DAIDAIKICHI -> AYMR.strings.winter_rar_p_daidaikichi
+    },
+)
 
 fun omikujiRarityKanji(rarity: OmikujiRarity): String = when (rarity) {
     OmikujiRarity.SHOKICHI -> "小吉"
@@ -1267,17 +1190,23 @@ fun omikujiFortune(
     fortuneIndex: Int,
     year: Int,
     isRussian: Boolean = isWinterRussianDefaultLocale(),
-): String = WinterCopyCatalog.omikujiFortune(rarity, fortuneIndex, isRussian = isRussian, year = year)
+): String = WinterCopyCatalog.localizeYears(
+    resolveWinterMoko(WinterCopyCatalog.omikujiFortuneRes(rarity, fortuneIndex)),
+    year,
+)
 
 fun winterFortuneCount(rarity: OmikujiRarity): Int =
     WinterCopyCatalog.omikujiFortunesFor(rarity).size
 
 /** Four warm friend wishes used by the "Greet a friend" postcard mode. */
 val winterFriendWishes: List<String>
-    get() = WinterCopyCatalog.greetFriendWishes.map { it.pick(isWinterRussianDefaultLocale()) }
+    get() = WinterCopyCatalog.greetFriendWishRes.map { resolveWinterMoko(it) }
 
 fun winterFriendWish(
     index: Int,
     year: Int,
     isRussian: Boolean = isWinterRussianDefaultLocale(),
-): String = WinterCopyCatalog.greetFriendWish(index, isRussian = isRussian, year = year)
+): String = WinterCopyCatalog.localizeYears(
+    resolveWinterMoko(WinterCopyCatalog.greetFriendWishRes(index)),
+    year,
+)

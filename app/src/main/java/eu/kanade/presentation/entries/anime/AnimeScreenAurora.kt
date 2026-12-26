@@ -104,8 +104,6 @@ import eu.kanade.presentation.entries.anime.components.aurora.AnimeStatsCard
 import eu.kanade.presentation.entries.anime.components.aurora.EpisodesHeader
 import eu.kanade.presentation.entries.anime.components.aurora.FullscreenPosterBackground
 import eu.kanade.presentation.entries.anime.components.aurora.resolveAnimeDetailsSnapshot
-import eu.kanade.presentation.series.anime.resolveAnimeResumeEpisode
-import eu.kanade.presentation.util.formatRecognizedEpisodeNumberOrNull
 import eu.kanade.presentation.entries.anime.components.resolveAnimeSeasonSwitcherItems
 import eu.kanade.presentation.entries.components.AuroraEntryDropdownMenu
 import eu.kanade.presentation.entries.components.AuroraEntryDropdownMenuItem
@@ -132,6 +130,7 @@ import eu.kanade.presentation.entries.shouldShowTitleFastScrollFloatingActionBut
 import eu.kanade.presentation.entries.shouldShowTitleFastScrollOverlayChrome
 import eu.kanade.presentation.entries.translation.rememberAuroraEntryTranslation
 import eu.kanade.presentation.library.components.EntryComfortableGridItem
+import eu.kanade.presentation.series.anime.resolveAnimeResumeEpisode
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.AuroraDeviceClass
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
@@ -139,6 +138,7 @@ import eu.kanade.presentation.theme.aurora.adaptive.resolveAuroraAdaptiveSpec
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
 import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.presentation.util.formatEpisodeNumber
+import eu.kanade.presentation.util.formatRecognizedEpisodeNumberOrNull
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource

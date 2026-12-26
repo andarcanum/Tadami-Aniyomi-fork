@@ -26,7 +26,9 @@ import eu.kanade.presentation.seasonal.winter.WinterRenderTier
 import eu.kanade.presentation.seasonal.winter.backDrawableRes
 import eu.kanade.presentation.seasonal.winter.drawableRes
 import eu.kanade.presentation.seasonal.winter.isWinterRussianDefaultLocale
+import eu.kanade.presentation.seasonal.winter.resolveWinterMoko
 import eu.kanade.presentation.theme.AuroraTheme
+import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -276,7 +278,29 @@ data class WinterTreasurySnapshot(
     val profileName: String = "",
     val profileAvatarUrl: String? = null,
     val relicAvailability: Map<WinterTreasuryRelic, WinterRelicAvailability> = emptyMap(),
+    val secretChimeUnlocked: Boolean = false,
+    val secretChimeTimbre: String = "crystal",
+    val auroraSkyUnlocked: Boolean = false,
+    val auroraSkyEnabled: Boolean = false,
+    val triptychMangaTitle: String = "",
+    val triptychAnimeTitle: String = "",
+    val triptychNovelTitle: String = "",
+    val triptychRingUnlocked: Boolean = false,
+    val triptychRingEquipped: Boolean = false,
+    val hearthPreserved: Boolean = false,
+    val launcherIconEnabled: Boolean = false,
+    val kotatsuPresetUnlocked: Boolean = false,
+    val kotatsuPresetEnabled: Boolean = false,
+    val isFarewell: Boolean = false,
 ) {
+    val unlockedTrophyCount: Int
+        get() = listOf(kotatsuPresetUnlocked, hearthPreserved, auroraSkyUnlocked, secretChimeUnlocked).count { it }
+
+    val triptychCompleteCount: Int
+        get() = listOf(triptychMangaTitle, triptychAnimeTitle, triptychNovelTitle).count { it.isNotBlank() }
+
+    val isTriptychComplete: Boolean
+        get() = triptychCompleteCount == 3
     val activeCount: Int
         get() {
             var count = 0
@@ -314,11 +338,11 @@ fun WinterRelicAvailability.isLockedState(): Boolean = when (this) {
 fun WinterRelicAvailability.shortLockLabel(
     isRussian: Boolean = isWinterRussianDefaultLocale(),
 ): String? = when (this) {
-    WinterRelicAvailability.LOCKED_UNTIL_DEC25 -> if (isRussian) "25 дек" else "Dec 25"
-    WinterRelicAvailability.LOCKED_UNTIL_JAN1 -> if (isRussian) "1 янв" else "Jan 1"
+    WinterRelicAvailability.LOCKED_UNTIL_DEC25 -> resolveWinterMoko(AYMR.strings.winter_meta_01)
+    WinterRelicAvailability.LOCKED_UNTIL_JAN1 -> resolveWinterMoko(AYMR.strings.winter_meta_02)
     WinterRelicAvailability.LOCKED_MISSED,
     WinterRelicAvailability.HIDDEN_PRE_LAUNCH,
-    -> if (isRussian) "Закрыто" else "Locked"
+    -> resolveWinterMoko(AYMR.strings.winter_meta_03)
     else -> null
 }
 
@@ -326,16 +350,12 @@ fun WinterRelicAvailability.lockToastMessage(
     isRussian: Boolean = isWinterRussianDefaultLocale(),
 ): String? = when (this) {
     WinterRelicAvailability.LOCKED_UNTIL_DEC25 ->
-        if (isRussian) "Откроется 25 декабря" else "Unlocks on December 25"
+        resolveWinterMoko(AYMR.strings.winter_meta_04)
     WinterRelicAvailability.LOCKED_UNTIL_JAN1 ->
-        if (isRussian) "Откроется 1 января в 00:00" else "Unlocks on January 1 at 00:00"
+        resolveWinterMoko(AYMR.strings.winter_meta_05)
     WinterRelicAvailability.LOCKED_MISSED,
     WinterRelicAvailability.HIDDEN_PRE_LAUNCH,
-    -> if (isRussian) {
-        "Событие завершено · Вернётся следующей зимой"
-    } else {
-        "Event ended · Returns next winter"
-    }
+    -> resolveWinterMoko(AYMR.strings.winter_meta_06)
     else -> null
 }
 
@@ -362,182 +382,126 @@ fun winterEditionMeta(
 ): WinterEditionMeta = when (edition) {
     NengajoEdition.FUSHIMI -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Фусими" else "Fushimi",
-        noteRu = if (isRussian) "Тории на воде и фонари" else "Water torii & lanterns",
-        wishRu = if (isRussian) {
-            "Пусть свет бумажных фонарей бережёт твой путь весь год."
-        } else {
-            "May the glow of paper lanterns guide your path all year."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_07),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_08),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_09),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_fushimi,
     )
     NengajoEdition.KINTSUGI -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Кинцуги" else "Kintsugi",
-        noteRu = if (isRussian) "Золотые трещины и лак" else "Gold seams & lacquer",
-        wishRu = if (isRussian) {
-            "Пусть каждый новый поворот года сияет теплее золота."
-        } else {
-            "May every turn of the new year shine warmer than gold."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_10),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_11),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_12),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_kintsugi,
     )
     NengajoEdition.HOKKAIDO -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Хоккайдо" else "Hokkaido",
-        noteRu = if (isRussian) "Полярный экспресс и снег" else "Snow express & frost",
-        wishRu = if (isRussian) {
-            "Пусть тёплые огни вагона ведут только к добрым историям."
-        } else {
-            "May warm train lights lead only toward good stories."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_13),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_14),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_15),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_hokkaido,
     )
     NengajoEdition.TEAHOUSE -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Чайный дом" else "Teahouse",
-        noteRu = if (isRussian) "Тёплые сёдзи и зимний сад" else "Warm shoji & winter garden",
-        wishRu = if (isRussian) {
-            "Тихих вечеров, ароматного чая и неспешного чтения у окна."
-        } else {
-            "Quiet evenings, warm tea, and unhurried reading by the window."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_16),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_17),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_18),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_teahouse,
     )
     NengajoEdition.CRANES -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Журавли" else "Cranes",
-        noteRu = if (isRussian) "Первый рассвет и слива" else "First dawn & plum blossom",
-        wishRu = if (isRussian) {
-            "Высокого полёта и ясного утра в каждой главе 2027 года."
-        } else {
-            "Clear mornings and soaring hopes in every chapter of 2027."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_19),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_20),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_21),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_cranes,
     )
     NengajoEdition.OBSERVATORY -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Обсерватория" else "Observatory",
-        noteRu = if (isRussian) "Северное сияние и пагода" else "Aurora & moonlit pagoda",
-        wishRu = if (isRussian) {
-            "Большого неба, тихих звёзд и редких находок в библиотеке."
-        } else {
-            "Wide skies, quiet stars, and rare discoveries in your library."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_22),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_23),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_24),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_observatory,
     )
     NengajoEdition.ONSEN -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Снежный онсэн" else "Snowy Onsen",
-        noteRu = if (isRussian) "Горячий пар и фонари" else "Hot steam & lanterns",
-        wishRu = if (isRussian) {
-            "Тёплого отдыха, тишины и светлых вечеров за чтением."
-        } else {
-            "Warm rest, stillness, and bright evenings with a good book."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_25),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_26),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_27),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_onsen,
     )
     NengajoEdition.BAMBOO_MOON -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Лунный бамбук" else "Bamboo Moon",
-        noteRu = if (isRussian) "Арасияма под луной" else "Moonlit Arashiyama grove",
-        wishRu = if (isRussian) {
-            "Ясного взгляда, спокойного ритма и красивых историй."
-        } else {
-            "Clear focus, a steady rhythm, and unforgettable stories."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_28),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_29),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_30),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_bamboo_moon,
     )
     NengajoEdition.DARUMA_CRAFT -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Мастерская Дарумы" else "Daruma Atelier",
-        noteRu = if (isRussian) "Алый лак и тушь суми-э" else "Crimson lacquer & sumi-e",
-        wishRu = if (isRussian) {
-            "Пусть каждая задуманная глава нового года исполнится."
-        } else {
-            "May every chapter you wish for in the new year come true."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_31),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_32),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_33),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_daruma_craft,
     )
     NengajoEdition.SHRINE_BELL -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Колокол 108" else "Shrine Bell",
-        noteRu = if (isRussian) "Дзёя-но-канэ в метели" else "Joya no kane in snowfall",
-        wishRu = if (isRussian) {
-            "Чистого старта в 2027-м и запоминающихся марафонов."
-        } else {
-            "A fresh start in 2027 and memorable reading marathons."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_34),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_35),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_36),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_shrine_bell,
     )
     NengajoEdition.KOTATSU_CAT -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Котацу и кот" else "Kotatsu Cat",
-        noteRu = if (isRussian) "Мандарины и манга" else "Mandarins & manga",
-        wishRu = if (isRussian) {
-            "Самых уютных вечеров под пледом с любимыми томами."
-        } else {
-            "The coziest evenings beneath a blanket with favorite volumes."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_37),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_38),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_39),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_kotatsu_cat,
     )
     NengajoEdition.PAPER_LANTERN -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Небесные фонари" else "Sky Lanterns",
-        noteRu = if (isRussian) "Огни над зимним озером" else "Lights over a winter lake",
-        wishRu = if (isRussian) {
-            "Светлых мечтаний и любимых серий, греющих до самого утра."
-        } else {
-            "Bright dreams and favorite series that glow until dawn."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_40),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_41),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_42),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_paper_lantern,
     )
     NengajoEdition.LIBRARY_SNOW -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Зимняя библиотека" else "Winter Library",
-        noteRu = if (isRussian) "Лампа и снег за окном" else "Desk lamp & falling snow",
-        wishRu = if (isRussian) {
-            "Бесконечных полок с ранобэ и тишины, где оживают миры."
-        } else {
-            "Endless shelves of light novels and stillness where worlds wake."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_43),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_44),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_45),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_library_snow,
     )
     NengajoEdition.FUJI_DAWN -> WinterEditionMeta(
         edition = edition,
-        nameRu = if (isRussian) "Рассвет на Фудзи" else "Fuji First Dawn",
-        noteRu = if (isRussian) "Первый восход года" else "First sunrise of the year",
-        wishRu = if (isRussian) {
-            "Новых вершин, больших открытий и яркого старта в 2027-м."
-        } else {
-            "New heights, bold discoveries, and a bright start to 2027."
-        },
+        nameRu = resolveWinterMoko(AYMR.strings.winter_meta_46),
+        noteRu = resolveWinterMoko(AYMR.strings.winter_meta_47),
+        wishRu = resolveWinterMoko(AYMR.strings.winter_meta_48),
         frontRes = edition.drawableRes,
         backRes = edition.backDrawableRes,
         ringDrawableRes = R.drawable.winter_ring_fuji_dawn,

@@ -36,7 +36,8 @@ fun resolveNovelSeriesReadingTarget(
             if (isAtEndOfVolume) {
                 for ((nextNovel, nextChapters) in chapters.drop(matchIndex + 1)) {
                     if (nextChapters.any { !it.read }) {
-                        val nextChapter = resolveNovelResumeChapter(nextChapters, null, bookStateOf(nextNovel.id)) ?: continue
+                        val nextChapter =
+                            resolveNovelResumeChapter(nextChapters, null, bookStateOf(nextNovel.id)) ?: continue
                         return NovelSeriesReadingTarget(nextNovel, nextChapter)
                     }
                 }

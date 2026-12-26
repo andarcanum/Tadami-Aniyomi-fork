@@ -275,363 +275,322 @@ class MainActivity : BaseActivity() {
                         ),
                     ) { navigator ->
 
-                    // Make splash dismiss as soon as the main home content starts rendering its first (light) frame.
-                    // Previously ready was set only at the end of handleIntentAction, which delayed splash removal.
-                    if (isLaunch) {
-                        ready = true
-                    }
-
-                    // PERF: move incognito and download/indexing inside to reduce root composition cost on app launch
-                    var incognito by remember { mutableStateOf(false) }
-                    var incognitoAnime by remember { mutableStateOf(false) }
-                    var incognitoNovel by remember { mutableStateOf(false) }
-
-                    val globalIncognito by preferences.incognitoMode().collectAsStateWithLifecycle()
-                    val novelReaderIncognito by NovelReaderIncognitoState.active.collectAsStateWithLifecycle()
-                    val effectiveIncognito =
-                        globalIncognito || incognito || incognitoAnime || incognitoNovel || novelReaderIncognito
-                    LaunchedEffect(effectiveIncognito) {
-                        ForegroundIncognitoState.set(ForegroundIncognitoState.AppOwner, effectiveIncognito)
-                    }
-
-                    val downloadOnly by preferences.downloadedOnly().collectAsStateWithLifecycle()
-                    val indexing by produceState(initialValue = false) {
-                        val cache = withContext(Dispatchers.IO) { downloadCache }
-                        cache.isInitializing.collect { value = it }
-                    }
-                    val indexingAnime by produceState(initialValue = false) {
-                        val cache = withContext(Dispatchers.IO) { animeDownloadCache }
-                        cache.isInitializing.collect { value = it }
-                    }
-                    val isSystemInDarkTheme = isSystemInDarkTheme()
-                    val statusBarBackgroundColor = when {
-                        indexing || indexingAnime -> IndexingBannerBackgroundColor
-                        downloadOnly -> DownloadedOnlyBannerBackgroundColor
-                        globalIncognito -> IncognitoModeBannerBackgroundColor
-                        else -> MaterialTheme.colorScheme.surface
-                    }
-                    LaunchedEffect(isSystemInDarkTheme, statusBarBackgroundColor, navigator.lastItem, isAurora) {
-                        if (!shouldMainActivityApplyEdgeToEdge(navigator.lastItem)) return@LaunchedEffect
-                        // Draw edge-to-edge and set system bars color to transparent
-                        val lightStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.BLACK)
-                        val transparentLightStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                        val darkStyle = SystemBarStyle.dark(Color.TRANSPARENT)
-                        val isHomeScreen = navigator.lastItem == HomeScreen
-                        val isLightStatusBar = statusBarBackgroundColor.luminance() > 0.5
-                        val statusBarStyleMode = resolveMainStatusBarStyleMode(
-                            isHomeScreen = isHomeScreen,
-                            isAurora = isAurora,
-                            isLightStatusBarBackground = isLightStatusBar,
-                        )
-                        enableEdgeToEdge(
-                            statusBarStyle = when (statusBarStyleMode) {
-                                MainStatusBarStyleMode.LIGHT -> lightStyle
-                                MainStatusBarStyleMode.TRANSPARENT_LIGHT -> transparentLightStyle
-                                MainStatusBarStyleMode.DARK -> darkStyle
-                            },
-                            navigationBarStyle = if (isSystemInDarkTheme) darkStyle else lightStyle,
-                        )
-                        // Safety net: ensure status bar appearance via direct API,
-                        // guarding against enableEdgeToEdge not re-applying on repeated calls
-                        // on some platform versions (e.g. Android 15 / API 35).
-                        WindowInsetsControllerCompat(window, window.decorView)
-                            .isAppearanceLightStatusBars = statusBarStyleMode != MainStatusBarStyleMode.DARK
-                    }
-
-                    LaunchedEffect(navigator) {
-                        this@MainActivity.navigator = navigator
-
+                        // Make splash dismiss as soon as the main home content starts rendering its first (light) frame.
+                        // Previously ready was set only at the end of handleIntentAction, which delayed splash removal.
                         if (isLaunch) {
-                            // Set start screen
-                            handleIntentAction(intent, navigator)
+                            ready = true
+                        }
 
-                            // Reset Incognito Mode on relaunch
-                            preferences.incognitoMode().set(false)
-                        }
-                    }
-                    // PERF: defer per-screen incognito tracking off the initial composition pass.
-                    // These only matter when the user actually navigates to a source screen.
-                    LaunchedEffect(navigator.lastItem) {
-                        val item = navigator.lastItem
-                        val sourceId = (item as? BrowseMangaSourceScreen)?.sourceId
-                        if (sourceId != null) {
-                            getMangaIncognitoState.subscribe(sourceId)
-                                .collectLatest { incognito = it }
-                        } else {
-                            incognito = false
-                        }
-                    }
+                        // PERF: move incognito and download/indexing inside to reduce root composition cost on app launch
+                        var incognito by remember { mutableStateOf(false) }
+                        var incognitoAnime by remember { mutableStateOf(false) }
+                        var incognitoNovel by remember { mutableStateOf(false) }
 
-                    LaunchedEffect(navigator.lastItem) {
-                        val item = navigator.lastItem
-                        val sourceId = (item as? BrowseAnimeSourceScreen)?.sourceId
-                        if (sourceId != null) {
-                            getAnimeIncognitoState.subscribe(sourceId)
-                                .collectLatest { incognitoAnime = it }
-                        } else {
-                            incognitoAnime = false
+                        val globalIncognito by preferences.incognitoMode().collectAsStateWithLifecycle()
+                        val novelReaderIncognito by NovelReaderIncognitoState.active.collectAsStateWithLifecycle()
+                        val effectiveIncognito =
+                            globalIncognito || incognito || incognitoAnime || incognitoNovel || novelReaderIncognito
+                        LaunchedEffect(effectiveIncognito) {
+                            ForegroundIncognitoState.set(ForegroundIncognitoState.AppOwner, effectiveIncognito)
                         }
-                    }
 
-                    LaunchedEffect(navigator.lastItem) {
-                        val item = navigator.lastItem
-                        val sourceId = (item as? BrowseNovelSourceScreen)?.sourceId
-                        if (sourceId != null) {
-                            getNovelIncognitoState.subscribe(sourceId)
-                                .collectLatest { incognitoNovel = it }
-                        } else {
-                            incognitoNovel = false
+                        val downloadOnly by preferences.downloadedOnly().collectAsStateWithLifecycle()
+                        val indexing by produceState(initialValue = false) {
+                            val cache = withContext(Dispatchers.IO) { downloadCache }
+                            cache.isInitializing.collect { value = it }
                         }
-                    }
-
-                    val readerBackdropColor = when (val currentScreen = navigator.lastItem) {
-                        is NovelReaderScreen -> {
-                            currentScreen.resolveInitialBackdropColor() ?: NovelReaderBackdropSession.backgroundColor
+                        val indexingAnime by produceState(initialValue = false) {
+                            val cache = withContext(Dispatchers.IO) { animeDownloadCache }
+                            cache.isInitializing.collect { value = it }
                         }
-                        else -> null
-                    }
-                    val themeBackgroundArgb = MaterialTheme.colorScheme.background.toArgb()
-                    SideEffect {
-                        updateMainActivityWindowBackground(
-                            readerBackdropColor = readerBackdropColor,
-                            fallbackColorArgb = themeBackgroundArgb,
-                        )
-                        if (navigator.lastItem !is NovelReaderScreen) {
-                            NovelReaderBackdropSession.update(null)
+                        val isSystemInDarkTheme = isSystemInDarkTheme()
+                        val statusBarBackgroundColor = when {
+                            indexing || indexingAnime -> IndexingBannerBackgroundColor
+                            downloadOnly -> DownloadedOnlyBannerBackgroundColor
+                            globalIncognito -> IncognitoModeBannerBackgroundColor
+                            else -> MaterialTheme.colorScheme.surface
                         }
-                    }
-                    val isNovelReaderActive = navigator.lastItem is NovelReaderScreen
-                    val scaffoldInsets = if (isNovelReaderActive) {
-                        WindowInsets(0, 0, 0, 0)
-                    } else {
-                        WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
-                    }
-                    Scaffold(
-                        containerColor = readerBackdropColor ?: MaterialTheme.colorScheme.background,
-                        topBar = {
-                            AppStateBanners(
-                                downloadedOnlyMode = downloadOnly,
-                                incognitoMode = globalIncognito,
-                                indexing = indexing || indexingAnime,
-                                modifier = Modifier.windowInsetsPadding(scaffoldInsets),
+                        LaunchedEffect(isSystemInDarkTheme, statusBarBackgroundColor, navigator.lastItem, isAurora) {
+                            if (!shouldMainActivityApplyEdgeToEdge(navigator.lastItem)) return@LaunchedEffect
+                            // Draw edge-to-edge and set system bars color to transparent
+                            val lightStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.BLACK)
+                            val transparentLightStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                            val darkStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+                            val isHomeScreen = navigator.lastItem == HomeScreen
+                            val isLightStatusBar = statusBarBackgroundColor.luminance() > 0.5
+                            val statusBarStyleMode = resolveMainStatusBarStyleMode(
+                                isHomeScreen = isHomeScreen,
+                                isAurora = isAurora,
+                                isLightStatusBarBackground = isLightStatusBar,
                             )
-                        },
-                        contentWindowInsets = scaffoldInsets,
-                    ) { contentPadding ->
-                        // Consume insets already used by app state banners
-                        Box {
-                            // Shows current screen
-                            DefaultNavigatorScreenTransition(
-                                navigator = navigator,
-                                modifier = Modifier
-                                    .padding(contentPadding)
-                                    .consumeWindowInsets(contentPadding),
-                            )
-                            // Achievement unlock banner overlay
-                            AchievementUnlockBanner(
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .windowInsetsPadding(WindowInsets.statusBars)
-                                    .padding(top = AchievementPopupSizeTokens.overlayTopPadding),
-                            )
-                            // Achievement group notification (for multiple achievements after reader/player)
-                            var showAchievementsList by remember { mutableStateOf(false) }
-                            var pendingAchievements by remember { mutableStateOf<List<Achievement>>(emptyList()) }
-
-                            AchievementGroupNotification(
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .windowInsetsPadding(WindowInsets.statusBars)
-                                    .padding(top = AchievementPopupSizeTokens.overlayTopPadding),
-                                onViewAll = { achievements ->
-                                    // Get achievements directly from notification
-                                    pendingAchievements = achievements
-                                    showAchievementsList = true
+                            enableEdgeToEdge(
+                                statusBarStyle = when (statusBarStyleMode) {
+                                    MainStatusBarStyleMode.LIGHT -> lightStyle
+                                    MainStatusBarStyleMode.TRANSPARENT_LIGHT -> transparentLightStyle
+                                    MainStatusBarStyleMode.DARK -> darkStyle
                                 },
+                                navigationBarStyle = if (isSystemInDarkTheme) darkStyle else lightStyle,
                             )
+                            // Safety net: ensure status bar appearance via direct API,
+                            // guarding against enableEdgeToEdge not re-applying on repeated calls
+                            // on some platform versions (e.g. Android 15 / API 35).
+                            WindowInsetsControllerCompat(window, window.decorView)
+                                .isAppearanceLightStatusBars = statusBarStyleMode != MainStatusBarStyleMode.DARK
+                        }
 
-                            // Achievement list dialog
-                            if (showAchievementsList && pendingAchievements.isNotEmpty()) {
-                                AchievementListDialog(
-                                    achievements = pendingAchievements,
-                                    onDismiss = {
-                                        showAchievementsList = false
-                                        pendingAchievements = emptyList()
+                        LaunchedEffect(navigator) {
+                            this@MainActivity.navigator = navigator
+
+                            if (isLaunch) {
+                                // Set start screen
+                                handleIntentAction(intent, navigator)
+
+                                // Reset Incognito Mode on relaunch
+                                preferences.incognitoMode().set(false)
+                            }
+                        }
+                        // PERF: defer per-screen incognito tracking off the initial composition pass.
+                        // These only matter when the user actually navigates to a source screen.
+                        LaunchedEffect(navigator.lastItem) {
+                            val item = navigator.lastItem
+                            val sourceId = (item as? BrowseMangaSourceScreen)?.sourceId
+                            if (sourceId != null) {
+                                getMangaIncognitoState.subscribe(sourceId)
+                                    .collectLatest { incognito = it }
+                            } else {
+                                incognito = false
+                            }
+                        }
+
+                        LaunchedEffect(navigator.lastItem) {
+                            val item = navigator.lastItem
+                            val sourceId = (item as? BrowseAnimeSourceScreen)?.sourceId
+                            if (sourceId != null) {
+                                getAnimeIncognitoState.subscribe(sourceId)
+                                    .collectLatest { incognitoAnime = it }
+                            } else {
+                                incognitoAnime = false
+                            }
+                        }
+
+                        LaunchedEffect(navigator.lastItem) {
+                            val item = navigator.lastItem
+                            val sourceId = (item as? BrowseNovelSourceScreen)?.sourceId
+                            if (sourceId != null) {
+                                getNovelIncognitoState.subscribe(sourceId)
+                                    .collectLatest { incognitoNovel = it }
+                            } else {
+                                incognitoNovel = false
+                            }
+                        }
+
+                        val readerBackdropColor = when (val currentScreen = navigator.lastItem) {
+                            is NovelReaderScreen -> {
+                                currentScreen.resolveInitialBackdropColor()
+                                    ?: NovelReaderBackdropSession.backgroundColor
+                            }
+                            else -> null
+                        }
+                        val themeBackgroundArgb = MaterialTheme.colorScheme.background.toArgb()
+                        SideEffect {
+                            updateMainActivityWindowBackground(
+                                readerBackdropColor = readerBackdropColor,
+                                fallbackColorArgb = themeBackgroundArgb,
+                            )
+                            if (navigator.lastItem !is NovelReaderScreen) {
+                                NovelReaderBackdropSession.update(null)
+                            }
+                        }
+                        val isNovelReaderActive = navigator.lastItem is NovelReaderScreen
+                        val scaffoldInsets = if (isNovelReaderActive) {
+                            WindowInsets(0, 0, 0, 0)
+                        } else {
+                            WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
+                        }
+                        Scaffold(
+                            containerColor = readerBackdropColor ?: MaterialTheme.colorScheme.background,
+                            topBar = {
+                                AppStateBanners(
+                                    downloadedOnlyMode = downloadOnly,
+                                    incognitoMode = globalIncognito,
+                                    indexing = indexing || indexingAnime,
+                                    modifier = Modifier.windowInsetsPadding(scaffoldInsets),
+                                )
+                            },
+                            contentWindowInsets = scaffoldInsets,
+                        ) { contentPadding ->
+                            // Consume insets already used by app state banners
+                            Box {
+                                // Shows current screen
+                                DefaultNavigatorScreenTransition(
+                                    navigator = navigator,
+                                    modifier = Modifier
+                                        .padding(contentPadding)
+                                        .consumeWindowInsets(contentPadding),
+                                )
+                                // Achievement unlock banner overlay
+                                AchievementUnlockBanner(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .windowInsetsPadding(WindowInsets.statusBars)
+                                        .padding(top = AchievementPopupSizeTokens.overlayTopPadding),
+                                )
+                                // Achievement group notification (for multiple achievements after reader/player)
+                                var showAchievementsList by remember { mutableStateOf(false) }
+                                var pendingAchievements by remember { mutableStateOf<List<Achievement>>(emptyList()) }
+
+                                AchievementGroupNotification(
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .windowInsetsPadding(WindowInsets.statusBars)
+                                        .padding(top = AchievementPopupSizeTokens.overlayTopPadding),
+                                    onViewAll = { achievements ->
+                                        // Get achievements directly from notification
+                                        pendingAchievements = achievements
+                                        showAchievementsList = true
                                     },
                                 )
+
+                                // Achievement list dialog
+                                if (showAchievementsList && pendingAchievements.isNotEmpty()) {
+                                    AchievementListDialog(
+                                        achievements = pendingAchievements,
+                                        onDismiss = {
+                                            showAchievementsList = false
+                                            pendingAchievements = emptyList()
+                                        },
+                                    )
+                                }
+                                // Draw navigation bar scrim when needed. Reels software
+                                // fullscreen and NovelReaderScreen own the window; generic scrims must
+                                // not cover the video (audit U07) or reader bottom bar/pages.
+                                if (remember { isNavigationBarNeedsScrim() } && !ReelsFullscreen.isActive &&
+                                    !isNovelReaderActive
+                                ) {
+                                    Spacer(
+                                        modifier = Modifier
+                                            .align(Alignment.BottomCenter)
+                                            .fillMaxWidth()
+                                            .windowInsetsBottomHeight(WindowInsets.navigationBars)
+                                            .alpha(0.8f)
+                                            .background(MaterialTheme.colorScheme.surfaceContainer),
+                                    )
+                                }
+                                // Aurora easter egg overlay
+                                eu.kanade.presentation.easteregg.aurora.AuroraEchoOverlay()
+                                eu.kanade.presentation.easteregg.lattice.LatticeOverlayHost()
                             }
-                            // Draw navigation bar scrim when needed. Reels software
-                            // fullscreen and NovelReaderScreen own the window; generic scrims must
-                            // not cover the video (audit U07) or reader bottom bar/pages.
-                            if (remember { isNavigationBarNeedsScrim() } && !ReelsFullscreen.isActive &&
-                                !isNovelReaderActive
-                            ) {
-                                Spacer(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .fillMaxWidth()
-                                        .windowInsetsBottomHeight(WindowInsets.navigationBars)
-                                        .alpha(0.8f)
-                                        .background(MaterialTheme.colorScheme.surfaceContainer),
-                                )
-                            }
-                            // Aurora easter egg overlay
-                            eu.kanade.presentation.easteregg.aurora.AuroraEchoOverlay()
-                            eu.kanade.presentation.easteregg.lattice.LatticeOverlayHost()
                         }
-                    }
 
-                    // PERF: defer non-UI side effects off the *initial* composition pass.
-                    // Main Home UI (Scaffold + HomeHubTab + cache) gets its first frame faster.
-                    var deferSideEffects by remember { mutableStateOf(false) }
-                    LaunchedEffect(Unit) {
-                        deferSideEffects = true
-                    }
-
-                    if (deferSideEffects) {
-                        // Pop source-related screens when incognito mode is turned off
+                        // PERF: defer non-UI side effects off the *initial* composition pass.
+                        // Main Home UI (Scaffold + HomeHubTab + cache) gets its first frame faster.
+                        var deferSideEffects by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) {
-                            preferences.incognitoMode().changes()
-                                .drop(1)
-                                .filter { !it }
-                                .onEach {
-                                    val currentScreen = navigator.lastItem
-                                    // PARENT-1: the novel mirrors were missing - novel source
-                                    // screens were not popped when incognito turned off even
-                                    // though incognitoNovel is tracked right here (:358-367).
-                                    if ((
-                                            currentScreen is BrowseMangaSourceScreen ||
-                                                (currentScreen is MangaScreen && currentScreen.fromSource)
-                                            ) ||
-                                        (
-                                            currentScreen is BrowseAnimeSourceScreen ||
-                                                (currentScreen is AnimeScreen && currentScreen.fromSource)
-                                            ) ||
-                                        (
-                                            currentScreen is BrowseNovelSourceScreen ||
-                                                (currentScreen is NovelScreen && currentScreen.fromSource)
+                            deferSideEffects = true
+                        }
+
+                        if (deferSideEffects) {
+                            // Pop source-related screens when incognito mode is turned off
+                            LaunchedEffect(Unit) {
+                                preferences.incognitoMode().changes()
+                                    .drop(1)
+                                    .filter { !it }
+                                    .onEach {
+                                        val currentScreen = navigator.lastItem
+                                        // PARENT-1: the novel mirrors were missing - novel source
+                                        // screens were not popped when incognito turned off even
+                                        // though incognitoNovel is tracked right here (:358-367).
+                                        if ((
+                                                currentScreen is BrowseMangaSourceScreen ||
+                                                    (currentScreen is MangaScreen && currentScreen.fromSource)
+                                                ) ||
+                                            (
+                                                currentScreen is BrowseAnimeSourceScreen ||
+                                                    (currentScreen is AnimeScreen && currentScreen.fromSource)
+                                                ) ||
+                                            (
+                                                currentScreen is BrowseNovelSourceScreen ||
+                                                    (currentScreen is NovelScreen && currentScreen.fromSource)
+                                                )
+                                        ) {
+                                            navigator.popUntilRoot()
+                                        }
+                                    }
+                                    .launchIn(this)
+                            }
+
+                            HandleOnNewIntent(context = context, navigator = navigator)
+
+                            val updatesSettled = CheckForUpdates()
+                            ShowOnboarding()
+
+                            // PERF: moved the migration/changelog inside the Navigator to lighten
+                            // the outer setComposeContent composition (faster to HomeScreen.Content)
+                            var showChangelog by remember { mutableStateOf(false) }
+                            var changelogSettled by remember { mutableStateOf(false) }
+                            var changelogDismissed by remember { mutableStateOf(false) }
+                            var installedRelease by remember { mutableStateOf<Release?>(null) }
+                            var pendingChangelogDecision by remember {
+                                mutableStateOf<UpdatedChangelogPromptDecision?>(null)
+                            }
+                            var changelogCommitted by remember { mutableStateOf(false) }
+                            val commitChangelogSeen: () -> Unit = {
+                                val decisionToCommit = pendingChangelogDecision
+                                if (!changelogCommitted && decisionToCommit != null) {
+                                    changelogCommitted = true
+                                    lifecycleScope.launchIO {
+                                        val appUpdatePreferences = Injekt.get<AppUpdatePreferences>()
+                                        val seenVersionPreference =
+                                            appUpdatePreferences.lastSeenUpdatedChangelogVersionCode()
+                                        val pendingPreviousVersionPreference =
+                                            appUpdatePreferences.pendingUpdatedChangelogPreviousVersionCode()
+                                        if (decisionToCommit.nextSeenVersionCode != seenVersionPreference.get()) {
+                                            seenVersionPreference.set(decisionToCommit.nextSeenVersionCode)
+                                        }
+                                        if (decisionToCommit.nextPendingPreviousVersionCode !=
+                                            pendingPreviousVersionPreference.get()
+                                        ) {
+                                            pendingPreviousVersionPreference.set(
+                                                decisionToCommit.nextPendingPreviousVersionCode,
                                             )
-                                    ) {
-                                        navigator.popUntilRoot()
+                                        }
                                     }
                                 }
-                                .launchIn(this)
-                        }
-
-                        HandleOnNewIntent(context = context, navigator = navigator)
-
-                        val updatesSettled = CheckForUpdates()
-                        ShowOnboarding()
-
-                        // PERF: moved the migration/changelog inside the Navigator to lighten
-                        // the outer setComposeContent composition (faster to HomeScreen.Content)
-                        var showChangelog by remember { mutableStateOf(false) }
-                        var changelogSettled by remember { mutableStateOf(false) }
-                        var changelogDismissed by remember { mutableStateOf(false) }
-                        var installedRelease by remember { mutableStateOf<Release?>(null) }
-                        var pendingChangelogDecision by remember {
-                            mutableStateOf<UpdatedChangelogPromptDecision?>(null)
-                        }
-                        var changelogCommitted by remember { mutableStateOf(false) }
-                        val commitChangelogSeen: () -> Unit = {
-                            val decisionToCommit = pendingChangelogDecision
-                            if (!changelogCommitted && decisionToCommit != null) {
-                                changelogCommitted = true
-                                lifecycleScope.launchIO {
+                            }
+                            LaunchedEffect(migrationReady.value) {
+                                if (!migrationReady.value) {
+                                    changelogSettled = false
+                                    return@LaunchedEffect
+                                }
+                                val decision = withContext(Dispatchers.IO) {
                                     val appUpdatePreferences = Injekt.get<AppUpdatePreferences>()
                                     val seenVersionPreference =
                                         appUpdatePreferences.lastSeenUpdatedChangelogVersionCode()
                                     val pendingPreviousVersionPreference =
                                         appUpdatePreferences.pendingUpdatedChangelogPreviousVersionCode()
-                                    if (decisionToCommit.nextSeenVersionCode != seenVersionPreference.get()) {
-                                        seenVersionPreference.set(decisionToCommit.nextSeenVersionCode)
-                                    }
-                                    if (decisionToCommit.nextPendingPreviousVersionCode !=
-                                        pendingPreviousVersionPreference.get()
-                                    ) {
-                                        pendingPreviousVersionPreference.set(
-                                            decisionToCommit.nextPendingPreviousVersionCode,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        LaunchedEffect(migrationReady.value) {
-                            if (!migrationReady.value) {
-                                changelogSettled = false
-                                return@LaunchedEffect
-                            }
-                            val decision = withContext(Dispatchers.IO) {
-                                val appUpdatePreferences = Injekt.get<AppUpdatePreferences>()
-                                val seenVersionPreference =
-                                    appUpdatePreferences.lastSeenUpdatedChangelogVersionCode()
-                                val pendingPreviousVersionPreference =
-                                    appUpdatePreferences.pendingUpdatedChangelogPreviousVersionCode()
-                                val resolved = resolveUpdatedChangelogPrompt(
-                                    currentVersionCode = BuildConfig.VERSION_CODE,
-                                    lastSeenVersionCode = seenVersionPreference.get(),
-                                    pendingPreviousVersionCode = pendingPreviousVersionPreference.get(),
-                                    isDebug = BuildConfig.DEBUG,
-                                )
-                                if (shouldCommitUpdatedChangelogImmediately(resolved)) {
-                                    if (resolved.nextSeenVersionCode != seenVersionPreference.get()) {
-                                        seenVersionPreference.set(resolved.nextSeenVersionCode)
-                                    }
-                                    if (resolved.nextPendingPreviousVersionCode !=
-                                        pendingPreviousVersionPreference.get()
-                                    ) {
-                                        pendingPreviousVersionPreference.set(
-                                            resolved.nextPendingPreviousVersionCode,
-                                        )
-                                    }
-                                }
-                                resolved
-                            }
-
-                            if (decision.shouldPrompt) {
-                                pendingChangelogDecision = decision
-                                installedRelease = withTimeoutOrNull(3_500L) {
-                                    withContext(Dispatchers.IO) {
-                                        try {
-                                            Injekt.get<GetApplicationRelease>().awaitCurrent(
-                                                GetApplicationRelease.Arguments(
-                                                    isPreview = isPreviewBuildType,
-                                                    commitCount = BuildConfig.COMMIT_COUNT.toInt(),
-                                                    versionName = BuildConfig.VERSION_NAME,
-                                                    repository = GITHUB_REPO,
-                                                    forceCheck = true,
-                                                ),
+                                    val resolved = resolveUpdatedChangelogPrompt(
+                                        currentVersionCode = BuildConfig.VERSION_CODE,
+                                        lastSeenVersionCode = seenVersionPreference.get(),
+                                        pendingPreviousVersionCode = pendingPreviousVersionPreference.get(),
+                                        isDebug = BuildConfig.DEBUG,
+                                    )
+                                    if (shouldCommitUpdatedChangelogImmediately(resolved)) {
+                                        if (resolved.nextSeenVersionCode != seenVersionPreference.get()) {
+                                            seenVersionPreference.set(resolved.nextSeenVersionCode)
+                                        }
+                                        if (resolved.nextPendingPreviousVersionCode !=
+                                            pendingPreviousVersionPreference.get()
+                                        ) {
+                                            pendingPreviousVersionPreference.set(
+                                                resolved.nextPendingPreviousVersionCode,
                                             )
-                                        } catch (e: kotlinx.coroutines.CancellationException) {
-                                            throw e
-                                        } catch (_: Exception) {
-                                            null
                                         }
                                     }
+                                    resolved
                                 }
-                                showChangelog = true
-                            } else {
-                                changelogSettled = true
-                            }
-                        }
-                        LaunchedEffect(changelogDismissed) {
-                            if (changelogDismissed && !changelogSettled) {
-                                delay(550L)
-                                changelogSettled = true
-                            }
-                        }
-                        if (BuildConfig.DEBUG && BuildConfig.BUILD_TYPE == "debug") {
-                            val debugSimRequest by CrystalDebugReleaseSimulation.request.collectAsStateWithLifecycle()
-                            var pendingDebugMemorial by remember {
-                                mutableStateOf<CrystalDebugReleaseRequest?>(null)
-                            }
-                            LaunchedEffect(debugSimRequest.nonce) {
-                                if (debugSimRequest.nonce > 0) {
-                                    HomeScreen.openTab(HomeScreen.Tab.HomeHub)
-                                    pendingDebugMemorial = debugSimRequest
-                                    changelogDismissed = false
-                                    changelogSettled = false
-                                    delay(350L)
+
+                                if (decision.shouldPrompt) {
+                                    pendingChangelogDecision = decision
                                     installedRelease = withTimeoutOrNull(3_500L) {
                                         withContext(Dispatchers.IO) {
                                             try {
@@ -652,51 +611,99 @@ class MainActivity : BaseActivity() {
                                         }
                                     }
                                     showChangelog = true
+                                } else {
+                                    changelogSettled = true
                                 }
                             }
-                            LaunchedEffect(pendingDebugMemorial, changelogSettled, showChangelog, navigator.lastItem) {
-                                val pending = pendingDebugMemorial
-                                if (pending != null &&
-                                    changelogSettled &&
-                                    !showChangelog &&
-                                    navigator.lastItem == HomeScreen
+                            LaunchedEffect(changelogDismissed) {
+                                if (changelogDismissed && !changelogSettled) {
+                                    delay(550L)
+                                    changelogSettled = true
+                                }
+                            }
+                            if (BuildConfig.DEBUG && BuildConfig.BUILD_TYPE == "debug") {
+                                val debugSimRequest by CrystalDebugReleaseSimulation.request
+                                    .collectAsStateWithLifecycle()
+                                var pendingDebugMemorial by remember {
+                                    mutableStateOf<CrystalDebugReleaseRequest?>(null)
+                                }
+                                LaunchedEffect(debugSimRequest.nonce) {
+                                    if (debugSimRequest.nonce > 0) {
+                                        HomeScreen.openTab(HomeScreen.Tab.HomeHub)
+                                        pendingDebugMemorial = debugSimRequest
+                                        changelogDismissed = false
+                                        changelogSettled = false
+                                        delay(350L)
+                                        installedRelease = withTimeoutOrNull(3_500L) {
+                                            withContext(Dispatchers.IO) {
+                                                try {
+                                                    Injekt.get<GetApplicationRelease>().awaitCurrent(
+                                                        GetApplicationRelease.Arguments(
+                                                            isPreview = isPreviewBuildType,
+                                                            commitCount = BuildConfig.COMMIT_COUNT.toInt(),
+                                                            versionName = BuildConfig.VERSION_NAME,
+                                                            repository = GITHUB_REPO,
+                                                            forceCheck = true,
+                                                        ),
+                                                    )
+                                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                                    throw e
+                                                } catch (_: Exception) {
+                                                    null
+                                                }
+                                            }
+                                        }
+                                        showChangelog = true
+                                    }
+                                }
+                                LaunchedEffect(
+                                    pendingDebugMemorial,
+                                    changelogSettled,
+                                    showChangelog,
+                                    navigator.lastItem,
                                 ) {
-                                    pendingDebugMemorial = null
-                                    navigator.push(
-                                        CrystalMemorialScreen(
-                                            replay = false,
-                                            portrait = pending.portrait,
-                                            front = pending.front,
-                                        ),
-                                    )
+                                    val pending = pendingDebugMemorial
+                                    if (pending != null &&
+                                        changelogSettled &&
+                                        !showChangelog &&
+                                        navigator.lastItem == HomeScreen
+                                    ) {
+                                        pendingDebugMemorial = null
+                                        navigator.push(
+                                            CrystalMemorialScreen(
+                                                replay = false,
+                                                portrait = pending.portrait,
+                                                front = pending.front,
+                                            ),
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        if (showChangelog) {
-                            val release = installedRelease
-                            UpdatedChangelogScreen(
-                                versionName = release?.version ?: "v${BuildConfig.VERSION_NAME}",
-                                releaseDate = release?.releaseDate.orEmpty(),
-                                changelogInfo = release?.info.orEmpty(),
-                                onOpenInBrowser = {
-                                    commitChangelogSeen()
-                                    openInBrowser(release?.releaseLink ?: RELEASE_URL)
-                                },
-                                onDismiss = {
-                                    commitChangelogSeen()
-                                    showChangelog = false
-                                    changelogDismissed = true
-                                },
+                            if (showChangelog) {
+                                val release = installedRelease
+                                UpdatedChangelogScreen(
+                                    versionName = release?.version ?: "v${BuildConfig.VERSION_NAME}",
+                                    releaseDate = release?.releaseDate.orEmpty(),
+                                    changelogInfo = release?.info.orEmpty(),
+                                    onOpenInBrowser = {
+                                        commitChangelogSeen()
+                                        openInBrowser(release?.releaseLink ?: RELEASE_URL)
+                                    },
+                                    onDismiss = {
+                                        commitChangelogSeen()
+                                        showChangelog = false
+                                        changelogDismissed = true
+                                    },
+                                )
+                            }
+                            eu.kanade.presentation.easteregg.crystal.CrystalCampaignHost(
+                                navigator = navigator,
+                                migrationsReady = migrationReady.value,
+                                startupSettled = updatesSettled && changelogSettled && !showChangelog,
+                                incognito = effectiveIncognito,
                             )
-                        }
-                        eu.kanade.presentation.easteregg.crystal.CrystalCampaignHost(
-                            navigator = navigator,
-                            migrationsReady = migrationReady.value,
-                            startupSettled = updatesSettled && changelogSettled && !showChangelog,
-                            incognito = effectiveIncognito,
-                        )
-                    } // end deferSideEffects
-                }
+                        } // end deferSideEffects
+                    }
                 }
             }
         }

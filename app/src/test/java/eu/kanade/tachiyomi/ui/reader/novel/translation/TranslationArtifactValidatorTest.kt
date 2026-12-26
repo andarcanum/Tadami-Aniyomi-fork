@@ -156,7 +156,8 @@ class TranslationArtifactValidatorTest {
 
         every { settings.geminiReasoningEffort } returns "minimal"
         isPartialTranslationArtifactForSource(partialFromOldConfig, settings, "rules-v2", source) shouldBe false
-        isPartialTranslationArtifactForSource(partialFromOldConfig, settings, "", listOf("One", "Changed")) shouldBe false
+        isPartialTranslationArtifactForSource(partialFromOldConfig, settings, "", listOf("One", "Changed")) shouldBe
+            false
         isPartialTranslationArtifactForSource(completeFromOldConfig, settings, "", source) shouldBe false
     }
 }

@@ -63,9 +63,11 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
-import eu.kanade.presentation.theme.AuroraTheme
 import com.tadami.aurora.R
+import eu.kanade.presentation.theme.AuroraTheme
 import kotlinx.coroutines.delay
+import tachiyomi.i18n.aniyomi.AYMR
+import tachiyomi.presentation.core.i18n.stringResource
 import java.time.ZoneId
 import java.util.Locale
 import kotlin.math.max
@@ -236,15 +238,14 @@ fun WinterMidnightOverlay(
     val yearText = remember(winterState.effectiveDate) {
         resolveWinterYearForSeason(winterState.effectiveDate).toString()
     }
-    val subtitleText = remember(yearText, isRussian) {
-        when {
-            yearText == "2027" && isRussian -> "Зимний очаг · Год Огненной Козы"
-            yearText == "2027" -> "Winter Hearth · Year of the Fire Goat"
-            isRussian -> "Зимний очаг · Три мира"
-            else -> "Winter Hearth · Three Worlds"
-        }
-    }
-    val skipLabel = if (isRussian) "Пропустить" else "Skip"
+    val subtitleText = stringResource(
+        if (yearText == "2027") {
+            AYMR.strings.winter_intro_subtitle_2027
+        } else {
+            AYMR.strings.winter_intro_subtitle_default
+        },
+    )
+    val skipLabel = stringResource(AYMR.strings.winter_intro_skip)
 
     val interactionSource = remember { MutableInteractionSource() }
 
@@ -358,11 +359,9 @@ fun WinterMidnightOverlay(
                 } else {
                     Icons.AutoMirrored.Outlined.VolumeUp
                 },
-                contentDescription = if (isMuted) {
-                    if (isRussian) "Включить звук" else "Unmute"
-                } else {
-                    if (isRussian) "Выключить звук" else "Mute"
-                },
+                contentDescription = stringResource(
+                    if (isMuted) AYMR.strings.winter_audio_unmute else AYMR.strings.winter_audio_mute,
+                ),
                 tint = TitleGold,
                 modifier = Modifier.size(20.dp),
             )

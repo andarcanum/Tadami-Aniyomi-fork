@@ -26,7 +26,7 @@ class ExtensionCrashGuardTest {
     }
 
     @Test
-    fun `suppresses background exception from registered extension classloader`(): Unit {
+    fun `suppresses background exception from registered extension classloader`() {
         val extLoader = DummyClassLoader()
         val pkgName = "eu.kanade.tachiyomi.extension.pt.wolftoon"
         ExtensionCrashGuard.registerClassLoader(extLoader, pkgName)
@@ -54,7 +54,7 @@ class ExtensionCrashGuardTest {
     }
 
     @Test
-    fun `suppresses background exception via foreign r8 map id`(): Unit {
+    fun `suppresses background exception via foreign r8 map id`() {
         val exception = Exception("URL do script não encontrada no HTML").apply {
             stackTrace = arrayOf(
                 StackTraceElement("x", "invoke", foreignR8MapId, 208),
@@ -78,7 +78,7 @@ class ExtensionCrashGuardTest {
     }
 
     @Test
-    fun `suppresses background LinkageError from extension`(): Unit {
+    fun `suppresses background LinkageError from extension`() {
         val extLoader = DummyClassLoader()
         val pkgName = "eu.kanade.tachiyomi.extension.en.broken"
         ExtensionCrashGuard.registerClassLoader(extLoader, pkgName)
@@ -104,7 +104,7 @@ class ExtensionCrashGuardTest {
     }
 
     @Test
-    fun `never suppresses exception on main thread`(): Unit {
+    fun `never suppresses exception on main thread`() {
         val extLoader = DummyClassLoader()
         ExtensionCrashGuard.registerClassLoader(extLoader, "eu.kanade.tachiyomi.extension.pt.wolftoon")
 
@@ -127,7 +127,7 @@ class ExtensionCrashGuardTest {
     }
 
     @Test
-    fun `never suppresses fatal errors directly or wrapped in cause`(): Unit {
+    fun `never suppresses fatal errors directly or wrapped in cause`() {
         val extLoader = DummyClassLoader()
         ExtensionCrashGuard.registerClassLoader(extLoader, "eu.kanade.tachiyomi.extension.pt.wolftoon")
 
@@ -151,7 +151,7 @@ class ExtensionCrashGuardTest {
     }
 
     @Test
-    fun `never suppresses host app classes`(): Unit {
+    fun `never suppresses host app classes`() {
         val extLoader = DummyClassLoader()
         ExtensionCrashGuard.registerClassLoader(extLoader, "eu.kanade.tachiyomi.extension.pt.wolftoon")
 
@@ -189,7 +189,7 @@ class ExtensionCrashGuardTest {
     }
 
     @Test
-    fun `handles cyclic cause chain safely`(): Unit {
+    fun `handles cyclic cause chain safely`() {
         val extLoader = DummyClassLoader()
         val pkgName = "eu.kanade.tachiyomi.extension.pt.wolftoon"
         ExtensionCrashGuard.registerClassLoader(extLoader, pkgName)

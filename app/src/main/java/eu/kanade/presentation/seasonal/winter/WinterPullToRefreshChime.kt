@@ -38,9 +38,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import kotlinx.coroutines.delay
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlin.math.sin
 
 private const val CHIME_FRAME_INTERVAL_MS = 33L
@@ -126,12 +129,32 @@ fun BoxScope.WinterPullToRefreshChime(
         }
     }
 
-    val gold = Color(0xFFE9C36F)
-    val goldLight = Color(0xFFFFE9B0)
-    val goldDark = Color(0xFF9A7436)
+    val activeTimbre = remember {
+        val raw = runCatching { Injekt.get<UiPreferences>().winterSecretChimeTimbre().get() }.getOrNull()
+        WinterChimeTimbre.fromId(raw)
+    }
+    val gold = when (activeTimbre) {
+        WinterChimeTimbre.CRYSTAL -> Color(0xFFE9C36F)
+        WinterChimeTimbre.BELL -> Color(0xFFF0CF7A)
+        WinterChimeTimbre.HEARTH -> Color(0xFFF2A45A)
+    }
+    val goldLight = when (activeTimbre) {
+        WinterChimeTimbre.CRYSTAL -> Color(0xFFFFE9B0)
+        WinterChimeTimbre.BELL -> Color(0xFFFFF4C8)
+        WinterChimeTimbre.HEARTH -> Color(0xFFFFD8A8)
+    }
+    val goldDark = when (activeTimbre) {
+        WinterChimeTimbre.CRYSTAL -> Color(0xFF9A7436)
+        WinterChimeTimbre.BELL -> Color(0xFF8C6B2C)
+        WinterChimeTimbre.HEARTH -> Color(0xFF8E4D22)
+    }
     val crimson = Color(0xFFB5122B)
     val crimsonDark = Color(0xFF7C0C1C)
-    val glass = Color(0xFFD7ECFF)
+    val glass = when (activeTimbre) {
+        WinterChimeTimbre.CRYSTAL -> Color(0xFFD7ECFF)
+        WinterChimeTimbre.BELL -> Color(0xFFF5EFE0)
+        WinterChimeTimbre.HEARTH -> Color(0xFFFFE6CC)
+    }
     val textMeasurer = rememberTextMeasurer()
     val digitLayouts = remember(textMeasurer) {
         listOf("2", "7").map { digit ->
@@ -169,22 +192,58 @@ fun BoxScope.WinterPullToRefreshChime(
             val rippleValue = ripple.value
             if (rippleValue > 0f && rippleValue < 1f) {
                 val rippleCenter = Offset(cx, 48f * u)
-                val ringRadius = (18f + rippleValue * 22f) * u
-                val ringAlpha = (1f - rippleValue) * 0.5f
-                drawCircle(
-                    color = gold,
-                    radius = ringRadius,
-                    center = rippleCenter,
-                    alpha = ringAlpha,
-                    style = Stroke(width = 1.2f * u),
-                )
-                drawCircle(
-                    color = goldLight,
-                    radius = ringRadius * 0.74f,
-                    center = rippleCenter,
-                    alpha = ringAlpha * 0.6f,
-                    style = Stroke(width = 1f * u),
-                )
+                when (activeTimbre) {
+                    WinterChimeTimbre.CRYSTAL -> {
+                        val ringRadius = (18f + rippleValue * 22f) * u
+                        val ringAlpha = (1f - rippleValue) * 0.55f
+                        drawCircle(
+                            color = glass,
+                            radius = ringRadius,
+                            center = rippleCenter,
+                            alpha = ringAlpha,
+                            style = Stroke(width = 1.2f * u),
+                        )
+                        drawCircle(
+                            color = goldLight,
+                            radius = ringRadius * 0.72f,
+                            center = rippleCenter,
+                            alpha = ringAlpha * 0.65f,
+                            style = Stroke(width = 0.9f * u),
+                        )
+                    }
+                    WinterChimeTimbre.BELL -> {
+                        val slow = rippleValue * rippleValue
+                        val haloR = (16f + rippleValue * 34f) * u
+                        drawCircle(
+                            color = gold,
+                            radius = haloR,
+                            center = rippleCenter,
+                            alpha = (1f - slow) * 0.45f,
+                            style = Stroke(width = 2.0f * u),
+                        )
+                        drawCircle(
+                            color = goldLight,
+                            radius = haloR * 0.62f,
+                            center = rippleCenter,
+                            alpha = (1f - rippleValue) * 0.35f,
+                            style = Stroke(width = 1.2f * u),
+                        )
+                    }
+                    WinterChimeTimbre.HEARTH -> {
+                        val sparkAlpha = (1f - rippleValue) * 0.85f
+                        val angles = floatArrayOf(-1.1f, -0.55f, 0f, 0.55f, 1.1f)
+                        angles.forEachIndexed { i, ang ->
+                            val sx = cx + kotlin.math.sin(ang) * (14f + rippleValue * 26f) * u
+                            val sy = (48f - rippleValue * (22f + (i % 3) * 8f)) * u
+                            drawCircle(
+                                color = if (i % 2 == 0) Color(0xFFFFB25A) else goldLight,
+                                radius = (2.2f - rippleValue * 1.1f).coerceAtLeast(0.6f) * u,
+                                center = Offset(sx, sy),
+                                alpha = sparkAlpha,
+                            )
+                        }
+                    }
+                }
             }
 
             val anchorY = 6f * u

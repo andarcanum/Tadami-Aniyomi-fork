@@ -425,7 +425,8 @@ class NovelDownloadManagerTest {
 
             imageStore.hasUrl("https://cdn.example.com/ill1.png") shouldBe true
             manager.getDownloadCount(novel) shouldBe 1
-            manager.getDownloadSize(novel) shouldBe html.toByteArray(Charsets.UTF_8).size.toLong() + imgBytes.size.toLong()
+            manager.getDownloadSize(novel) shouldBe
+                html.toByteArray(Charsets.UTF_8).size.toLong() + imgBytes.size.toLong()
         }
     }
 
@@ -456,7 +457,9 @@ class NovelDownloadManagerTest {
             val validBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 1)
             val manager = createManager(
                 source = source,
-                chapterText = """<p>Story</p><img src="https://cdn.example.com/good.jpg" /><img src="https://cdn.example.com/broken.jpg" />""",
+                chapterText = "<p>Story</p>" +
+                    """<img src="https://cdn.example.com/good.jpg" />""" +
+                    """<img src="https://cdn.example.com/broken.jpg" />""",
                 imageStore = imageStore,
                 httpImageFetcher = { url, _ ->
                     if (url.endsWith("good.jpg")) FetchedChapterImage(validBytes, "image/jpeg") else null

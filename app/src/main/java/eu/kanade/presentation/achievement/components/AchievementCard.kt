@@ -249,24 +249,30 @@ fun AchievementCard(
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    verticalAlignment = Alignment.Top,
                 ) {
                     Text(
                         text = displayName,
                         color = if (customIsUnlocked) colors.textPrimary else colors.textSecondary.copy(alpha = 0.8f),
                         fontSize = 15.sp,
+                        lineHeight = 19.sp,
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
 
                     // Points Reward
                     if (points > 0) {
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "+$points XP",
-                            color = if (customIsUnlocked) colors.accent else colors.textSecondary.copy(alpha = 0.5f),
+                            color = if (customIsUnlocked) colors.accent else colors.textSecondary.copy(alpha = 0.72f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(top = 2.dp),
                         )
                     }
                 }
@@ -277,9 +283,15 @@ fun AchievementCard(
                 if (!displayDesc.isNullOrBlank()) {
                     Text(
                         text = displayDesc,
-                        color = colors.textSecondary.copy(alpha = if (customIsUnlocked) 0.8f else 0.5f),
+                        color = if (customIsUnlocked) {
+                            colors.textSecondary
+                        } else {
+                            colors.textSecondary.copy(
+                                alpha = 0.76f,
+                            )
+                        },
                         fontSize = 12.sp,
-                        maxLines = 2,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                         lineHeight = 16.sp,
                     )
@@ -400,14 +412,14 @@ private fun ThinNeonProgressBar(
         ) {
             Text(
                 text = stringResource(AYMR.strings.achievement_progress_label),
-                color = colors.textSecondary.copy(alpha = 0.4f),
+                color = colors.textSecondary.copy(alpha = 0.72f),
                 fontSize = 8.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.5.sp,
             )
             Text(
                 text = "$progress/$threshold",
-                color = colors.textSecondary.copy(alpha = 0.6f),
+                color = colors.textSecondary.copy(alpha = 0.86f),
                 fontSize = 9.sp,
                 fontWeight = FontWeight.SemiBold,
             )

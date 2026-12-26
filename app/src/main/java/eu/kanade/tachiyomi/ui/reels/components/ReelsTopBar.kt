@@ -1431,7 +1431,10 @@ private fun ReelsMoreMenu(
             } else {
                 tracks.selectedText?.let { track ->
                     if (track.isFallbackLabel) {
-                        stringResource(MR.strings.reels_track_fallback, track.label.toIntOrNull() ?: track.fallbackIndex)
+                        stringResource(
+                            MR.strings.reels_track_fallback,
+                            track.label.toIntOrNull() ?: track.fallbackIndex,
+                        )
                     } else {
                         track.label
                     }

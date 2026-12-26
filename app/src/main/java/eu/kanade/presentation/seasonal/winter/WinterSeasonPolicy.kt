@@ -25,8 +25,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.tadami.aurora.BuildConfig
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.AppTheme
+import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.util.collectAsState
 import java.security.SecureRandom
 import java.time.LocalDate
@@ -434,7 +436,7 @@ fun resolveWinterEventPhase(date: LocalDate, debugOverride: String = "AUTO"): Wi
  */
 fun canUnsealWinterEnvelope(date: LocalDate, debugOverride: String = "AUTO"): Boolean {
     return when (debugOverride.trim().uppercase(Locale.ROOT)) {
-        "ACT2_MIDNIGHT", "ACT3", "THAW_50" -> true
+        "ACT2_MIDNIGHT", "ACT3", "THAW_50", "FAREWELL" -> true
         "ACT1", "ACT2", "OFF" -> false
         else -> isWithinWinterEdition1Window(date) && date.month == Month.JANUARY && date.dayOfMonth in 1..14
     }
@@ -445,7 +447,7 @@ fun canUnsealWinterEnvelope(date: LocalDate, debugOverride: String = "AUTO"): Bo
  */
 fun isWashiDateUnlocked(date: LocalDate, debugOverride: String = "AUTO"): Boolean {
     return when (debugOverride.trim().uppercase(Locale.ROOT)) {
-        "ACT2", "ACT2_MIDNIGHT", "ACT3", "THAW_50" -> true
+        "ACT2", "ACT2_MIDNIGHT", "ACT3", "THAW_50", "FAREWELL" -> true
         "ACT1", "OFF" -> false
         else -> isWithinWinterEdition1Window(date) && (
             (date.month == Month.DECEMBER && date.dayOfMonth >= 25) ||
@@ -519,7 +521,7 @@ fun resolveWinterAct(date: LocalDate, debugOverride: String = "AUTO"): WinterAct
     when (debugOverride.trim().uppercase(Locale.ROOT)) {
         "ACT1" -> return WinterAct.ACT1_ANTICIPATION
         "ACT2", "ACT2_MIDNIGHT" -> return WinterAct.ACT2_NEW_YEARS_EVE
-        "ACT3", "THAW_50" -> return WinterAct.ACT3_HOLIDAYS
+        "ACT3", "THAW_50", "FAREWELL" -> return WinterAct.ACT3_HOLIDAYS
         "OFF" -> return WinterAct.OFF
     }
     if (!isWithinWinterEdition1Window(date)) return WinterAct.OFF
@@ -531,6 +533,20 @@ fun resolveWinterAct(date: LocalDate, debugOverride: String = "AUTO"): WinterAct
         date.month == Month.JANUARY && day in 3..14 -> WinterAct.ACT3_HOLIDAYS
         else -> WinterAct.OFF
     }
+}
+
+/**
+ * Returns true during the farewell nights of Winter Edition I (Jan 13–14)
+ * when Ded Moroz & Snegurochka depart and only the Last Ember brazier remains.
+ */
+fun isWinterFarewellDays(date: LocalDate, debugOverride: String = "AUTO"): Boolean {
+    when (debugOverride.trim().uppercase(Locale.ROOT)) {
+        "FAREWELL" -> return true
+        "ACT1", "ACT2", "ACT2_MIDNIGHT", "ACT3", "THAW_50", "OFF" -> return false
+    }
+    return isWithinWinterEdition1Window(date) &&
+        date.month == Month.JANUARY &&
+        date.dayOfMonth in 13..14
 }
 
 /**
@@ -687,7 +703,9 @@ fun resolveNengajoDraw(
         stats.hasMarathonBadge || stats.marathonDayCount >= 15 -> NengajoEdition.SHRINE_BELL to OmikujiRarity.DAIKICHI
         stats.titlesCount >= 50 -> NengajoEdition.FUJI_DAWN to OmikujiRarity.DAIKICHI
         stats.chaptersAndEpisodes >= 30 && stats.mangaPct >= 60 -> NengajoEdition.KOTATSU_CAT to OmikujiRarity.CHUKICHI
-        stats.chaptersAndEpisodes >= 30 && stats.animePct >= 60 -> NengajoEdition.PAPER_LANTERN to OmikujiRarity.CHUKICHI
+        stats.chaptersAndEpisodes >= 30 && stats.animePct >= 60 ->
+            NengajoEdition.PAPER_LANTERN to
+                OmikujiRarity.CHUKICHI
         stats.chaptersAndEpisodes >= 30 && stats.novelPct >= 60 -> NengajoEdition.LIBRARY_SNOW to OmikujiRarity.CHUKICHI
         else -> null
     }
@@ -813,7 +831,8 @@ fun rememberWinterSeasonState(
                     Intent.ACTION_DATE_CHANGED,
                     Intent.ACTION_TIME_CHANGED,
                     Intent.ACTION_TIMEZONE_CHANGED,
-                    Intent.ACTION_TIME_TICK -> {
+                    Intent.ACTION_TIME_TICK,
+                    -> {
                         autoTimeEnabled = isDeviceAutoTimeEnabled(context)
                         today = LocalDate.now()
                         hourOfDay = LocalTime.now().hour
@@ -957,480 +976,152 @@ data class WinterBilingualLine(
  */
 object WinterCopyCatalog {
 
-    private val omikujiFortunesByRarity: Map<OmikujiRarity, List<WinterBilingualLine>> = mapOf(
+    private val omikujiFortuneResByRarity: Map<OmikujiRarity, List<StringResource>> = mapOf(
         OmikujiRarity.SHOKICHI to listOf(
-            WinterBilingualLine(
-                ru = "Короткая глава перед сном неожиданно подарит лучшее настроение за всю неделю.",
-                en = "A short chapter before bed will unexpectedly lift your mood more than anything else this week.",
-            ),
-            WinterBilingualLine(
-                ru = "Старая закладка из «На потом» наконец дождётся своего вечера — и не разочарует.",
-                en = "An old bookmark from your later pile will finally get its evening — and it won't disappoint.",
-            ),
-            WinterBilingualLine(
-                ru = "В январе найдётся редкий спокойный вечер, " +
-                    "когда никуда не надо спешить и можно читать до полуночи.",
-                en = "January will bring a rare quiet evening when there is nowhere to rush " +
-                    "and you can read until midnight.",
-            ),
-            WinterBilingualLine(
-                ru = "Случайная обложка в ленте откроет автора, к которому захочется возвращаться.",
-                en = "A random cover in your feed will introduce an author you will want to return to.",
-            ),
-            WinterBilingualLine(
-                ru = "Одна неспешная серия за кружкой чая восстановит силы лучше длинных выходных.",
-                en = "One unhurried episode over a cup of tea will restore you better than a long weekend.",
-            ),
-            WinterBilingualLine(
-                ru = "В холодный день случайно найдётся короткий ваншот, который согреет до самого вечера.",
-                en = "On a cold day a short one-shot will turn up and keep you warm until evening.",
-            ),
-            WinterBilingualLine(
-                ru = "Даже десять минут чтения в дороге сегодня подарят неожиданно яркую сцену.",
-                en = "Even ten minutes of reading on the commute today will give you an unexpectedly vivid scene.",
-            ),
-            WinterBilingualLine(
-                ru = "Любимый второстепенный герой наконец получит свою лучшую реплику.",
-                en = "A favorite side character will finally get their best line.",
-            ),
-            WinterBilingualLine(
-                ru = "Тихий саундтрек из одной серии останется с вами на весь следующий день.",
-                en = "A quiet soundtrack from one episode will stay with you through all of tomorrow.",
-            ),
-            WinterBilingualLine(
-                ru = "Утреннее кофе и две главы без уведомлений зададут самый правильный ритм дня.",
-                en = "Morning coffee and two chapters without notifications will set the right rhythm for the day.",
-            ),
-            WinterBilingualLine(
-                ru = "Случайная пауза в дороге подарит именно ту сцену, о которой думаешь весь вечер.",
-                en = "A quiet pause on the road will hand you the scene you keep thinking about all evening.",
-            ),
-            WinterBilingualLine(
-                ru = "Длинная арка покажется короткой, если читать её по одной главе с горячим чаем.",
-                en = "A long arc feels short when you savor it one chapter at a time with hot tea.",
-            ),
-            WinterBilingualLine(
-                ru = "Снегопад за окном и выключенный звук превратят обычный вторник в уютный праздник.",
-                en = "Snow at the window and muted pings will turn an ordinary Tuesday into a cozy holiday.",
-            ),
-            WinterBilingualLine(
-                ru = "Забытая OVA в списке напомнит, почему ты когда-то полюбил этот мир.",
-                en = "A forgotten OVA on your list will remind you why you fell for that world in the first place.",
-            ),
-            WinterBilingualLine(
-                ru = "Неожиданный кадр без диалогов скажет больше целого монолога.",
-                en = "An unexpected wordless frame will say more than an entire monologue.",
-            ),
-            WinterBilingualLine(
-                ru = "Тёплый свет лампы и тихая глава помогут отпустить усталость тяжёлой недели.",
-                en = "Warm lamplight and one quiet chapter will help you set down a heavy week.",
-            ),
-            WinterBilingualLine(
-                ru = "Первые пять страниц новой книги мгновенно решат, чем занять субботний вечер.",
-                en = "The first five pages of a new book will instantly decide your Saturday evening.",
-            ),
-            WinterBilingualLine(
-                ru = "В плейлисте вдруг всплывёт опенинг, который поднимет настроение с первых нот.",
-                en = "An old opening theme will shuffle up and lift your mood from its very first notes.",
-            ),
-            WinterBilingualLine(
-                ru = "Сегодня идеально перечитать любимый том с самого первого разворота.",
-                en = "Today is made for reopening a favorite volume from its very first spread.",
-            ),
-            WinterBilingualLine(
-                ru = "Тихий финал арки оставит после себя лёгкую улыбку и покой.",
-                en = "A gentle arc finale will leave behind a soft smile and a sense of calm.",
-            ),
+            AYMR.strings.winter_omikuji_shokichi_01,
+            AYMR.strings.winter_omikuji_shokichi_02,
+            AYMR.strings.winter_omikuji_shokichi_03,
+            AYMR.strings.winter_omikuji_shokichi_04,
+            AYMR.strings.winter_omikuji_shokichi_05,
+            AYMR.strings.winter_omikuji_shokichi_06,
+            AYMR.strings.winter_omikuji_shokichi_07,
+            AYMR.strings.winter_omikuji_shokichi_08,
+            AYMR.strings.winter_omikuji_shokichi_09,
+            AYMR.strings.winter_omikuji_shokichi_10,
+            AYMR.strings.winter_omikuji_shokichi_11,
+            AYMR.strings.winter_omikuji_shokichi_12,
+            AYMR.strings.winter_omikuji_shokichi_13,
+            AYMR.strings.winter_omikuji_shokichi_14,
+            AYMR.strings.winter_omikuji_shokichi_15,
+            AYMR.strings.winter_omikuji_shokichi_16,
+            AYMR.strings.winter_omikuji_shokichi_17,
+            AYMR.strings.winter_omikuji_shokichi_18,
+            AYMR.strings.winter_omikuji_shokichi_19,
+            AYMR.strings.winter_omikuji_shokichi_20,
         ),
         OmikujiRarity.KICHI to listOf(
-            WinterBilingualLine(
-                ru = "Долгожданное продолжение выйдет быстрее, чем закончится ваш зимний чай.",
-                en = "A long-awaited continuation will arrive sooner than your winter tea runs out.",
-            ),
-            WinterBilingualLine(
-                ru = "Арки, которые вы начнёте этой зимой, сложатся цельно — без клиффхэнгера на полуслове.",
-                en = "The arcs you begin this winter will come together whole — no cliffhangers cut off mid-sentence.",
-            ),
-            WinterBilingualLine(
-                ru = "Очередь отложенных томов поредеет с настоящим удовольствием, а не из чувства долга.",
-                en = "Your pile of postponed volumes will shrink with real pleasure, not out of duty.",
-            ),
-            WinterBilingualLine(
-                ru = "В ближайшем обновлении ленты попадётся именно тот жанр, которого не хватало.",
-                en = "The next feed refresh will bring the exact genre you have been missing.",
-            ),
-            WinterBilingualLine(
-                ru = "Идеальный вечер для марафона сложится сам — достаточно открыть первую главу.",
-                en = "The perfect binge evening will come together by itself — just open the first chapter.",
-            ),
-            WinterBilingualLine(
-                ru = "Начав первую серию «просто глянуть», вы незаметно пролетите три подряд.",
-                en = "Starting episode one just to take a peek will smoothly carry you through three in a row.",
-            ),
-            WinterBilingualLine(
-                ru = "Переводчик поймает тон автора настолько точно, что каждую фразу захочется перечитать.",
-                en = "The translator will catch the author's tone so well you will want to reread every line.",
-            ),
-            WinterBilingualLine(
-                ru = "Случайный совет из комментариев приведёт к уютному тайтлу на всю неделю.",
-                en = "A stray comment recommendation will lead you to a cozy title for the whole week.",
-            ),
-            WinterBilingualLine(
-                ru = "Старый любимый роман раскроется по-новому, если вернуться к его первым страницам.",
-                en = "An old favorite novel will reveal a new layer when you revisit its opening pages.",
-            ),
-            WinterBilingualLine(
-                ru = "За окном задержится снег — идеальный повод не вылезать из-под пледа ещё пару глав.",
-                en = "The snow outside will linger — a fine excuse to stay under the blanket for two more chapters.",
-            ),
-            WinterBilingualLine(
-                ru = "Новый сезон принесёт историю с живыми героями, которых сразу хочется понять.",
-                en = "The new season will bring living, flawed characters you instantly want to understand.",
-            ),
-            WinterBilingualLine(
-                ru = "Иногда лучший план на выходной — не спешить, заварить какао и дочитать том.",
-                en = "Sometimes the best weekend plan is simple: slow down, make cocoa, and finish the volume.",
-            ),
-            WinterBilingualLine(
-                ru = "Уютная манга про будни внезапно окажется глубже громких экшен-новинок.",
-                en = "A quiet slice-of-life manga will turn out deeper than the loudest action premiere.",
-            ),
-            WinterBilingualLine(
-                ru = "Две истории из разных жанров неожиданно идеально дополнят друг друга.",
-                en = "Two titles from opposite genres will unexpectedly balance each other like tea and sweets.",
-            ),
-            WinterBilingualLine(
-                ru = "Прочтение на одном дыхании вернёт то самое детское чувство чуда от историй.",
-                en = "One breathless reading session will bring back that childhood sense of wonder.",
-            ),
-            WinterBilingualLine(
-                ru = "Вторая половина романа разгонится так, что закладка перестанет успевать за тобой.",
-                en = "The second half of the novel will pick up so fast your bookmark can barely keep pace.",
-            ),
-            WinterBilingualLine(
-                ru = "Лёгкая комедийная глава вовремя спасёт даже самый пасмурный зимний день.",
-                en = "A sharp comedy chapter will arrive just in time to save a gray winter afternoon.",
-            ),
-            WinterBilingualLine(
-                ru = "Первая прочитанная глава января задаст тёплое настроение до самой весны.",
-                en = "Your first chapter of January will keep a warm tone all the way until spring.",
-            ),
-            WinterBilingualLine(
-                ru = "В старой библиотеке найдётся недооценённая жемчужина, о которой редко говорят.",
-                en = "An underrated gem nobody talks about is waiting quietly in your backlog.",
-            ),
-            WinterBilingualLine(
-                ru = "Каждая отложенная серия дождётся момента, когда она зазвучит идеально.",
-                en = "Every paused episode is waiting for the exact evening when it will hit just right.",
-            ),
+            AYMR.strings.winter_omikuji_kichi_01,
+            AYMR.strings.winter_omikuji_kichi_02,
+            AYMR.strings.winter_omikuji_kichi_03,
+            AYMR.strings.winter_omikuji_kichi_04,
+            AYMR.strings.winter_omikuji_kichi_05,
+            AYMR.strings.winter_omikuji_kichi_06,
+            AYMR.strings.winter_omikuji_kichi_07,
+            AYMR.strings.winter_omikuji_kichi_08,
+            AYMR.strings.winter_omikuji_kichi_09,
+            AYMR.strings.winter_omikuji_kichi_10,
+            AYMR.strings.winter_omikuji_kichi_11,
+            AYMR.strings.winter_omikuji_kichi_12,
+            AYMR.strings.winter_omikuji_kichi_13,
+            AYMR.strings.winter_omikuji_kichi_14,
+            AYMR.strings.winter_omikuji_kichi_15,
+            AYMR.strings.winter_omikuji_kichi_16,
+            AYMR.strings.winter_omikuji_kichi_17,
+            AYMR.strings.winter_omikuji_kichi_18,
+            AYMR.strings.winter_omikuji_kichi_19,
+            AYMR.strings.winter_omikuji_kichi_20,
         ),
         OmikujiRarity.CHUKICHI to listOf(
-            WinterBilingualLine(
-                ru = "Тот самый толстый том из «На потом» пролетит на одном дыхании — смело беритесь за него.",
-                en = "That thick volume from your later pile will fly by in one breath — go ahead and start it.",
-            ),
-            WinterBilingualLine(
-                ru = "В 2027-м встретится дуэт героев, ради диалогов которых захочется перечитать арку дважды.",
-                en = "In 2027 you will meet a duo of heroes whose dialogue makes you reread the arc twice.",
-            ),
-            WinterBilingualLine(
-                ru = "Любимая студия и переводчики порадуют релизами точно в срок, без внезапных хиатусов.",
-                en = "Your favorite studio and translators will deliver right on time, without sudden hiatuses.",
-            ),
-            WinterBilingualLine(
-                ru = "Тайтл, который казался лёгким онгоингом на вечер, окажется главной находкой этой зимы.",
-                en = "A title that looked like a light evening ongoing will turn out to be this winter's best find.",
-            ),
-            WinterBilingualLine(
-                ru = "За один зимний марафон соберётся личная тройка историй, которую захочется советовать друзьям.",
-                en = "One winter binge will leave you with a personal top three you will want to recommend to friends.",
-            ),
-            WinterBilingualLine(
-                ru = "В этом году вы впервые откроете для себя жанр, который раньше спокойно обходили стороной.",
-                en = "This year you will discover a genre you used to walk right past without a glance.",
-            ),
-            WinterBilingualLine(
-                ru = "Одну из зимних сцен вы сохраните в закладках и будете пересматривать ради самой атмосферы.",
-                en = "You will bookmark one winter scene just to replay it for the atmosphere alone.",
-            ),
-            WinterBilingualLine(
-                ru = "Книга и экранизация наконец совпадут так удачно, что не захочется спорить, что лучше.",
-                en = "Book and adaptation will finally align so well you will not care to argue which is better.",
-            ),
-            WinterBilingualLine(
-                ru = "Ваша серия дней чтения вырастет легко и естественно — просто потому, что истории будут тянуть.",
-                en = "Your reading streak will grow effortlessly simply because the stories keep pulling you back.",
-            ),
-            WinterBilingualLine(
-                ru = "В середине зимы найдётся автор, чья полка займёт целый вечер и не отпустит до рассвета.",
-                en = "Midwinter will bring an author whose shelf steals an entire evening right up to dawn.",
-            ),
-            WinterBilingualLine(
-                ru = "Одинокая ночная глава станет началом большой саги, которая протянется на весь год.",
-                en = "A single late-night chapter will spark a sweeping saga that carries you all year.",
-            ),
-            WinterBilingualLine(
-                ru = "Один кадр под дождём или снегом запомнится надолго сильнее длинных битв.",
-                en = "One quiet shot in rain or snow will stay with you longer than a dozen grand battles.",
-            ),
-            WinterBilingualLine(
-                ru = "В этом году ты поймаешь момент, когда финал и начало идеально замыкаются в круг.",
-                en = "This year you will catch that rare story whose ending echoes its very first page.",
-            ),
-            WinterBilingualLine(
-                ru = "Уютный онгоинг раз в неделю станет самым приятным ритуалом этого сезона.",
-                en = "One cozy weekly airing will become the calmest ritual on your calendar.",
-            ),
-            WinterBilingualLine(
-                ru = "Давний автор, которого ты любил, выпустит главу в своей лучшей форме.",
-                en = "A favorite author will drop a new chapter clearly written at the peak of their craft.",
-            ),
-            WinterBilingualLine(
-                ru = "Случайная цитата из ранобэ попадёт точно в твоё настроение и останется в заметках.",
-                en = "A stray line from a light novel will match your mood and earn a permanent note.",
-            ),
-            WinterBilingualLine(
-                ru = "Сборка из трёх коротких серий заменит большой фильм в самый спокойный вечер.",
-                en = "Three tightly written episodes will feel richer than a full feature film tonight.",
-            ),
-            WinterBilingualLine(
-                ru = "Мир, казавшийся слишком большим, вдруг раскроется и станет по-настоящему родным.",
-                en = "A world that looked intimidatingly vast will open up and suddenly feel like home.",
-            ),
-            WinterBilingualLine(
-                ru = "Надёжный вкус не подведёт: первая же наугад открытая обложка окажется удачей.",
-                en = "Trust your instincts: even a blind cover pick will turn out to be a lucky find.",
-            ),
-            WinterBilingualLine(
-                ru = "После этой зимы список «любимое на все времена» точно пополнится.",
-                en = "By the end of winter, your all-time favorites shelf will gain a new resident.",
-            ),
+            AYMR.strings.winter_omikuji_chukichi_01,
+            AYMR.strings.winter_omikuji_chukichi_02,
+            AYMR.strings.winter_omikuji_chukichi_03,
+            AYMR.strings.winter_omikuji_chukichi_04,
+            AYMR.strings.winter_omikuji_chukichi_05,
+            AYMR.strings.winter_omikuji_chukichi_06,
+            AYMR.strings.winter_omikuji_chukichi_07,
+            AYMR.strings.winter_omikuji_chukichi_08,
+            AYMR.strings.winter_omikuji_chukichi_09,
+            AYMR.strings.winter_omikuji_chukichi_10,
+            AYMR.strings.winter_omikuji_chukichi_11,
+            AYMR.strings.winter_omikuji_chukichi_12,
+            AYMR.strings.winter_omikuji_chukichi_13,
+            AYMR.strings.winter_omikuji_chukichi_14,
+            AYMR.strings.winter_omikuji_chukichi_15,
+            AYMR.strings.winter_omikuji_chukichi_16,
+            AYMR.strings.winter_omikuji_chukichi_17,
+            AYMR.strings.winter_omikuji_chukichi_18,
+            AYMR.strings.winter_omikuji_chukichi_19,
+            AYMR.strings.winter_omikuji_chukichi_20,
         ),
         OmikujiRarity.DAIKICHI to listOf(
-            WinterBilingualLine(
-                ru = "В 2027-м найдётся история, после финала которой захочется пять минут просто смотреть в потолок.",
-                en = "In 2027 you will find a story that leaves you staring at the ceiling " +
-                    "for five minutes after the ending.",
-            ),
-            WinterBilingualLine(
-                ru = "Незавершённые саги, которых вы ждали годами, получат достойную развязку без спешки.",
-                en = "Unfinished sagas you have awaited for years will receive a worthy, unhurried conclusion.",
-            ),
-            WinterBilingualLine(
-                ru = "Вас ждёт книга или сериал, после которых неделю не захочется открывать ничего другого.",
-                en = "A book or series awaits that will make you want to open nothing else for a week.",
-            ),
-            WinterBilingualLine(
-                ru = "Счастливый ритм года: вдохновение читать и смотреть не угаснет ни в будни, ни в зимнюю полночь.",
-                en = "A happy rhythm for the year: the urge to read and watch will not fade " +
-                    "on weekdays or at winter midnight.",
-            ),
-            WinterBilingualLine(
-                ru = "Вам достанется та самая редкая арка, где каждая мелочь из первой главы выстрелит в финале.",
-                en = "You are in for that rare arc where every small detail from chapter one pays off at the end.",
-            ),
-            WinterBilingualLine(
-                ru = "Случайное открытие этой весны станет вашим главным советом на весь следующий год.",
-                en = "A chance discovery this spring will become your signature recommendation all year long.",
-            ),
-            WinterBilingualLine(
-                ru = "Три вечера подряд окажутся настолько уютными, что зима запомнится как лучший сезон года.",
-                en = "Three evenings in a row will feel so warm that winter will linger as the best season of the year.",
-            ),
-            WinterBilingualLine(
-                ru = "На вашем пути встретится история с тем самым миром, из которого не хочется уезжать.",
-                en = "A story waits ahead with the kind of world you never want to pack up and leave.",
-            ),
-            WinterBilingualLine(
-                ru = "Даже давний недочитанный тайтл вернётся в нужный момент и окажется настоящим сокровищем.",
-                en = "Even a long-paused title will return at the right moment and prove to be a real treasure.",
-            ),
-            WinterBilingualLine(
-                ru = "Ожидание новых глав станет не испытанием, а приятным еженедельным праздником.",
-                en = "Waiting for new chapters will stop feeling like a test and become a warm weekly ritual.",
-            ),
-            WinterBilingualLine(
-                ru = "Этой зимой случится та редкая история, о которой хочется молча думать на прогулке.",
-                en = "This winter holds a rare story you will keep replaying silently on evening walks.",
-            ),
-            WinterBilingualLine(
-                ru = "Большой сюжет без лишней воды подарит чистый восторг от первой до последней страницы.",
-                en = "A tightly crafted epic with zero filler will thrill you from first page to last.",
-            ),
-            WinterBilingualLine(
-                ru = "Сразу два любимых тайтла получат яркое продолжение, достойное оригинала.",
-                en = "Two longtime favorites will receive continuations that honor every page of the source.",
-            ),
-            WinterBilingualLine(
-                ru = "В тихий вечер откроется история, которая тонко попадёт в то, что ты искал весь год.",
-                en = "On a quiet night, a story will speak directly to what you have been seeking all year.",
-            ),
-            WinterBilingualLine(
-                ru = "Герои, с которыми ты познакомишься в этом году, будут ощущаться как старые друзья.",
-                en = "The characters you meet this year will linger like old friends long after the credits.",
-            ),
-            WinterBilingualLine(
-                ru = "Один смелый поворот в середине арки заставит улыбнуться и аплодировать автору.",
-                en = "One fearless mid-arc twist will make you grin and tip your hat to the writer.",
-            ),
-            WinterBilingualLine(
-                ru = "Ночь перед выходным сложится идеально: тихий дом, любимый тайтл и ноль спешки.",
-                en = "A weekend eve will align perfectly: quiet room, favorite series, zero hurry.",
-            ),
-            WinterBilingualLine(
-                ru = "То, что давно пылилось в «Планирую», внезапно окажется лучшим открытием квартала.",
-                en = "Something dusty in your plan-to-read list will turn into the discovery of the quarter.",
-            ),
-            WinterBilingualLine(
-                ru = "Режиссёрская работа в одном сериале заставит ставить на паузу ради красоты кадров.",
-                en = "One series' direction will have you pausing just to admire the framing.",
-            ),
-            WinterBilingualLine(
-                ru = "Этот год щедр на живые диалоги, тонкий юмор и по-настоящему тёплые финалы.",
-                en = "This year will be generous with sharp dialogue, dry wit, and genuinely warm endings.",
-            ),
+            AYMR.strings.winter_omikuji_daikichi_01,
+            AYMR.strings.winter_omikuji_daikichi_02,
+            AYMR.strings.winter_omikuji_daikichi_03,
+            AYMR.strings.winter_omikuji_daikichi_04,
+            AYMR.strings.winter_omikuji_daikichi_05,
+            AYMR.strings.winter_omikuji_daikichi_06,
+            AYMR.strings.winter_omikuji_daikichi_07,
+            AYMR.strings.winter_omikuji_daikichi_08,
+            AYMR.strings.winter_omikuji_daikichi_09,
+            AYMR.strings.winter_omikuji_daikichi_10,
+            AYMR.strings.winter_omikuji_daikichi_11,
+            AYMR.strings.winter_omikuji_daikichi_12,
+            AYMR.strings.winter_omikuji_daikichi_13,
+            AYMR.strings.winter_omikuji_daikichi_14,
+            AYMR.strings.winter_omikuji_daikichi_15,
+            AYMR.strings.winter_omikuji_daikichi_16,
+            AYMR.strings.winter_omikuji_daikichi_17,
+            AYMR.strings.winter_omikuji_daikichi_18,
+            AYMR.strings.winter_omikuji_daikichi_19,
+            AYMR.strings.winter_omikuji_daikichi_20,
         ),
         OmikujiRarity.DAIDAIKICHI to listOf(
-            WinterBilingualLine(
-                ru = "Редкий год без проходных историй: почти каждый выбранный тайтл попадёт точно в настроение.",
-                en = "A rare year without filler stories: nearly every title you pick will hit the right mood.",
-            ),
-            WinterBilingualLine(
-                ru = "Вас ждёт финал, после которого не останется ни одного «а вот если бы» — только тихий восторг.",
-                en = "An ending awaits that leaves no what-ifs behind — only quiet delight.",
-            ),
-            WinterBilingualLine(
-                ru = "Старые любимые миры и неожиданные новинки сложатся в самую сильную коллекцию за всё время.",
-                en = "Old favorite worlds and unexpected new releases will add up to your strongest collection yet.",
-            ),
-            WinterBilingualLine(
-                ru = "Год, когда и манга, и аниме, и ранобэ подарят по одной истории на всю жизнь.",
-                en = "A year where manga, anime, and light novels each hand you a story worth keeping for life.",
-            ),
-            WinterBilingualLine(
-                ru = "Редкая удача коллекционера: вы найдёте шедевр ещё до того, как о нём заговорят все вокруг.",
-                en = "A collector's rare luck: you will uncover a masterpiece before everyone else hears of it.",
-            ),
-            WinterBilingualLine(
-                ru = "Каждая большая экранизация, которой вы ждали, оправдает веру с первых же кадров.",
-                en = "Every major adaptation you waited for will earn your trust from its very first frames.",
-            ),
-            WinterBilingualLine(
-                ru = "В вашей библиотеке появится та самая «главная книга года», к которой хочется вести друзей.",
-                en = "Your library will gain that one defining book of the year you want every friend to read.",
-            ),
-            WinterBilingualLine(
-                ru = "Идеальный баланс: достаточно тишины для длинных глав и достаточно искры для новых открытий.",
-                en = "Ideal balance: enough quiet for long chapters and enough spark for fresh discoveries.",
-            ),
-            WinterBilingualLine(
-                ru = "То, что вы начнёте в январе, через двенадцать месяцев станет вашим самым тёплым воспоминанием.",
-                en = "What you begin in January will become your warmest memory twelve months from now.",
-            ),
-            WinterBilingualLine(
-                ru = "Золотая полоса читателя: ни одного разочарования в закладках и сплошное удовольствие от пути.",
-                en = "A golden run for any reader: zero disappointments in your bookmarks and pure joy along the way.",
-            ),
-            WinterBilingualLine(
-                ru = "Год Огненной Козы откроет дверь к истории, которую ты будешь помнить через десять лет.",
-                en = "The Year of the Fire Goat will open a story you still remember vividly ten years from now.",
-            ),
-            WinterBilingualLine(
-                ru = "Каждая большая арка сложится как симфония: ни одной фальшивой ноты до самых титров.",
-                en = "Every grand arc will play like a symphony — not a single false note before the credits.",
-            ),
-            WinterBilingualLine(
-                ru = "В твой список попадёт редкий бриллиант, ради которого захочется выучить имя автора.",
-                en = "A rare diamond is heading to your list — the kind that makes you memorize the author.",
-            ),
-            WinterBilingualLine(
-                ru = "Весь 2027-й будет наполнен тем самым чувством «ещё одну главу — и точно спать».",
-                en = "All of 2027 will glow with that sweetest promise: just one more chapter, then sleep.",
-            ),
-            WinterBilingualLine(
-                ru = "Даже самые смелые ожидания от новинок этого года окажутся ниже настоящей планки.",
-                en = "Even your highest hopes for this year's premieres will fall short of how good they are.",
-            ),
-            WinterBilingualLine(
-                ru = "Ты застанешь рождение новой классики вживую — от самой первой серии и главы.",
-                en = "You will witness the birth of a new classic in real time, from episode one.",
-            ),
-            WinterBilingualLine(
-                ru = "На каждой полке найдётся своя жемчужина: для смеха, для тишины и для больших чувств.",
-                en = "Every shelf will hold a gem: one for laughter, one for quiet, one for big feelings.",
-            ),
-            WinterBilingualLine(
-                ru = "Вдохновение от прочитанного перельётся в реальную жизнь и принесёт яркие перемены.",
-                en = "The spark from what you read will spill into real life and brighten your year.",
-            ),
-            WinterBilingualLine(
-                ru = "Самая светлая открытка года: все главные финалы принесут тепло и чувство полноты.",
-                en = "Brightest card of the year: every major finale will leave warmth and quiet closure.",
-            ),
-            WinterBilingualLine(
-                ru = "Двенадцать месяцев невероятных миров, честных историй и безупречного времени на них.",
-                en = "Twelve months of unforgettable worlds, honest stories, and unhurried time for them.",
-            ),
+            AYMR.strings.winter_omikuji_daidaikichi_01,
+            AYMR.strings.winter_omikuji_daidaikichi_02,
+            AYMR.strings.winter_omikuji_daidaikichi_03,
+            AYMR.strings.winter_omikuji_daidaikichi_04,
+            AYMR.strings.winter_omikuji_daidaikichi_05,
+            AYMR.strings.winter_omikuji_daidaikichi_06,
+            AYMR.strings.winter_omikuji_daidaikichi_07,
+            AYMR.strings.winter_omikuji_daidaikichi_08,
+            AYMR.strings.winter_omikuji_daidaikichi_09,
+            AYMR.strings.winter_omikuji_daidaikichi_10,
+            AYMR.strings.winter_omikuji_daidaikichi_11,
+            AYMR.strings.winter_omikuji_daidaikichi_12,
+            AYMR.strings.winter_omikuji_daidaikichi_13,
+            AYMR.strings.winter_omikuji_daidaikichi_14,
+            AYMR.strings.winter_omikuji_daidaikichi_15,
+            AYMR.strings.winter_omikuji_daidaikichi_16,
+            AYMR.strings.winter_omikuji_daidaikichi_17,
+            AYMR.strings.winter_omikuji_daidaikichi_18,
+            AYMR.strings.winter_omikuji_daidaikichi_19,
+            AYMR.strings.winter_omikuji_daidaikichi_20,
         ),
     )
 
-    /**
-     * All 100 fortunes, grouped in [OmikujiRarity] order. A draw's
-     * [NengajoDrawResult.fortuneIndex] belongs to [omikujiFortunesFor] of its rarity.
-     */
-    val omikujiFortunes: List<WinterBilingualLine> =
-        OmikujiRarity.entries.flatMap { omikujiFortunesByRarity.getValue(it) }
+    val omikujiFortuneRes: List<StringResource> = OmikujiRarity.entries.flatMap {
+        omikujiFortuneResByRarity[it].orEmpty()
+    }
 
-    /** Four Greet a Friend wishes. */
-    val greetFriendWishes: List<WinterBilingualLine> = listOf(
-        WinterBilingualLine(
-            ru = "Пусть в 2027-м любимые истории не уходят в долгий хиатус, а зимние вечера будут тёплыми.",
-            en = "May your favorite stories avoid long hiatuses in 2027, and may your winter evenings stay warm.",
-        ),
-        WinterBilingualLine(
-            ru = "Желаю в новом году найти тайтл, ради которого захочется не спать до рассвета.",
-            en = "Wishing you a title this year that makes you want to stay up until dawn.",
-        ),
-        WinterBilingualLine(
-            ru = "Пусть каждый финал складывается цельно, чай не остывает, а впереди ждут сильные арки.",
-            en = "May every ending come together whole, your tea stay warm, and strong arcs lie ahead.",
-        ),
-        WinterBilingualLine(
-            ru = "С Новым 2027 годом! Побольше уютных марафонов, хороших переводов и тихих вечеров.",
-            en = "Happy New Year 2027! More cozy binges, good translations, and quiet evenings.",
-        ),
+    val greetFriendWishRes: List<StringResource> = listOf(
+        AYMR.strings.winter_greet_wish_01,
+        AYMR.strings.winter_greet_wish_02,
+        AYMR.strings.winter_greet_wish_03,
+        AYMR.strings.winter_greet_wish_04,
     )
 
-    fun omikujiFortunesFor(rarity: OmikujiRarity): List<WinterBilingualLine> =
-        omikujiFortunesByRarity[rarity].orEmpty()
+    fun omikujiFortunesFor(rarity: OmikujiRarity): List<StringResource> =
+        omikujiFortuneResByRarity[rarity].orEmpty()
 
-    /** Picks a fortune from the pool of [rarity]; [index] may be any integer. */
-    fun omikujiFortune(
-        rarity: OmikujiRarity,
-        index: Int,
-        isRussian: Boolean,
-        year: Int? = null,
-    ): String {
-        val fortunes = omikujiFortunesFor(rarity)
-        if (fortunes.isEmpty()) return ""
-        return localizeYears(fortunes[safeIndex(index, fortunes.size)].pick(isRussian), year)
+    /** Picks the localized resource for [rarity]; [index] may be any integer. */
+    fun omikujiFortuneRes(rarity: OmikujiRarity, index: Int): StringResource {
+        val pool = omikujiFortunesFor(rarity)
+        if (pool.isEmpty()) return AYMR.strings.winter_omikuji_shokichi_01
+        return pool[safeIndex(index, pool.size)]
     }
 
-    /** Picks a fortune from the flat 22-line catalogue; useful for previews. */
-    fun omikujiFortune(index: Int, isRussian: Boolean, year: Int? = null): String {
-        if (omikujiFortunes.isEmpty()) return ""
-        return localizeYears(omikujiFortunes[safeIndex(index, omikujiFortunes.size)].pick(isRussian), year)
+    /** Picks a localized fortune resource from the flat 100-line catalogue. */
+    fun omikujiFortuneRes(index: Int): StringResource {
+        if (omikujiFortuneRes.isEmpty()) return AYMR.strings.winter_omikuji_shokichi_01
+        return omikujiFortuneRes[safeIndex(index, omikujiFortuneRes.size)]
     }
 
-    fun greetFriendWish(index: Int, isRussian: Boolean, year: Int? = null): String {
-        if (greetFriendWishes.isEmpty()) return ""
-        return localizeYears(
-            greetFriendWishes[safeIndex(index, greetFriendWishes.size)].pick(isRussian),
-            year,
-        )
+    fun greetFriendWishRes(index: Int): StringResource {
+        if (greetFriendWishRes.isEmpty()) return AYMR.strings.winter_greet_wish_01
+        return greetFriendWishRes[safeIndex(index, greetFriendWishRes.size)]
     }
 
-    private fun localizeYears(text: String, year: Int?): String {
+    fun localizeYears(text: String, year: Int?): String {
         if (year == null) return text
         return text.replace("2027", year.toString()).replace("2026", (year - 1).toString())
     }

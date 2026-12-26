@@ -5030,7 +5030,7 @@ class ReelsFeedScreenModel(
         mutableState.update { current ->
             current.copy(
                 audioPreferencesBySource =
-                    (current.audioPreferencesBySource + (sourceId to normalized)).toImmutableMap(),
+                (current.audioPreferencesBySource + (sourceId to normalized)).toImmutableMap(),
             )
         }
     }
@@ -5043,7 +5043,7 @@ class ReelsFeedScreenModel(
         mutableState.update { current ->
             current.copy(
                 subtitlePreferencesBySource =
-                    (current.subtitlePreferencesBySource + (sourceId to normalized)).toImmutableMap(),
+                (current.subtitlePreferencesBySource + (sourceId to normalized)).toImmutableMap(),
             )
         }
     }

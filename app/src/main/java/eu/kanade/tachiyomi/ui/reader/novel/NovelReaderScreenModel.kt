@@ -2342,6 +2342,16 @@ class NovelReaderScreenModel(
             date = trustedDate,
             debugOverride = debugOverride,
         )
+        runCatching {
+            eu.kanade.presentation.seasonal.winter.recordWinterNightReadingIfNeeded(uiPreferences)
+            eu.kanade.presentation.seasonal.winter.recordWinterTriptychSlotIfNeeded(
+                uiPreferences = uiPreferences,
+                slot = eu.kanade.presentation.seasonal.winter.WinterMediaSlot.NOVEL,
+                title = title,
+                date = trustedDate,
+                debugOverride = debugOverride,
+            )
+        }
     }
 
     fun updateReadingProgressForChapter(

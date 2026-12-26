@@ -45,7 +45,9 @@ data class LibraryNovelSeries(
                 val activeEntry = entries[mostRecentIndex]
                 val bookStillInProgress = activeEntry.bookEnabled &&
                     (activeEntry.bookTotalChars <= 0L || activeEntry.bookCharOffset < activeEntry.bookTotalChars)
-                if (activeEntry.readCount < activeEntry.totalChapters || activeEntry.inProgressCount > 0L || bookStillInProgress) {
+                if (activeEntry.readCount < activeEntry.totalChapters || activeEntry.inProgressCount > 0L ||
+                    bookStillInProgress
+                ) {
                     return activeEntry.novel
                 }
                 return entries.getOrNull(mostRecentIndex + 1)?.novel ?: activeEntry.novel
@@ -57,7 +59,9 @@ data class LibraryNovelSeries(
             val activeEntry = entries[lastProgressedIndex]
             val bookStillInProgress = activeEntry.bookEnabled &&
                 (activeEntry.bookTotalChars <= 0L || activeEntry.bookCharOffset < activeEntry.bookTotalChars)
-            if (activeEntry.readCount < activeEntry.totalChapters || activeEntry.inProgressCount > 0L || bookStillInProgress) {
+            if (activeEntry.readCount < activeEntry.totalChapters || activeEntry.inProgressCount > 0L ||
+                bookStillInProgress
+            ) {
                 return activeEntry.novel
             }
 

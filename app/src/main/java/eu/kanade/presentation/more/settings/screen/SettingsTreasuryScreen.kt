@@ -1,6 +1,7 @@
 package eu.kanade.presentation.more.settings.screen
 
 import android.app.Activity
+import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -104,7 +105,6 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.auroraCardStyle
 import eu.kanade.presentation.more.settings.settingsTitleColor
 import eu.kanade.presentation.more.settings.widget.AppThemePreviewItem
-import android.widget.Toast
 import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
 import eu.kanade.presentation.seasonal.winter.WinterEventPhase
 import eu.kanade.presentation.seasonal.winter.treasury.WinterTreasuryScreen

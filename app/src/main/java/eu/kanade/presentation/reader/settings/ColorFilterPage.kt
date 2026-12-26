@@ -24,6 +24,7 @@ import androidx.core.graphics.blue
 import androidx.core.graphics.green
 import androidx.core.graphics.red
 import cafe.adriel.voyager.core.model.screenModelScope
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderColorOverrides
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderColorTheme
@@ -45,6 +46,8 @@ import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import androidx.compose.runtime.collectAsState as collectFlowAsState
 
 @Composable
@@ -272,7 +275,13 @@ internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel)
         helpText = stringResource(AYMR.strings.reader_help_presets),
     ) {
         AuroraChipFlow {
+            val kotatsuUnlocked = remember {
+                runCatching { Injekt.get<UiPreferences>().winterKotatsuPresetUnlocked().get() }.getOrDefault(false)
+            }
             ReaderVisualPreset.entries.forEach { preset ->
+                if (preset == ReaderVisualPreset.KOTATSU_LIGHT && !kotatsuUnlocked) {
+                    return@forEach
+                }
                 val labelRes = when (preset) {
                     ReaderVisualPreset.ORIGINAL -> AYMR.strings.aurora_reader_preset_original
                     ReaderVisualPreset.CRISP_SCAN -> AYMR.strings.aurora_reader_preset_crisp_scan
@@ -281,6 +290,7 @@ internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel)
                     ReaderVisualPreset.AGED_SCAN -> AYMR.strings.aurora_reader_preset_aged_scan
                     ReaderVisualPreset.MANHWA_VIVID -> AYMR.strings.aurora_reader_preset_manhwa_vivid
                     ReaderVisualPreset.BW_INK_MASTER -> AYMR.strings.aurora_reader_preset_bw_ink_master
+                    ReaderVisualPreset.KOTATSU_LIGHT -> AYMR.strings.winter_kotatsu_preset_title
                 }
                 AuroraChip(
                     selected = activePreset == preset,
@@ -361,7 +371,13 @@ internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel)
                 label = stringResource(AYMR.strings.aurora_reader_color_warmth),
                 value = effectiveProfile.warmth,
                 valueRange = -50..50,
-                valueText = if (effectiveProfile.warmth > 0) "+${effectiveProfile.warmth}" else effectiveProfile.warmth.toString(),
+                valueText = if (effectiveProfile.warmth >
+                    0
+                ) {
+                    "+${effectiveProfile.warmth}"
+                } else {
+                    effectiveProfile.warmth.toString()
+                },
                 enabled = colorControlsEnabled,
                 onChange = { writeVisualProfile(effectiveProfile.copy(warmth = it)) },
                 helpText = stringResource(AYMR.strings.reader_help_warmth),
@@ -663,7 +679,12 @@ internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel)
                 onChange = { newRValue ->
                     writeVisualProfile(
                         effectiveProfile.copy(
-                            colorFilterValue = getColorValue(effectiveProfile.colorFilterValue, newRValue, RED_MASK, 16),
+                            colorFilterValue = getColorValue(
+                                effectiveProfile.colorFilterValue,
+                                newRValue,
+                                RED_MASK,
+                                16,
+                            ),
                         ),
                     )
                 },
@@ -676,7 +697,12 @@ internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel)
                 onChange = { newGValue ->
                     writeVisualProfile(
                         effectiveProfile.copy(
-                            colorFilterValue = getColorValue(effectiveProfile.colorFilterValue, newGValue, GREEN_MASK, 8),
+                            colorFilterValue = getColorValue(
+                                effectiveProfile.colorFilterValue,
+                                newGValue,
+                                GREEN_MASK,
+                                8,
+                            ),
                         ),
                     )
                 },
@@ -689,7 +715,12 @@ internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel)
                 onChange = { newBValue ->
                     writeVisualProfile(
                         effectiveProfile.copy(
-                            colorFilterValue = getColorValue(effectiveProfile.colorFilterValue, newBValue, BLUE_MASK, 0),
+                            colorFilterValue = getColorValue(
+                                effectiveProfile.colorFilterValue,
+                                newBValue,
+                                BLUE_MASK,
+                                0,
+                            ),
                         ),
                     )
                 },
@@ -702,7 +733,12 @@ internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel)
                 onChange = { newAValue ->
                     writeVisualProfile(
                         effectiveProfile.copy(
-                            colorFilterValue = getColorValue(effectiveProfile.colorFilterValue, newAValue, ALPHA_MASK, 24),
+                            colorFilterValue = getColorValue(
+                                effectiveProfile.colorFilterValue,
+                                newAValue,
+                                ALPHA_MASK,
+                                24,
+                            ),
                         ),
                     )
                 },
@@ -765,7 +801,13 @@ internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel)
             label = stringResource(AYMR.strings.pref_paper_gamma_contrast),
             value = effectiveProfile.gamma,
             valueRange = -50..50,
-            valueText = if (effectiveProfile.gamma > 0) "+${effectiveProfile.gamma}" else effectiveProfile.gamma.toString(),
+            valueText = if (effectiveProfile.gamma >
+                0
+            ) {
+                "+${effectiveProfile.gamma}"
+            } else {
+                effectiveProfile.gamma.toString()
+            },
             onChange = { writeVisualProfile(effectiveProfile.copy(gamma = it)) },
             helpText = stringResource(AYMR.strings.reader_help_gamma),
         )

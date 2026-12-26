@@ -22,6 +22,7 @@ import tachiyomi.domain.entries.novel.repository.NovelRepository
 import tachiyomi.domain.history.anime.repository.AnimeHistoryRepository
 import tachiyomi.domain.history.manga.repository.MangaHistoryRepository
 import tachiyomi.domain.history.novel.repository.NovelHistoryRepository
+import tachiyomi.i18n.aniyomi.AYMR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.time.Instant
@@ -66,18 +67,18 @@ fun winterDebugProfileStats(
         animePct = 42,
         mangaPct = 31,
         novelPct = 27,
-        topTitle = if (isRussian) "Фрирен" else "Frieren",
+        topTitle = resolveWinterMoko(AYMR.strings.winter_stats_sample_frieren),
         topCoverUrl = null,
         peakHourLabel = "23:45",
         hasAllThreeMedia = true,
         totalHours = 186,
         activeDays = 214,
         achievementsUnlocked = 19,
-        marathonDayLabel = if (isRussian) "14 авг" else "Aug 14",
+        marathonDayLabel = resolveWinterMoko(AYMR.strings.winter_stats_sample_aug14),
         marathonDayCount = 31,
         hasMarathonBadge = true,
         peakMonthLabel = monthName(10, isRussian),
-        readerArchetype = if (isRussian) "Хранитель трёх миров" else "Keeper of Three Worlds",
+        readerArchetype = resolveWinterMoko(AYMR.strings.winter_stats_arch_three_worlds),
     )
     WINTER_DEBUG_PROFILE_ACTIVE -> WinterReaderStats(
         titlesCount = 29,
@@ -93,11 +94,11 @@ fun winterDebugProfileStats(
         totalHours = 84,
         activeDays = 112,
         achievementsUnlocked = 9,
-        marathonDayLabel = if (isRussian) "3 ноя" else "Nov 3",
+        marathonDayLabel = resolveWinterMoko(AYMR.strings.winter_stats_sample_nov3),
         marathonDayCount = 19,
         hasMarathonBadge = true,
         peakMonthLabel = monthName(11, isRussian),
-        readerArchetype = if (isRussian) "Архивариус ранобэ" else "Novel Archivist",
+        readerArchetype = resolveWinterMoko(AYMR.strings.winter_stats_arch_novel),
     )
     WINTER_DEBUG_PROFILE_CASUAL -> WinterReaderStats(
         titlesCount = 14,
@@ -106,17 +107,17 @@ fun winterDebugProfileStats(
         animePct = 54,
         mangaPct = 30,
         novelPct = 16,
-        topTitle = if (isRussian) "Фрирен" else "Frieren",
+        topTitle = resolveWinterMoko(AYMR.strings.winter_stats_sample_frieren),
         topCoverUrl = null,
         peakHourLabel = "23:10",
         hasAllThreeMedia = true,
         totalHours = 22,
         activeDays = 34,
         achievementsUnlocked = 3,
-        marathonDayLabel = if (isRussian) "20 окт" else "Oct 20",
+        marathonDayLabel = resolveWinterMoko(AYMR.strings.winter_stats_sample_oct20),
         marathonDayCount = 7,
         peakMonthLabel = monthName(12, isRussian),
-        readerArchetype = if (isRussian) "Киноман сезона" else "Season Viewer",
+        readerArchetype = resolveWinterMoko(AYMR.strings.winter_stats_arch_anime),
     )
     WINTER_DEBUG_PROFILE_NEWBIE -> WinterReaderStats(
         titlesCount = 0,
@@ -452,18 +453,18 @@ internal fun monthName(
     isRussian: Boolean = isWinterRussianDefaultLocale(),
 ): String = if (isRussian) {
     when (monthValue) {
-        1 -> "Январь"
-        2 -> "Февраль"
-        3 -> "Март"
-        4 -> "Апрель"
-        5 -> "Май"
-        6 -> "Июнь"
-        7 -> "Июль"
-        8 -> "Август"
-        9 -> "Сентябрь"
-        10 -> "Октябрь"
-        11 -> "Ноябрь"
-        12 -> "Декабрь"
+        1 -> resolveWinterMoko(AYMR.strings.winter_stats_month_01)
+        2 -> resolveWinterMoko(AYMR.strings.winter_stats_month_02)
+        3 -> resolveWinterMoko(AYMR.strings.winter_stats_month_03)
+        4 -> resolveWinterMoko(AYMR.strings.winter_stats_month_04)
+        5 -> resolveWinterMoko(AYMR.strings.winter_stats_month_05)
+        6 -> resolveWinterMoko(AYMR.strings.winter_stats_month_06)
+        7 -> resolveWinterMoko(AYMR.strings.winter_stats_month_07)
+        8 -> resolveWinterMoko(AYMR.strings.winter_stats_month_08)
+        9 -> resolveWinterMoko(AYMR.strings.winter_stats_month_09)
+        10 -> resolveWinterMoko(AYMR.strings.winter_stats_month_10)
+        11 -> resolveWinterMoko(AYMR.strings.winter_stats_month_11)
+        12 -> resolveWinterMoko(AYMR.strings.winter_stats_month_12)
         else -> ""
     }
 } else {
@@ -495,14 +496,14 @@ internal fun resolveWinterReaderArchetype(
     isRussian: Boolean = isWinterRussianDefaultLocale(),
 ): String = if (isRussian) {
     when {
-        chapters <= 0 -> "Начало пути"
-        hasAllThreeMedia && chapters >= 300 -> "Хранитель трёх миров"
-        marathonCount >= 15 -> "Марафонец глав"
-        novelPct >= 55 -> "Архивариус ранобэ"
-        animePct >= 55 -> "Киноман сезона"
-        mangaPct >= 55 -> "Мастер манги"
-        longestStreak >= 14 -> "Стойкий читатель"
-        else -> "Читатель года"
+        chapters <= 0 -> resolveWinterMoko(AYMR.strings.winter_stats_arch_start)
+        hasAllThreeMedia && chapters >= 300 -> resolveWinterMoko(AYMR.strings.winter_stats_arch_three_worlds)
+        marathonCount >= 15 -> resolveWinterMoko(AYMR.strings.winter_stats_arch_marathon)
+        novelPct >= 55 -> resolveWinterMoko(AYMR.strings.winter_stats_arch_novel)
+        animePct >= 55 -> resolveWinterMoko(AYMR.strings.winter_stats_arch_anime)
+        mangaPct >= 55 -> resolveWinterMoko(AYMR.strings.winter_stats_arch_manga)
+        longestStreak >= 14 -> resolveWinterMoko(AYMR.strings.winter_stats_arch_streak)
+        else -> resolveWinterMoko(AYMR.strings.winter_stats_arch_default)
     }
 } else {
     when {

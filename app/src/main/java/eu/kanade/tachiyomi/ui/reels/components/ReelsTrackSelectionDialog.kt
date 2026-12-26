@@ -126,7 +126,13 @@ fun ReelsTrackSelectionDialog(
                         label = trackLabel(track),
                         subtitle = trackSubtitleMeta(track),
                         badgeText = codeBadge,
-                        badgeIcon = if (track.language == null && !track.isAudioDescription) Icons.Outlined.Audiotrack else null,
+                        badgeIcon = if (track.language == null &&
+                            !track.isAudioDescription
+                        ) {
+                            Icons.Outlined.Audiotrack
+                        } else {
+                            null
+                        },
                         selected = !isAuto && track.isSelected,
                         onClick = {
                             onSelectAudioTrack(track)

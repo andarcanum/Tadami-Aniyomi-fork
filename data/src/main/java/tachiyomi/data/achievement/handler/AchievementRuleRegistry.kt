@@ -33,6 +33,11 @@ import tachiyomi.data.achievement.rules.ThreeRealmsRule
 import tachiyomi.data.achievement.rules.TimeBasedRule
 import tachiyomi.data.achievement.rules.TimeParadoxRule
 import tachiyomi.data.achievement.rules.TrinityRule
+import tachiyomi.data.achievement.rules.WinterBellRingerRule
+import tachiyomi.data.achievement.rules.WinterHearthKeeperRule
+import tachiyomi.data.achievement.rules.WinterNightKeeperRule
+import tachiyomi.data.achievement.rules.WinterTriptychRule
+import tachiyomi.data.achievement.rules.WinterWarmBreathRule
 import tachiyomi.domain.achievement.model.AchievementCategory
 import tachiyomi.domain.achievement.rule.AchievementRule
 import tachiyomi.domain.book.novel.repository.NovelHighlightRepository
@@ -201,6 +206,13 @@ class AchievementRuleRegistry(
             RankUpRule("rank_up_8"),
             RankUpRule("rank_up_9"),
             RankUpRule("rank_up_10"),
+
+            // Winter Edition I secret achievements (permanent once earned)
+            WinterWarmBreathRule(),
+            WinterBellRingerRule(),
+            WinterNightKeeperRule(),
+            WinterTriptychRule(),
+            WinterHearthKeeperRule(),
         )
     }
 

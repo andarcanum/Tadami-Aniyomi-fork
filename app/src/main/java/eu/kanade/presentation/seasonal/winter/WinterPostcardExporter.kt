@@ -31,6 +31,7 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import tachiyomi.i18n.aniyomi.AYMR
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
@@ -128,7 +129,7 @@ object WinterPostcardExporter {
         val isRussian = request.isRussian
         val bitmap = renderBitmap(appContext, request)
             ?: return WinterPostcardResult.Failed(
-                if (isRussian) "Не удалось нарисовать открытку" else "Could not render postcard",
+                context.getString(AYMR.strings.winter_exp_err_render.resourceId),
             )
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -139,7 +140,7 @@ object WinterPostcardExporter {
             val file = withContext(Dispatchers.IO) {
                 writeBitmapToCache(appContext, bitmap, name)
             } ?: return WinterPostcardResult.Failed(
-                if (isRussian) "Не удалось сохранить файл открытки" else "Could not save postcard file",
+                context.getString(AYMR.strings.winter_exp_err_save_file.resourceId),
             )
             val uri = shareUri(appContext, file)
             return WinterPostcardResult.ShareRequired(
@@ -150,11 +151,11 @@ object WinterPostcardExporter {
             throw cancellation
         } catch (_: OutOfMemoryError) {
             return WinterPostcardResult.Failed(
-                if (isRussian) "Недостаточно памяти для открытки" else "Not enough memory for postcard",
+                context.getString(AYMR.strings.winter_exp_err_oom.resourceId),
             )
         } catch (_: Throwable) {
             return WinterPostcardResult.Failed(
-                if (isRussian) "Не удалось сохранить открытку" else "Could not save postcard",
+                context.getString(AYMR.strings.winter_exp_err_save.resourceId),
             )
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
@@ -171,13 +172,13 @@ object WinterPostcardExporter {
         val isRussian = request.isRussian
         val bitmap = renderBitmap(appContext, request)
             ?: return WinterPostcardResult.Failed(
-                if (isRussian) "Не удалось нарисовать открытку" else "Could not render postcard",
+                context.getString(AYMR.strings.winter_exp_err_render.resourceId),
             )
         try {
             val file = withContext(Dispatchers.IO) {
                 writeBitmapToCache(appContext, bitmap, name)
             } ?: return WinterPostcardResult.Failed(
-                if (isRussian) "Не удалось сохранить файл открытки" else "Could not save postcard file",
+                context.getString(AYMR.strings.winter_exp_err_save_file.resourceId),
             )
             val uri = shareUri(appContext, file)
             return WinterPostcardResult.ShareRequired(
@@ -188,11 +189,11 @@ object WinterPostcardExporter {
             throw cancellation
         } catch (_: OutOfMemoryError) {
             return WinterPostcardResult.Failed(
-                if (isRussian) "Недостаточно памяти для открытки" else "Not enough memory for postcard",
+                context.getString(AYMR.strings.winter_exp_err_oom.resourceId),
             )
         } catch (_: Throwable) {
             return WinterPostcardResult.Failed(
-                if (isRussian) "Не удалось подготовить открытку" else "Could not prepare postcard",
+                context.getString(AYMR.strings.winter_exp_err_prepare.resourceId),
             )
         } finally {
             if (!bitmap.isRecycled) bitmap.recycle()
@@ -220,7 +221,7 @@ object WinterPostcardExporter {
             clipData = ClipData.newRawUri("nengajo", uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        val title = if (isRussian) "Поделиться открыткой" else "Share postcard"
+        val title = context.getString(AYMR.strings.winter_exp_share_title.resourceId)
         return Intent.createChooser(send, title).apply {
             if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -243,17 +244,17 @@ object WinterPostcardExporter {
         val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         val uri = resolver.insert(collection, values)
             ?: return WinterPostcardResult.Failed(
-                if (isRussian) "Галерея недоступна" else "Gallery unavailable",
+                context.getString(AYMR.strings.winter_exp_err_gallery.resourceId),
             )
         return try {
             val stream = resolver.openOutputStream(uri)
                 ?: throw IllegalStateException(
-                    if (isRussian) "Нет потока для записи" else "No output stream",
+                    context.getString(AYMR.strings.winter_exp_err_stream.resourceId),
                 )
             stream.use { out ->
                 if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
                     throw IllegalStateException(
-                        if (isRussian) "Не удалось закодировать PNG" else "Could not encode PNG",
+                        context.getString(AYMR.strings.winter_exp_err_encode.resourceId),
                     )
                 }
             }
@@ -265,7 +266,7 @@ object WinterPostcardExporter {
         } catch (_: Throwable) {
             runCatching { resolver.delete(uri, null, null) }
             WinterPostcardResult.Failed(
-                if (isRussian) "Не удалось сохранить в галерею" else "Could not save to gallery",
+                context.getString(AYMR.strings.winter_exp_err_gallery_save.resourceId),
             )
         }
     }
@@ -529,11 +530,7 @@ object WinterPostcardExporter {
         val isRussian = request.isRussian
         drawCenteredLayout(
             canvas = canvas,
-            text = if (isRussian) {
-                "Итоги ${year - 1} · ${palette.editionName}"
-            } else {
-                "${year - 1} Recap · ${palette.editionName}"
-            },
+            text = resolveWinterMoko(AYMR.strings.winter_exp_recap_header, (year - 1).toString(), palette.editionName),
             top = 716f,
             width = 940f,
             paint = winterTextPaint(28f, palette.accent, serif = false, bold = true),
@@ -560,9 +557,13 @@ object WinterPostcardExporter {
         )
         val highlightParts = buildList {
             if (stats.readerArchetype.isNotBlank()) add(stats.readerArchetype)
-            if (stats.totalHours > 0) add(if (isRussian) "${stats.totalHours} ч" else "${stats.totalHours}h")
+            if (stats.totalHours >
+                0
+            ) {
+                add(resolveWinterMoko(AYMR.strings.winter_exp_hours_short, stats.totalHours.toString()))
+            }
             if (stats.marathonDayLabel.isNotBlank()) {
-                val peakWord = if (isRussian) "пик" else "peak"
+                val peakWord = resolveWinterMoko(AYMR.strings.winter_exp_peak_word)
                 val marathonText = if (stats.marathonDayCount > 0) {
                     "$peakWord ${stats.marathonDayLabel}: ${stats.marathonDayCount}"
                 } else {
@@ -612,11 +613,7 @@ object WinterPostcardExporter {
         } else {
             drawCenteredLayout(
                 canvas = canvas,
-                text = if (isRussian) {
-                    "Первая глава $year года ждёт"
-                } else {
-                    "The first chapter of $year awaits"
-                },
+                text = resolveWinterMoko(AYMR.strings.winter_exp_newbie_title, year.toString()),
                 top = 966f,
                 width = 900f,
                 paint = winterTextPaint(38f, palette.accent, serif = serif, bold = true),
@@ -625,7 +622,7 @@ object WinterPostcardExporter {
             drawCenteredLayout(
                 canvas = canvas,
                 text = if (isRussian) {
-                    "Откройте любую историю — зимний сезон только начинается"
+                    resolveWinterMoko(AYMR.strings.winter_exp_newbie_sub)
                 } else {
                     "Open any story — the winter season is just beginning"
                 },
@@ -655,7 +652,10 @@ object WinterPostcardExporter {
         )
         cursorY += rankHeight + 10f
 
-        val fortune = omikujiFortune(request.rarity, request.fortuneIndex, year, isRussian = isRussian)
+        val fortune = WinterCopyCatalog.localizeYears(
+            resolveWinterMoko(WinterCopyCatalog.omikujiFortuneRes(request.rarity, request.fortuneIndex)),
+            year,
+        )
         if (fortune.isNotBlank()) {
             val fortuneHeight = drawCenteredLayout(
                 canvas = canvas,
@@ -698,11 +698,7 @@ object WinterPostcardExporter {
 
         drawCenteredLayout(
             canvas = canvas,
-            text = if (isRussian) {
-                "Нэнгадзё $year · ${palette.editionName}"
-            } else {
-                "Nengajō $year · ${palette.editionName}"
-            },
+            text = resolveWinterMoko(AYMR.strings.winter_exp_footer_nengajo, year.toString(), palette.editionName),
             top = 716f,
             width = 940f,
             paint = winterTextPaint(28f, palette.accent, serif = false, bold = true),
@@ -733,10 +729,13 @@ object WinterPostcardExporter {
         )
 
         val owner = request.ownerName?.trim().orEmpty()
-        val signature = if (isRussian) {
-            if (owner.isNotEmpty()) "С теплом, $owner" else "С теплом · Tadami"
+        val signature = if (owner.isNotEmpty()) {
+            resolveWinterMoko(
+                AYMR.strings.winter_exp_signed_owner,
+                owner,
+            )
         } else {
-            if (owner.isNotEmpty()) "Warmly, $owner" else "Warmly · Tadami"
+            resolveWinterMoko(AYMR.strings.winter_exp_signed_default)
         }
         drawCenteredLayout(
             canvas = canvas,

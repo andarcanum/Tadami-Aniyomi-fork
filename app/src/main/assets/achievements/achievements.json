@@ -3093,6 +3093,135 @@
           "description": "Three spectral palettes for your keepsakes"
         }
       ]
+    },
+    {
+      "id": "winter_warm_breath",
+      "type": "feature_based",
+      "category": "secret",
+      "threshold": 1,
+      "points": 100,
+      "title": "Warm Breath",
+      "description": "Hold your finger on the frosted postcard before midnight and catch a glimpse of what waits inside.",
+      "badge_icon": "ic_badge_winter_warm_breath",
+      "is_hidden": true,
+      "is_secret": true,
+      "rarity": "rare",
+      "tags": [
+        "secret",
+        "winter"
+      ],
+      "season": null,
+      "rewards": []
+    },
+    {
+      "id": "winter_bell_ringer",
+      "type": "feature_based",
+      "category": "secret",
+      "threshold": 1,
+      "points": 100,
+      "title": "Bell Ringer of Winter Night",
+      "description": "Tap the snow globe three quiet times to awaken drifting gold bokeh and three pull-to-refresh chime timbres.",
+      "badge_icon": "ic_badge_winter_bell_ringer",
+      "is_hidden": true,
+      "is_secret": true,
+      "rarity": "rare",
+      "tags": [
+        "secret",
+        "winter"
+      ],
+      "season": null,
+      "rewards": [
+        {
+          "type": "SPECIAL",
+          "id": "winter_secret_chime_timbres",
+          "title": "Three Chimes",
+          "description": "Crystal, Bell, and Hearth refresh chimes"
+        }
+      ]
+    },
+    {
+      "id": "winter_night_keeper",
+      "type": "event",
+      "category": "secret",
+      "threshold": 1,
+      "points": 200,
+      "title": "Keeper of the Quiet Night",
+      "description": "Turn a page or watch an episode between midnight and four in the morning.",
+      "badge_icon": "ic_badge_winter_night_keeper",
+      "is_hidden": true,
+      "is_secret": true,
+      "rarity": "epic",
+      "tags": [
+        "secret",
+        "winter"
+      ],
+      "season": null,
+      "rewards": [
+        {
+          "type": "SPECIAL",
+          "id": "winter_aurora_sky",
+          "title": "Aurora Sky",
+          "description": "Polar lights over the Winter Treasury scene"
+        },
+        {
+          "type": "SPECIAL",
+          "id": "winter_kotatsu_light",
+          "title": "Kotatsu Light",
+          "description": "Warm paper tint preset for the manga reader"
+        }
+      ]
+    },
+    {
+      "id": "winter_triptych",
+      "type": "feature_based",
+      "category": "secret",
+      "threshold": 1,
+      "points": 350,
+      "title": "Triptych of First Snow",
+      "description": "Open your first manga, first anime, and first novel of the new year.",
+      "badge_icon": "ic_badge_winter_triptych",
+      "is_hidden": true,
+      "is_secret": true,
+      "rarity": "legendary",
+      "tags": [
+        "secret",
+        "winter"
+      ],
+      "season": null,
+      "rewards": [
+        {
+          "type": "SPECIAL",
+          "id": "winter_ring_triptych_aurora",
+          "title": "Aurora Triptych",
+          "description": "The fifteenth secret avatar wreath"
+        }
+      ]
+    },
+    {
+      "id": "winter_hearth_keeper",
+      "type": "feature_based",
+      "category": "secret",
+      "threshold": 1,
+      "points": 500,
+      "title": "Keeper of the Hearth I",
+      "description": "Preserve the last ember under the tree on the final nights of Winter Hearth I.",
+      "badge_icon": "ic_badge_winter_hearth_keeper",
+      "is_hidden": true,
+      "is_secret": true,
+      "rarity": "mythic",
+      "tags": [
+        "secret",
+        "winter"
+      ],
+      "season": null,
+      "rewards": [
+        {
+          "type": "SPECIAL",
+          "id": "winter_launcher_icon_2027",
+          "title": "Winter Hearth 2027",
+          "description": "Permanent seasonal Tadami app icon"
+        }
+      ]
     }
   ]
 }

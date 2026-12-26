@@ -403,7 +403,11 @@ class ReaderActivity : BaseActivity() {
             binding.viewerContainer.setRenderEffect(null)
         }
         eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setWebtoonContainer(null)
-        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(null, false, applyImmediately = false)
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(
+            null,
+            false,
+            applyImmediately = false,
+        )
         eu.kanade.tachiyomi.ui.reader.viewer.WebtoonChapterLevelsTracker.clear()
         eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageStatsCache.clear()
         eu.kanade.tachiyomi.ui.reader.viewer.ReaderPreviewCache.clear()
@@ -485,7 +489,11 @@ class ReaderActivity : BaseActivity() {
             binding.viewerContainer.setRenderEffect(null)
         }
         eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setWebtoonContainer(null)
-        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(null, false, applyImmediately = false)
+        eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(
+            null,
+            false,
+            applyImmediately = false,
+        )
         eu.kanade.tachiyomi.ui.reader.viewer.WebtoonChapterLevelsTracker.clear()
         eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageStatsCache.clear()
         eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.clear()
@@ -1288,7 +1296,11 @@ class ReaderActivity : BaseActivity() {
                     binding.viewerContainer.setRenderEffect(null)
                 }
                 eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setWebtoonContainer(null)
-                eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(null, false, applyImmediately = false)
+                eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(
+                    null,
+                    false,
+                    applyImmediately = false,
+                )
             }
         }
         setWindowHdrEnabled(false)
@@ -2005,15 +2017,16 @@ class ReaderActivity : BaseActivity() {
                                         entry,
                                     )
                                 }
-                                if (!kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive.let { it == true } ||
-                                    lutLoadingId != targetId
-                                ) {
+                                val jobActive = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
+                                    ?.isActive == true
+                                if (!jobActive || lutLoadingId != targetId) {
                                     return@launch
                                 }
                                 lutLoadingId = null
                                 if (atlas != null) {
                                     failedLutSignature = null
-                                    eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setActiveLut(targetId, atlas)
+                                    eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects
+                                        .setActiveLut(targetId, atlas)
                                     applyRenderEffects()
                                 } else {
                                     failedLutSignature = signature

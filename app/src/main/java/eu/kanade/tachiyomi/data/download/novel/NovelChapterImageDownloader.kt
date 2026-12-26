@@ -121,7 +121,12 @@ class NovelChapterImageDownloader(
                 if (canonical.isEmpty()) return@forEach
                 val resolvedCandidate = candidate.copy(url = resolvedUrl)
                 val existing = resolvedByCanonical[canonical]
-                if (existing == null || (existing.width == null && existing.density == null && (candidate.width != null || candidate.density != null))) {
+                if (existing == null ||
+                    (
+                        existing.width == null && existing.density == null &&
+                            (candidate.width != null || candidate.density != null)
+                        )
+                ) {
                     resolvedByCanonical[canonical] = resolvedCandidate
                 }
             }

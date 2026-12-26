@@ -33,10 +33,10 @@ import eu.kanade.presentation.library.components.PinnedBadge
 import eu.kanade.presentation.library.components.PinnedSectionHeader
 import eu.kanade.presentation.library.components.containsAtLeastMatches
 import eu.kanade.presentation.library.components.globalSearchItem
+import eu.kanade.presentation.library.components.hasVisibleAuroraLibraryBadge
 import eu.kanade.presentation.library.components.idsToHashSet
 import eu.kanade.presentation.library.components.resolveGlowContourCornerIndicatorState
 import eu.kanade.presentation.library.components.resolveGlowContourLibraryTextSpec
-import eu.kanade.presentation.library.components.hasVisibleAuroraLibraryBadge
 import eu.kanade.presentation.library.components.shouldShowContinueViewingAction
 import eu.kanade.presentation.library.resolveAnimeLibraryCardProgressPercent
 import eu.kanade.presentation.library.resolveAuroraLibraryListRowMetrics

@@ -87,18 +87,95 @@ internal object ReaderLutBuiltins {
     const val ASSET_DIR = "reader_luts"
 
     val entries: List<ReaderLutEntry> = listOf(
-        ReaderLutEntry("builtin:01_universal_warm_paper", "Warm Paper", 33, "01_universal_warm_paper.tlut", true, ReaderLutCategory.UNIVERSAL),
-        ReaderLutEntry("builtin:02_universal_neutral_punch", "Neutral Punch", 33, "02_universal_neutral_punch.tlut", true, ReaderLutCategory.UNIVERSAL),
-        ReaderLutEntry("builtin:03_universal_eye_care_night", "Eye Care Night", 33, "03_universal_eye_care_night.tlut", true, ReaderLutCategory.UNIVERSAL),
-        ReaderLutEntry("builtin:04_universal_soft_matte", "Soft Matte", 33, "04_universal_soft_matte.tlut", true, ReaderLutCategory.UNIVERSAL),
-        ReaderLutEntry("builtin:05_color_manhwa_vivid", "Manhwa Vivid", 33, "05_color_manhwa_vivid.tlut", true, ReaderLutCategory.COLOR),
-        ReaderLutEntry("builtin:06_color_portra_artbook", "Portra Artbook", 33, "06_color_portra_artbook.tlut", true, ReaderLutCategory.COLOR),
-        ReaderLutEntry("builtin:07_color_night_teal_amber", "Teal & Amber", 33, "07_color_night_teal_amber.tlut", true, ReaderLutCategory.COLOR),
-        ReaderLutEntry("builtin:08_color_muted_pastel", "Muted Pastel", 33, "08_color_muted_pastel.tlut", true, ReaderLutCategory.COLOR),
+        ReaderLutEntry(
+            "builtin:01_universal_warm_paper",
+            "Warm Paper",
+            33,
+            "01_universal_warm_paper.tlut",
+            true,
+            ReaderLutCategory.UNIVERSAL,
+        ),
+        ReaderLutEntry(
+            "builtin:02_universal_neutral_punch",
+            "Neutral Punch",
+            33,
+            "02_universal_neutral_punch.tlut",
+            true,
+            ReaderLutCategory.UNIVERSAL,
+        ),
+        ReaderLutEntry(
+            "builtin:03_universal_eye_care_night",
+            "Eye Care Night",
+            33,
+            "03_universal_eye_care_night.tlut",
+            true,
+            ReaderLutCategory.UNIVERSAL,
+        ),
+        ReaderLutEntry(
+            "builtin:04_universal_soft_matte",
+            "Soft Matte",
+            33,
+            "04_universal_soft_matte.tlut",
+            true,
+            ReaderLutCategory.UNIVERSAL,
+        ),
+        ReaderLutEntry(
+            "builtin:05_color_manhwa_vivid",
+            "Manhwa Vivid",
+            33,
+            "05_color_manhwa_vivid.tlut",
+            true,
+            ReaderLutCategory.COLOR,
+        ),
+        ReaderLutEntry(
+            "builtin:06_color_portra_artbook",
+            "Portra Artbook",
+            33,
+            "06_color_portra_artbook.tlut",
+            true,
+            ReaderLutCategory.COLOR,
+        ),
+        ReaderLutEntry(
+            "builtin:07_color_night_teal_amber",
+            "Teal & Amber",
+            33,
+            "07_color_night_teal_amber.tlut",
+            true,
+            ReaderLutCategory.COLOR,
+        ),
+        ReaderLutEntry(
+            "builtin:08_color_muted_pastel",
+            "Muted Pastel",
+            33,
+            "08_color_muted_pastel.tlut",
+            true,
+            ReaderLutCategory.COLOR,
+        ),
         ReaderLutEntry("builtin:09_bw_sumi_ink", "Sumi Ink", 33, "09_bw_sumi_ink.tlut", true, ReaderLutCategory.BW),
-        ReaderLutEntry("builtin:10_bw_warm_volume", "Warm Volume", 33, "10_bw_warm_volume.tlut", true, ReaderLutCategory.BW),
-        ReaderLutEntry("builtin:11_bw_crisp_archival", "Crisp Archival", 33, "11_bw_crisp_archival.tlut", true, ReaderLutCategory.BW),
-        ReaderLutEntry("builtin:12_bw_silver_gelatin", "Silver Gelatin", 33, "12_bw_silver_gelatin.tlut", true, ReaderLutCategory.BW),
+        ReaderLutEntry(
+            "builtin:10_bw_warm_volume",
+            "Warm Volume",
+            33,
+            "10_bw_warm_volume.tlut",
+            true,
+            ReaderLutCategory.BW,
+        ),
+        ReaderLutEntry(
+            "builtin:11_bw_crisp_archival",
+            "Crisp Archival",
+            33,
+            "11_bw_crisp_archival.tlut",
+            true,
+            ReaderLutCategory.BW,
+        ),
+        ReaderLutEntry(
+            "builtin:12_bw_silver_gelatin",
+            "Silver Gelatin",
+            33,
+            "12_bw_silver_gelatin.tlut",
+            true,
+            ReaderLutCategory.BW,
+        ),
     )
 
     private val byId = entries.associateBy { it.id }
@@ -533,7 +610,9 @@ internal object ReaderLutStorage {
 
     fun loadAtlas(context: Context, entry: ReaderLutEntry): PackedLutAtlas? {
         if (entry.isBuiltIn) {
-            if (entry.fileName.isBlank() || entry.fileName.contains('/') || entry.fileName.contains('\\') || entry.fileName.contains("..")) {
+            if (entry.fileName.isBlank() || entry.fileName.contains('/') || entry.fileName.contains('\\') ||
+                entry.fileName.contains("..")
+            ) {
                 return null
             }
             return runCatching {

@@ -197,9 +197,15 @@ fun NovelLibraryAuroraContent(
         )
     }
     val useLargeGridPerformanceMode = items.size > AURORA_LARGE_GRID_PERFORMANCE_THRESHOLD
-    val showDownloadBadge by remember(libraryPreferences) { libraryPreferences.downloadBadge() }.collectAsStateWithLifecycle()
-    val showUnreadBadge by remember(libraryPreferences) { libraryPreferences.unreadBadge() }.collectAsStateWithLifecycle()
-    val showLanguageBadge by remember(libraryPreferences) { libraryPreferences.languageBadge() }.collectAsStateWithLifecycle()
+    val showDownloadBadge by remember(libraryPreferences) {
+        libraryPreferences.downloadBadge()
+    }.collectAsStateWithLifecycle()
+    val showUnreadBadge by remember(libraryPreferences) {
+        libraryPreferences.unreadBadge()
+    }.collectAsStateWithLifecycle()
+    val showLanguageBadge by remember(libraryPreferences) {
+        libraryPreferences.languageBadge()
+    }.collectAsStateWithLifecycle()
     val isSearchActive = searchQuery != null
     val showPinnedSection = remember(items) { items.containsAtLeastMatches(requiredCount = 2) { it.pinned } }
     val isSelectionMode = selection.isNotEmpty() && onToggleSelection != null
@@ -390,7 +396,9 @@ fun NovelLibraryAuroraContent(
                             ?: (item as? NovelLibraryItem.Series)?.librarySeries?.let { s ->
                                 s.entries.firstOrNull { it.novel.id == s.activeNovel?.id } ?: s.entries.firstOrNull()
                             }
-                        val activeChapterText = formatRecognizedChapterNumberOrNull(activeNovel?.activeChapterNumber)?.let {
+                        val activeChapterText = formatRecognizedChapterNumberOrNull(
+                            activeNovel?.activeChapterNumber,
+                        )?.let {
                             stringResource(AYMR.strings.aurora_library_reading_chapter, it)
                         }
                         val subtitle = when {
@@ -436,7 +444,8 @@ fun NovelLibraryAuroraContent(
                                     resolveNovelLibraryCardProgressPercent(
                                         readCount = item.readCount,
                                         totalCount = item.totalChapters,
-                                        bookFraction = (item as? NovelLibraryItem.Single)?.libraryNovel?.bookProgressFraction,
+                                        bookFraction = (item as? NovelLibraryItem.Single)
+                                            ?.libraryNovel?.bookProgressFraction,
                                         lastPageRead = activeNovel?.lastReadChapterLastPage ?: 0L,
                                         isActiveUnread = activeNovel?.activeChapterNumber != null,
                                     )

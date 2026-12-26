@@ -68,7 +68,7 @@ class ReaderRenderEffectsTest {
     }
 
     @Test
-    fun `compare bypass returns null and restores active or fling effect`(): Unit {
+    fun `compare bypass returns null and restores active or fling effect`() {
         val full = Any()
         val fling = Any()
         ReaderRenderEffects.setEffectsForTest(configured = full, fling = fling)
@@ -91,7 +91,7 @@ class ReaderRenderEffectsTest {
     }
 
     @Test
-    fun `effect key respects webtoon eInk and series override gates`(): Unit {
+    fun `effect key respects webtoon eInk and series override gates`() {
         val stats = PageColorStats(
             autoBlackPoint = 0.09f,
             autoWhitePoint = 0.87f,

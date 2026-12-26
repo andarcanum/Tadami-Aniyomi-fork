@@ -8,7 +8,7 @@ import org.junit.jupiter.api.Test
 class ReaderColorGradeTest {
 
     @Test
-    fun `resolveReaderColorGrade enforces gates on API 33 and allows negative warmth`(): Unit {
+    fun `resolveReaderColorGrade enforces gates on API 33 and allows negative warmth`() {
         val warm = ReaderColorTheme(vibrance = 40, warmth = 15, protect = true)
         val normal = resolveReaderColorGrade(
             theme = warm,
@@ -105,7 +105,7 @@ class ReaderColorGradeTest {
     }
 
     @Test
-    fun `resolveReaderColorGrade computes legacy saturation and gates on API below 33`(): Unit {
+    fun `resolveReaderColorGrade computes legacy saturation and gates on API below 33`() {
         val warm = ReaderColorTheme(vibrance = 40, warmth = 25, protect = true)
         val legacy = resolveReaderColorGrade(
             theme = warm,
@@ -145,7 +145,7 @@ class ReaderColorGradeTest {
     }
 
     @Test
-    fun `overrides JSON round trips clamps values and handles corrupt input`(): Unit {
+    fun `overrides JSON round trips clamps values and handles corrupt input`() {
         ReaderColorOverrides.decode("") shouldBe emptyMap()
         ReaderColorOverrides.decode("{not-json") shouldBe emptyMap()
         ReaderColorOverrides.decode("""{"abc":{"vibrance":20}}""") shouldBe emptyMap()
@@ -170,7 +170,7 @@ class ReaderColorGradeTest {
     }
 
     @Test
-    fun `stage 1 JSON inherits global legacy fields and explicit zero overrides global`(): Unit {
+    fun `stage 1 JSON inherits global legacy fields and explicit zero overrides global`() {
         val global = ReaderVisualProfile(
             vibrance = 15,
             warmth = 5,
@@ -240,7 +240,7 @@ class ReaderColorGradeTest {
     }
 
     @Test
-    fun `resolveReaderWindowColorMode enforces HDR over WCG over DEFAULT`(): Unit {
+    fun `resolveReaderWindowColorMode enforces HDR over WCG over DEFAULT`() {
         resolveReaderWindowColorMode(
             isHdr = true,
             wideColorGamutEnabled = true,
@@ -285,7 +285,7 @@ class ReaderColorGradeTest {
     }
 
     @Test
-    fun `oklab mirror protects skin tones guards neutrals cools negative warmth and clamps gamut`(): Unit {
+    fun `oklab mirror protects skin tones guards neutrals cools negative warmth and clamps gamut`() {
         val skin = ReaderOklabMath.Rgb(0xE7 / 255f, 0xBF / 255f, 0xA4 / 255f)
         val skinProtected = ReaderOklabMath.gradeRgb(skin, vibrance = 0.4f, warmth = 0f, protectSkin = true)
         val skinFree = ReaderOklabMath.gradeRgb(skin, vibrance = 0.4f, warmth = 0f, protectSkin = false)

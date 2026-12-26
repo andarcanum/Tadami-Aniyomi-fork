@@ -67,9 +67,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
@@ -107,9 +107,9 @@ import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
 import eu.kanade.presentation.seasonal.winter.WinterAct
 import eu.kanade.presentation.seasonal.winter.WinterMidnightOverlay
 import eu.kanade.presentation.seasonal.winter.WinterNengajoDialogHost
+import eu.kanade.presentation.seasonal.winter.resolveWinterYearForSeason
 import eu.kanade.presentation.seasonal.winter.treasury.rememberActiveWinterEdition
 import eu.kanade.presentation.seasonal.winter.treasury.winterEditionMeta
-import eu.kanade.presentation.seasonal.winter.resolveWinterYearForSeason
 import eu.kanade.presentation.seasonal.winter.winterRelicRingColor
 import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
@@ -1470,8 +1470,21 @@ object HomeHubTab : Tab {
                             winterState.relicRingEnabled &&
                             winterState.isRingOwned
                         ) {
-                            val activeEdition = rememberActiveWinterEdition()
-                            remember(activeEdition) { winterEditionMeta(activeEdition).ringDrawableRes }
+                            val uiPrefs = remember {
+                                runCatching {
+                                    uy.kohesive.injekt.Injekt.get<eu.kanade.domain.ui.UiPreferences>()
+                                }.getOrNull()
+                            }
+                            val triptychUnlocked =
+                                uiPrefs?.winterTriptychRingUnlocked()?.collectAsStateWithLifecycle()?.value ?: false
+                            val triptychEquipped =
+                                uiPrefs?.winterTriptychRingEquipped()?.collectAsStateWithLifecycle()?.value ?: false
+                            if (triptychUnlocked && triptychEquipped) {
+                                com.tadami.aurora.R.drawable.winter_ring_triptych_aurora
+                            } else {
+                                val activeEdition = rememberActiveWinterEdition()
+                                remember(activeEdition) { winterEditionMeta(activeEdition).ringDrawableRes }
+                            }
                         } else {
                             null
                         }

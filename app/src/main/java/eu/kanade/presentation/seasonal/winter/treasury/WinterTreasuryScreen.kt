@@ -1,5 +1,6 @@
 package eu.kanade.presentation.seasonal.winter.treasury
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -16,8 +17,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import android.widget.Toast
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import cafe.adriel.voyager.core.screen.Screen
@@ -31,6 +32,7 @@ import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
 import eu.kanade.presentation.seasonal.winter.NengajoEdition
 import eu.kanade.presentation.seasonal.winter.WinterAct
 import eu.kanade.presentation.seasonal.winter.WinterEventPhase
+import eu.kanade.presentation.seasonal.winter.WinterLauncherIconManager
 import eu.kanade.presentation.seasonal.winter.WinterNengajoDialogHost
 import eu.kanade.presentation.seasonal.winter.WinterRelicAvailability
 import eu.kanade.presentation.seasonal.winter.WinterRelicKey
@@ -38,6 +40,7 @@ import eu.kanade.presentation.seasonal.winter.addOwnedWinterRelics
 import eu.kanade.presentation.seasonal.winter.generateWinterPinnedSeed
 import eu.kanade.presentation.seasonal.winter.isWashiDateUnlocked
 import eu.kanade.presentation.seasonal.winter.isWinterAct1View
+import eu.kanade.presentation.seasonal.winter.isWinterFarewellDays
 import eu.kanade.presentation.seasonal.winter.isWinterRussianLocale
 import eu.kanade.presentation.seasonal.winter.loadWinterReaderName
 import eu.kanade.presentation.seasonal.winter.rememberWinterReaderStats
@@ -47,6 +50,12 @@ import eu.kanade.presentation.seasonal.winter.resolveWinterYearForSeason
 import eu.kanade.presentation.seasonal.winter.sanitizeWinterDebugOverride
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderBackgroundTexture
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderVisualPreset
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -100,7 +109,9 @@ fun rememberActiveWinterEdition(): NengajoEdition {
  * Hosts the scrollable Hub screen, the interactive diorama snow-globe Scene,
  * the five-relic modal bottom sheet inspector, and the full Nengajō postcard dialog.
  */
-class WinterTreasuryScreen : Screen {
+class WinterTreasuryScreen(
+    private val startInScene: Boolean = false,
+) : Screen {
 
     @Composable
     override fun Content() {
@@ -111,6 +122,7 @@ class WinterTreasuryScreen : Screen {
 
         val uiPreferences = remember { runCatching { Injekt.get<UiPreferences>() }.getOrNull() }
         val novelPreferences = remember { runCatching { Injekt.get<NovelReaderPreferences>() }.getOrNull() }
+        val readerPreferences = remember { runCatching { Injekt.get<ReaderPreferences>() }.getOrNull() }
         val profilePreferences = remember { runCatching { Injekt.get<UserProfilePreferences>() }.getOrNull() }
 
         eu.kanade.presentation.seasonal.winter.RememberWinterAmbientSuppression()
@@ -133,11 +145,31 @@ class WinterTreasuryScreen : Screen {
         )
         val ringEnabled = uiPreferences?.winterRelicRingEnabled()?.collectAsState()?.value ?: true
         val novelLampEnabled = uiPreferences?.winterNovelLampEnabled()?.collectAsState()?.value ?: true
+        val secretChimeUnlocked = uiPreferences?.winterSecretChimeUnlocked()?.collectAsState()?.value ?: false
+        val secretChimeTimbre = uiPreferences?.winterSecretChimeTimbre()?.collectAsState()?.value ?: "crystal"
+        val auroraSkyUnlocked = uiPreferences?.winterAuroraSkyUnlocked()?.collectAsState()?.value ?: false
+        val auroraSkyEnabled = uiPreferences?.winterAuroraSkyEnabled()?.collectAsState()?.value ?: false
+        val triptychMangaTitle = uiPreferences?.winterTriptychMangaTitle()?.collectAsState()?.value.orEmpty()
+        val triptychAnimeTitle = uiPreferences?.winterTriptychAnimeTitle()?.collectAsState()?.value.orEmpty()
+        val triptychNovelTitle = uiPreferences?.winterTriptychNovelTitle()?.collectAsState()?.value.orEmpty()
+        val triptychRingUnlocked = uiPreferences?.winterTriptychRingUnlocked()?.collectAsState()?.value ?: false
+        val triptychRingEquipped = uiPreferences?.winterTriptychRingEquipped()?.collectAsState()?.value ?: false
+        val hearthPreserved = uiPreferences?.winterHearthPreserved()?.collectAsState()?.value ?: false
+        val launcherIconEnabled = uiPreferences?.winterLauncherIconEnabled()?.collectAsState()?.value ?: false
+        val kotatsuPresetUnlocked = uiPreferences?.winterKotatsuPresetUnlocked()?.collectAsState()?.value ?: false
+        val readerColorFilter = readerPreferences?.colorFilter()?.collectAsState()?.value ?: false
+        val readerColorFilterValue = readerPreferences?.colorFilterValue()?.collectAsState()?.value ?: 0
+        val readerColorFilterMode = readerPreferences?.colorFilterMode()?.collectAsState()?.value ?: 0
+        val kotatsuPresetEnabled = readerColorFilter &&
+            readerColorFilterValue == ReaderVisualPreset.KOTATSU_LIGHT.colorFilterValue &&
+            readerColorFilterMode == ReaderVisualPreset.KOTATSU_LIGHT.colorFilterMode
+        val isFarewell = isWinterFarewellDays(today, seasonState.debugActOverride)
         val hatsuyomiTitle = uiPreferences?.winterHatsuyomiTitle()?.collectAsState()?.value.orEmpty()
         val hatsuyomiDateRaw = uiPreferences?.winterHatsuyomiDate()?.collectAsState()?.value.orEmpty()
         val hatsuyomiEpochDay = uiPreferences?.winterHatsuyomiEpochDay()?.collectAsState()?.value ?: 0L
         val hatsuyomiYear = uiPreferences?.winterHatsuyomiYear()?.collectAsState()?.value ?: 0
         val isRussian = isWinterRussianLocale()
+        val scope = rememberCoroutineScope()
         val activeHatsuyomiTitle = if (hatsuyomiYear == 0 || hatsuyomiYear == year) hatsuyomiTitle else ""
         val hatsuyomiDate = if (activeHatsuyomiTitle.isNotBlank()) {
             resolveWinterHatsuyomiDisplayDate(hatsuyomiEpochDay, hatsuyomiDateRaw, isRussian)
@@ -205,6 +237,20 @@ class WinterTreasuryScreen : Screen {
             profileName,
             profileAvatarUrl,
             relicAvailability,
+            secretChimeUnlocked,
+            secretChimeTimbre,
+            auroraSkyUnlocked,
+            auroraSkyEnabled,
+            triptychMangaTitle,
+            triptychAnimeTitle,
+            triptychNovelTitle,
+            triptychRingUnlocked,
+            triptychRingEquipped,
+            hearthPreserved,
+            launcherIconEnabled,
+            kotatsuPresetUnlocked,
+            kotatsuPresetEnabled,
+            isFarewell,
         ) {
             WinterTreasurySnapshot(
                 year = year,
@@ -219,12 +265,27 @@ class WinterTreasuryScreen : Screen {
                 profileName = profileName,
                 profileAvatarUrl = profileAvatarUrl,
                 relicAvailability = relicAvailability,
+                secretChimeUnlocked = secretChimeUnlocked,
+                secretChimeTimbre = secretChimeTimbre,
+                auroraSkyUnlocked = auroraSkyUnlocked,
+                auroraSkyEnabled = auroraSkyEnabled,
+                triptychMangaTitle = triptychMangaTitle,
+                triptychAnimeTitle = triptychAnimeTitle,
+                triptychNovelTitle = triptychNovelTitle,
+                triptychRingUnlocked = triptychRingUnlocked,
+                triptychRingEquipped = triptychRingEquipped,
+                hearthPreserved = hearthPreserved,
+                launcherIconEnabled = launcherIconEnabled,
+                kotatsuPresetUnlocked = kotatsuPresetUnlocked,
+                kotatsuPresetEnabled = kotatsuPresetEnabled,
+                isFarewell = isFarewell,
             )
         }
 
-        var showScene by remember { mutableStateOf(false) }
+        var showScene by remember { mutableStateOf(startInScene) }
         var trayOpen by remember { mutableStateOf(false) }
         var activeSheet by remember { mutableStateOf<WinterTreasuryRelic?>(null) }
+        var activeTrophy by remember { mutableStateOf<WinterSecretTrophy?>(null) }
         var showFullNengajo by remember { mutableStateOf(false) }
 
         // Remember prior non-winter preferences so disabling restores cleanly during the session.
@@ -257,11 +318,7 @@ class WinterTreasuryScreen : Screen {
                 relic == WinterTreasuryRelic.RING && availability == WinterRelicAvailability.CLAIMABLE -> {
                     Toast.makeText(
                         context,
-                        if (isRussian) {
-                            "Распечатайте конверт Нэнгадзё, чтобы открыть ободок"
-                        } else {
-                            "Unseal the Nengajō envelope to unlock the wreath"
-                        },
+                        context.stringResource(AYMR.strings.winter_ring_unseal_toast),
                         Toast.LENGTH_SHORT,
                     ).show()
                     trayOpen = false
@@ -284,7 +341,7 @@ class WinterTreasuryScreen : Screen {
             }
         }
 
-        val overlayOpen = activeSheet != null || showFullNengajo
+        val overlayOpen = activeSheet != null || activeTrophy != null || showFullNengajo
 
         Box(
             modifier = Modifier
@@ -331,6 +388,11 @@ class WinterTreasuryScreen : Screen {
                             showScene = true
                         },
                         onOpenRelic = handleOpenRelic,
+                        onOpenTrophy = { trophy ->
+                            trayOpen = false
+                            activeSheet = null
+                            activeTrophy = trophy
+                        },
                         isPaused = overlayOpen,
                     )
                 }
@@ -338,9 +400,11 @@ class WinterTreasuryScreen : Screen {
 
             WinterTreasurySheets(
                 activeRelic = activeSheet,
+                activeTrophy = activeTrophy,
                 snapshot = snapshot,
                 palette = palette,
                 onDismiss = { activeSheet = null },
+                onDismissTrophy = { activeTrophy = null },
                 onOpenFullNengajo = {
                     activeSheet = null
                     showFullNengajo = true
@@ -411,7 +475,11 @@ class WinterTreasuryScreen : Screen {
                 },
                 onPinHatsuyomiDemo = {
                     uiPreferences?.let { prefs ->
-                        val title = stats.topTitle.takeIf { it.isNotBlank() } ?: return@let
+                        val title = stats.topTitle.takeIf { it.isNotBlank() }
+                            ?: triptychMangaTitle.takeIf { it.isNotBlank() }
+                            ?: triptychAnimeTitle.takeIf { it.isNotBlank() }
+                            ?: triptychNovelTitle.takeIf { it.isNotBlank() }
+                            ?: return@let
                         eu.kanade.presentation.seasonal.winter.recordWinterHatsuyomiIfNeeded(
                             uiPreferences = prefs,
                             title = title,
@@ -421,12 +489,56 @@ class WinterTreasuryScreen : Screen {
                         )
                     }
                 },
+                onPinHatsuyomiTitle = { chosenTitle ->
+                    uiPreferences?.let { prefs ->
+                        val clean = chosenTitle.trim()
+                        if (clean.isBlank()) return@let
+                        val seasonYear = resolveWinterYearForSeason(today)
+                        prefs.winterHatsuyomiTitle().set(clean)
+                        prefs.winterHatsuyomiEpochDay().set(today.toEpochDay())
+                        prefs.winterHatsuyomiYear().set(seasonYear)
+                        prefs.winterHatsuyomiDate().set(
+                            eu.kanade.presentation.seasonal.winter.formatWinterHatsuyomiDate(
+                                today,
+                                isRussian = eu.kanade.presentation.seasonal.winter.isWinterRussianDefaultLocale(),
+                            ),
+                        )
+                        addOwnedWinterRelics(prefs, WinterRelicKey.HATSUYOMI)
+                    }
+                },
                 onResetHatsuyomi = {
                     uiPreferences?.let { prefs ->
                         prefs.winterHatsuyomiTitle().set("")
                         prefs.winterHatsuyomiDate().set("")
                         prefs.winterHatsuyomiEpochDay().set(0L)
                         prefs.winterHatsuyomiYear().set(0)
+                    }
+                },
+                onSelectChimeTimbre = { timbreId ->
+                    uiPreferences?.winterSecretChimeTimbre()?.set(timbreId)
+                },
+                onToggleAuroraSky = { enabled ->
+                    uiPreferences?.winterAuroraSkyEnabled()?.set(enabled)
+                },
+                onToggleTriptychRing = { equipped ->
+                    uiPreferences?.winterTriptychRingEquipped()?.set(equipped)
+                },
+                onToggleLauncherIcon = { enabled ->
+                    scope.launch {
+                        delay(180)
+                        runCatching {
+                            WinterLauncherIconManager.setWinterIconEnabled(context, enabled)
+                            uiPreferences?.winterLauncherIconEnabled()?.set(enabled)
+                        }
+                    }
+                },
+                onToggleKotatsuPreset = { enabled ->
+                    readerPreferences?.let { prefs ->
+                        if (enabled) {
+                            ReaderVisualPreset.KOTATSU_LIGHT.applyTo(prefs)
+                        } else {
+                            ReaderVisualPreset.ORIGINAL.applyTo(prefs)
+                        }
                     }
                 },
             )

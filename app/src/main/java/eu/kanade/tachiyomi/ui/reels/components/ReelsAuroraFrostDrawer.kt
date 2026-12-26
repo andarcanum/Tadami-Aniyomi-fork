@@ -323,7 +323,10 @@ private fun PlayerTabContent(
             ) {
                 val audioValue = tracks.selectedAudio?.let { track ->
                     if (track.isFallbackLabel) {
-                        stringResource(MR.strings.reels_track_fallback, track.label.toIntOrNull() ?: track.fallbackIndex)
+                        stringResource(
+                            MR.strings.reels_track_fallback,
+                            track.label.toIntOrNull() ?: track.fallbackIndex,
+                        )
                     } else {
                         track.label
                     }
@@ -341,12 +344,17 @@ private fun PlayerTabContent(
             if (onOpenTracks != null &&
                 (tracks.hasSubtitles || preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO)
             ) {
-                val subValue = if (preferredSubtitleMode == SourcePreferences.REELS_TRACK_OFF || tracks.isTextDisabled) {
+                val subValue = if (preferredSubtitleMode == SourcePreferences.REELS_TRACK_OFF ||
+                    tracks.isTextDisabled
+                ) {
                     stringResource(MR.strings.reels_off_short)
                 } else {
                     tracks.selectedText?.let { track ->
                         if (track.isFallbackLabel) {
-                            stringResource(MR.strings.reels_track_fallback, track.label.toIntOrNull() ?: track.fallbackIndex)
+                            stringResource(
+                                MR.strings.reels_track_fallback,
+                                track.label.toIntOrNull() ?: track.fallbackIndex,
+                            )
                         } else {
                             track.label
                         }

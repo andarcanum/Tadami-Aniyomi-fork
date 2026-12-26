@@ -1,5 +1,8 @@
 package eu.kanade.presentation.seasonal.winter.treasury
 
+import dev.icerock.moko.resources.StringResource
+import tachiyomi.i18n.aniyomi.AYMR
+
 /**
  * The five winter treasury relics displayed on the diorama tree and in the hub sheet.
  */
@@ -9,6 +12,16 @@ enum class WinterTreasuryRelic {
     WASHI,
     RING,
     HATSUYOMI,
+}
+
+/**
+ * The four secret unlockable trophies displayed on the hub collector shelf below the 5-relic rail.
+ */
+enum class WinterSecretTrophy {
+    KOTATSU,
+    ICON_2027,
+    AURORA_SKY,
+    FURIN_CHIME,
 }
 
 /** Reference phone dimensions (px/dp) matching the approved winter treasury prototype. */
@@ -51,62 +64,22 @@ data class WhisperPlacement(
 )
 
 /** Five warm, concise bilingual whisper lines spoken by Ded Moroz on tap. */
-val DED_WHISPER_BILINGUAL: List<eu.kanade.presentation.seasonal.winter.WinterBilingualLine> = listOf(
-    eu.kanade.presentation.seasonal.winter.WinterBilingualLine(
-        ru = "С Новым годом, читатель. Пусть зима будет мягкой.",
-        en = "Happy New Year, reader. May this winter be gentle.",
-    ),
-    eu.kanade.presentation.seasonal.winter.WinterBilingualLine(
-        ru = "Любимые миры греют лучше любого очага.",
-        en = "Favorite worlds warm better than any hearth.",
-    ),
-    eu.kanade.presentation.seasonal.winter.WinterBilingualLine(
-        ru = "Троньте шар — на ёлке хранятся ваши награды.",
-        en = "Touch the globe — your rewards hang on the tree.",
-    ),
-    eu.kanade.presentation.seasonal.winter.WinterBilingualLine(
-        ru = "У каждой хорошей книги свой тихий вечер.",
-        en = "Every good book has its own quiet evening.",
-    ),
-    eu.kanade.presentation.seasonal.winter.WinterBilingualLine(
-        ru = "Пусть в новом году хватает времени на длинные арки.",
-        en = "May the new year leave plenty of time for long arcs.",
-    ),
+val DED_WHISPER_LINE_RES: List<StringResource> = listOf(
+    AYMR.strings.winter_whisper_ded_1,
+    AYMR.strings.winter_whisper_ded_2,
+    AYMR.strings.winter_whisper_ded_3,
+    AYMR.strings.winter_whisper_ded_4,
+    AYMR.strings.winter_whisper_ded_5,
 )
 
-/** Five warm, concise bilingual whisper lines spoken by Snegurochka on tap. */
-val SNEG_WHISPER_BILINGUAL: List<eu.kanade.presentation.seasonal.winter.WinterBilingualLine> = listOf(
-    eu.kanade.presentation.seasonal.winter.WinterBilingualLine(
-        ru = "Пусть первая глава 2027-го окажется тёплой.",
-        en = "May the first chapter of 2027 feel warm.",
-    ),
-    eu.kanade.presentation.seasonal.winter.WinterBilingualLine(
-        ru = "Проведите по снегу — оживите зимнюю метель.",
-        en = "Swipe the snow to wake a winter flurry.",
-    ),
-    eu.kanade.presentation.seasonal.winter.WinterBilingualLine(
-        ru = "Внутри шара собраны все пять ваших реликвий.",
-        en = "All five of your relics rest inside the globe.",
-    ),
-    eu.kanade.presentation.seasonal.winter.WinterBilingualLine(
-        ru = "Игрушки на ветвях можно качнуть лёгким движением.",
-        en = "Give the ornaments a gentle nudge to swing them.",
-    ),
-    eu.kanade.presentation.seasonal.winter.WinterBilingualLine(
-        ru = "Тёплого чая и спокойных вечеров без спешки.",
-        en = "Warm tea and unhurried evenings ahead.",
-    ),
+/** Five warm, concise localized whisper lines spoken by Snegurochka on tap. */
+val SNEG_WHISPER_LINE_RES: List<StringResource> = listOf(
+    AYMR.strings.winter_whisper_sneg_1,
+    AYMR.strings.winter_whisper_sneg_2,
+    AYMR.strings.winter_whisper_sneg_3,
+    AYMR.strings.winter_whisper_sneg_4,
+    AYMR.strings.winter_whisper_sneg_5,
 )
-
-fun dedWhisperLines(isRussian: Boolean): List<String> = DED_WHISPER_BILINGUAL.map { it.pick(isRussian) }
-
-fun snegWhisperLines(isRussian: Boolean): List<String> = SNEG_WHISPER_BILINGUAL.map { it.pick(isRussian) }
-
-val DED_WHISPER_LINES: List<String>
-    get() = dedWhisperLines(eu.kanade.presentation.seasonal.winter.isWinterRussianDefaultLocale())
-
-val SNEG_WHISPER_LINES: List<String>
-    get() = snegWhisperLines(eu.kanade.presentation.seasonal.winter.isWinterRussianDefaultLocale())
 
 private fun quadraticBezier(p0: Float, pc: Float, p1: Float, t: Float): Float {
     val u = 1f - t

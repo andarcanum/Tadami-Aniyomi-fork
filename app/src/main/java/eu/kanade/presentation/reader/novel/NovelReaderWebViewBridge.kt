@@ -953,6 +953,7 @@ internal fun buildWebReaderCssText(
         ?.replace("'", "\\'")
     val fontVariable = escapedFontFamily?.let { "'$it', sans-serif" }.orEmpty()
     val resolvedParagraphSpacingPx = paragraphSpacingPx.coerceIn(0, 32)
+
     // customCss is intentionally omitted here; user CSS is emitted exclusively in <style id="tadami-custom-css">.
     @Suppress("UNUSED_VARIABLE")
     val ignoredCustomCss = customCss
@@ -1079,7 +1080,8 @@ internal fun buildWebReaderCssText(
         append("  margin-top: 0;\n")
         append("}\n")
         append(
-            ":where(body *:not(img):not(svg):not(video):not(canvas):not(iframe):not(.an-hl):not([data-an-tts-highlight]), " +
+            ":where(body *:not(img):not(svg):not(video):not(canvas):not(iframe)" +
+                ":not(.an-hl):not([data-an-tts-highlight]), " +
                 "body *::before, body *::after) {\n",
         )
         append("  color: inherit;\n")

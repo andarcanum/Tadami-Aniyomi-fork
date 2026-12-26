@@ -1239,6 +1239,18 @@ class ReaderViewModel @JvmOverloads constructor(
         }
 
         runCatching {
+            val winterUiPrefs = Injekt.get<eu.kanade.domain.ui.UiPreferences>()
+            eu.kanade.presentation.seasonal.winter.recordWinterNightReadingIfNeeded(winterUiPrefs)
+            val mangaTitle = currentManga.title
+            if (mangaTitle.isNotBlank()) {
+                eu.kanade.presentation.seasonal.winter.recordWinterTriptychSlotIfNeeded(
+                    uiPreferences = winterUiPrefs,
+                    slot = eu.kanade.presentation.seasonal.winter.WinterMediaSlot.MANGA,
+                    title = mangaTitle,
+                )
+            }
+        }
+        runCatching {
             if (eu.kanade.domain.easteregg.aurora.AuroraNight.isVeilThin()) {
                 val manager = Injekt.get<eu.kanade.domain.easteregg.aurora.AuroraHeartManager>()
                 manager.registerNightAction()

@@ -328,39 +328,28 @@ class WinterSeasonPolicyTest {
 
     @Test
     fun `copy catalog exposes 100 fortunes and 4 friend wishes`() {
-        assertEquals(100, WinterCopyCatalog.omikujiFortunes.size)
-        assertEquals(4, WinterCopyCatalog.greetFriendWishes.size)
-        assertEquals(100, WinterCopyCatalog.omikujiFortunes.map { it.ru }.distinct().size)
-        assertEquals(100, WinterCopyCatalog.omikujiFortunes.map { it.en }.distinct().size)
+        assertEquals(100, WinterCopyCatalog.omikujiFortuneRes.size)
+        assertEquals(4, WinterCopyCatalog.greetFriendWishRes.size)
+        assertEquals(100, WinterCopyCatalog.omikujiFortuneRes.distinct().size)
+        assertEquals(4, WinterCopyCatalog.greetFriendWishRes.distinct().size)
         assertEquals(20, WinterCopyCatalog.omikujiFortunesFor(OmikujiRarity.SHOKICHI).size)
         assertEquals(20, WinterCopyCatalog.omikujiFortunesFor(OmikujiRarity.KICHI).size)
         assertEquals(20, WinterCopyCatalog.omikujiFortunesFor(OmikujiRarity.CHUKICHI).size)
         assertEquals(20, WinterCopyCatalog.omikujiFortunesFor(OmikujiRarity.DAIKICHI).size)
         assertEquals(20, WinterCopyCatalog.omikujiFortunesFor(OmikujiRarity.DAIDAIKICHI).size)
 
-        WinterCopyCatalog.omikujiFortunes.forEach { line ->
-            assertTrue(line.ru.isNotBlank())
-            assertTrue(line.en.isNotBlank())
-        }
-        WinterCopyCatalog.greetFriendWishes.forEach { line ->
-            assertTrue(line.ru.isNotBlank())
-            assertTrue(line.en.isNotBlank())
-        }
-
-        assertEquals(WinterCopyCatalog.omikujiFortunes[0].ru, WinterCopyCatalog.omikujiFortune(0, isRussian = true))
-        assertEquals(WinterCopyCatalog.omikujiFortunes[0].en, WinterCopyCatalog.omikujiFortune(0, isRussian = false))
-        assertEquals(WinterCopyCatalog.omikujiFortunes[99].ru, WinterCopyCatalog.omikujiFortune(-1, isRussian = true))
+        assertEquals(WinterCopyCatalog.omikujiFortuneRes[0], WinterCopyCatalog.omikujiFortuneRes(0))
+        assertEquals(WinterCopyCatalog.omikujiFortuneRes[99], WinterCopyCatalog.omikujiFortuneRes(-1))
         assertEquals(
-            WinterCopyCatalog.omikujiFortunesFor(OmikujiRarity.SHOKICHI)[0].ru,
-            WinterCopyCatalog.omikujiFortune(
+            WinterCopyCatalog.omikujiFortunesFor(OmikujiRarity.SHOKICHI)[0],
+            WinterCopyCatalog.omikujiFortuneRes(
                 rarity = OmikujiRarity.SHOKICHI,
                 index = 0,
-                isRussian = true,
             ),
         )
         assertEquals(
-            WinterCopyCatalog.greetFriendWishes[3].en,
-            WinterCopyCatalog.greetFriendWish(3, isRussian = false),
+            WinterCopyCatalog.greetFriendWishRes[3],
+            WinterCopyCatalog.greetFriendWishRes(3),
         )
     }
 
@@ -584,107 +573,55 @@ class WinterSeasonPolicyTest {
     @Test
     fun `winter localization switches cleanly between english and russian`() {
         val cyrillic = Regex("[А-Яа-яЁё]")
-
-        NengajoEdition.entries.forEach { edition ->
-            val enPalette = winterNengajoPalette(edition, isLight = false, isRussian = false)
-            val ruPalette = winterNengajoPalette(edition, isLight = false, isRussian = true)
-            assertFalse(cyrillic.containsMatchIn(enPalette.editionName), "EN editionName: ${enPalette.editionName}")
-            assertFalse(cyrillic.containsMatchIn(enPalette.editionBadge), "EN editionBadge: ${enPalette.editionBadge}")
-            assertFalse(cyrillic.containsMatchIn(enPalette.admireSubtitle), "EN admire: ${enPalette.admireSubtitle}")
-            assertTrue(cyrillic.containsMatchIn(ruPalette.editionName), "RU editionName: ${ruPalette.editionName}")
-
-            val enMeta = eu.kanade.presentation.seasonal.winter.treasury.winterEditionMeta(edition, isRussian = false)
-            val ruMeta = eu.kanade.presentation.seasonal.winter.treasury.winterEditionMeta(edition, isRussian = true)
-            assertFalse(cyrillic.containsMatchIn(enMeta.nameRu), "EN meta name: ${enMeta.nameRu}")
-            assertFalse(cyrillic.containsMatchIn(enMeta.noteRu), "EN meta note: ${enMeta.noteRu}")
-            assertFalse(cyrillic.containsMatchIn(enMeta.wishRu), "EN meta wish: ${enMeta.wishRu}")
-            assertTrue(cyrillic.containsMatchIn(ruMeta.nameRu), "RU meta name: ${ruMeta.nameRu}")
-            assertTrue(cyrillic.containsMatchIn(ruMeta.wishRu), "RU meta wish: ${ruMeta.wishRu}")
+        val baseDir = java.io.File(System.getProperty("user.dir") ?: ".")
+        val mokoRoot = listOf(
+            java.io.File(baseDir, "i18n-aniyomi/src/commonMain/moko-resources"),
+            java.io.File(baseDir, "../i18n-aniyomi/src/commonMain/moko-resources"),
+        ).first { it.isDirectory }
+        fun loadWinterXml(locale: String): Map<String, String> {
+            val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance()
+                .newDocumentBuilder()
+                .parse(java.io.File(mokoRoot, "$locale/strings.xml"))
+            val nodes = doc.getElementsByTagName("string")
+            return buildMap {
+                for (i in 0 until nodes.length) {
+                    val el = nodes.item(i) as org.w3c.dom.Element
+                    val name = el.getAttribute("name")
+                    if (name.startsWith("winter_") || name.startsWith("achievement_winter_")) {
+                        put(name, el.textContent.orEmpty())
+                    }
+                }
+            }
         }
-
-        val sampleStats = stats(titlesCount = 12, chaptersAndEpisodes = 350, longestStreak = 20, hasAllThreeMedia = true)
-        assertFalse(cyrillic.containsMatchIn(winterYearTitle(sampleStats, isRussian = false)))
-        assertTrue(cyrillic.containsMatchIn(winterYearTitle(sampleStats, isRussian = true)))
-        assertFalse(cyrillic.containsMatchIn(winterYearSubtitle(sampleStats, isRussian = false)))
-        assertTrue(cyrillic.containsMatchIn(winterYearSubtitle(sampleStats, isRussian = true)))
-        assertFalse(cyrillic.containsMatchIn(winterYearKicker(2027, isRussian = false)))
-        assertTrue(cyrillic.containsMatchIn(winterYearKicker(2027, isRussian = true)))
-        assertFalse(cyrillic.containsMatchIn(winterNewYearGreeting(2027, isRussian = false)))
-        assertTrue(cyrillic.containsMatchIn(winterNewYearGreeting(2027, isRussian = true)))
-
-        val enLabels = winterStatLabels(sampleStats, isRussian = false)
-        val ruLabels = winterStatLabels(sampleStats, isRussian = true)
-        assertFalse(cyrillic.containsMatchIn(enLabels.titles))
-        assertFalse(cyrillic.containsMatchIn(enLabels.chapters))
-        assertFalse(cyrillic.containsMatchIn(enLabels.streak))
-        assertTrue(cyrillic.containsMatchIn(ruLabels.titles))
-
-        val enArchetype = resolveWinterReaderArchetype(
-            chapters = 350,
-            hasAllThreeMedia = true,
-            animePct = 34,
-            mangaPct = 33,
-            novelPct = 33,
-            marathonCount = 10,
-            longestStreak = 20,
-            isRussian = false,
-        )
-        val ruArchetype = resolveWinterReaderArchetype(
-            chapters = 350,
-            hasAllThreeMedia = true,
-            animePct = 34,
-            mangaPct = 33,
-            novelPct = 33,
-            marathonCount = 10,
-            longestStreak = 20,
-            isRussian = true,
-        )
-        assertFalse(cyrillic.containsMatchIn(enArchetype))
-        assertTrue(cyrillic.containsMatchIn(ruArchetype))
-
-        val dedEn = eu.kanade.presentation.seasonal.winter.treasury.dedWhisperLines(isRussian = false)
-        val dedRu = eu.kanade.presentation.seasonal.winter.treasury.dedWhisperLines(isRussian = true)
-        val snegEn = eu.kanade.presentation.seasonal.winter.treasury.snegWhisperLines(isRussian = false)
-        val snegRu = eu.kanade.presentation.seasonal.winter.treasury.snegWhisperLines(isRussian = true)
-        assertTrue(dedEn.isNotEmpty() && dedEn.size == dedRu.size)
-        assertTrue(snegEn.isNotEmpty() && snegEn.size == snegRu.size)
-        dedEn.forEach { assertFalse(cyrillic.containsMatchIn(it), "EN Ded: $it") }
-        dedRu.forEach { assertTrue(cyrillic.containsMatchIn(it), "RU Ded: $it") }
-        snegEn.forEach { assertFalse(cyrillic.containsMatchIn(it), "EN Sneg: $it") }
-        snegRu.forEach { assertTrue(cyrillic.containsMatchIn(it), "RU Sneg: $it") }
-
-        val availDec = WinterRelicAvailability.LOCKED_UNTIL_DEC25
-        val availJan = WinterRelicAvailability.LOCKED_UNTIL_JAN1
-        val availMissed = WinterRelicAvailability.LOCKED_MISSED
-        listOf(availDec, availJan, availMissed).forEach { avail ->
-            val enShort = avail.shortLockLabel(isRussian = false)!!
-            val ruShort = avail.shortLockLabel(isRussian = true)!!
-            val enToast = avail.lockToastMessage(isRussian = false)!!
-            val ruToast = avail.lockToastMessage(isRussian = true)!!
-            assertFalse(cyrillic.containsMatchIn(enShort))
-            assertTrue(cyrillic.containsMatchIn(ruShort))
-            assertFalse(cyrillic.containsMatchIn(enToast))
-            assertTrue(cyrillic.containsMatchIn(ruToast))
+        val baseMap = loadWinterXml("base")
+        val ruMap = loadWinterXml("ru")
+        assertTrue(baseMap.isNotEmpty(), "Expected winter_* keys in base strings.xml")
+        assertEquals(baseMap.keys, ruMap.keys, "base and ru winter_* keys must match 1:1")
+        val fmtRegex = Regex("%\\d*\\$?[sd]")
+        baseMap.forEach { (key, enVal) ->
+            val ruVal = ruMap.getValue(key)
+            assertFalse(cyrillic.containsMatchIn(enVal), "Cyrillic leak in base/$key: $enVal")
+            assertEquals(
+                fmtRegex.findAll(enVal).map { it.value }.sorted().toList(),
+                fmtRegex.findAll(ruVal).map { it.value }.sorted().toList(),
+                "Format-arg mismatch in $key",
+            )
         }
+        assertTrue(cyrillic.containsMatchIn(ruMap.getValue("winter_ed_name_fushimi")))
+        assertTrue(cyrillic.containsMatchIn(ruMap.getValue("winter_amulet_days")))
+        assertEquals(
+            eu.kanade.presentation.seasonal.winter.treasury.DED_WHISPER_LINE_RES.size,
+            eu.kanade.presentation.seasonal.winter.treasury.SNEG_WHISPER_LINE_RES.size,
+        )
+        assertTrue(eu.kanade.presentation.seasonal.winter.treasury.DED_WHISPER_LINE_RES.size >= 5)
     }
 
     @Test
     fun `amulet label matches new year countdown and shows year on act2 midnight`() {
         val zone = java.time.ZoneOffset.UTC
         val dec21 = LocalDate.of(2026, 12, 21).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
-        val dec22 = LocalDate.of(2026, 12, 22).atTime(10, 0).atZone(zone).toInstant().toEpochMilli()
-        assertEquals(
-            "11 дн.",
-            winterAmuletLabel(WinterAct.ACT1_ANTICIPATION, dec21, zone, isRussian = true),
-        )
-        assertEquals(
-            "11d",
-            winterAmuletLabel(WinterAct.ACT1_ANTICIPATION, dec21, zone, isRussian = false),
-        )
-        assertEquals(
-            winterDaysUntilNewYear(LocalDate.of(2026, 12, 22), 2027).toString() + " дн.",
-            winterAmuletLabel(WinterAct.ACT1_ANTICIPATION, dec22, zone, isRussian = true),
-        )
+        assertEquals(11, winterDaysUntilNewYear(LocalDate.of(2026, 12, 21), 2027))
+        assertEquals(10, winterDaysUntilNewYear(LocalDate.of(2026, 12, 22), 2027))
         assertEquals(
             "2027",
             winterAmuletLabel(
@@ -838,5 +775,48 @@ class WinterSeasonPolicyTest {
             isEInkMode = true,
         )
         assertEquals("", eInk)
+    }
+
+    @Test
+    fun `isWinterFarewellDays matches Jan 13-14 and FAREWELL override only`() {
+        assertFalse(isWinterFarewellDays(LocalDate.of(2027, 1, 12)))
+        assertTrue(isWinterFarewellDays(LocalDate.of(2027, 1, 13)))
+        assertTrue(isWinterFarewellDays(LocalDate.of(2027, 1, 14)))
+        assertFalse(isWinterFarewellDays(LocalDate.of(2027, 1, 15)))
+        assertTrue(isWinterFarewellDays(LocalDate.of(2026, 12, 25), debugOverride = "FAREWELL"))
+        assertFalse(isWinterFarewellDays(LocalDate.of(2027, 1, 13), debugOverride = "ACT3"))
+        assertEquals(
+            WinterAct.ACT3_HOLIDAYS,
+            resolveWinterAct(LocalDate.of(2026, 12, 25), debugOverride = "FAREWELL"),
+        )
+        assertTrue(canUnsealWinterEnvelope(LocalDate.of(2026, 12, 25), debugOverride = "FAREWELL"))
+        assertTrue(isWashiDateUnlocked(LocalDate.of(2026, 12, 25), debugOverride = "FAREWELL"))
+    }
+
+    @Test
+    fun `isWinterNightHour matches 0 to 3 inclusive`() {
+        assertFalse(isWinterNightHour(23))
+        assertTrue(isWinterNightHour(0))
+        assertTrue(isWinterNightHour(3))
+        assertFalse(isWinterNightHour(4))
+    }
+
+    @Test
+    fun `resolveWinterLetterIndex is deterministic and bounded to 0 to 31`() {
+        for (edition in NengajoEdition.entries) {
+            val idx1 = resolveWinterLetterIndex(edition, 2027, "Tadami")
+            val idx2 = resolveWinterLetterIndex(edition, 2027, "  tadami ")
+            assertEquals(idx1, idx2)
+            assertTrue(idx1 in 0..31)
+        }
+    }
+
+    @Test
+    fun `winterNewYearCountdownProgress tracks 10-day anticipation window cleanly`() {
+        assertEquals(0f, winterNewYearCountdownProgress(LocalDate.of(2026, 12, 20), 2027), 0.001f)
+        assertEquals(0f, winterNewYearCountdownProgress(LocalDate.of(2026, 12, 22), 2027), 0.001f)
+        assertEquals(0.4f, winterNewYearCountdownProgress(LocalDate.of(2026, 12, 26), 2027), 0.001f)
+        assertEquals(1f, winterNewYearCountdownProgress(LocalDate.of(2027, 1, 1), 2027), 0.001f)
+        assertEquals(1f, winterNewYearCountdownProgress(LocalDate.of(2027, 1, 10), 2027), 0.001f)
     }
 }
