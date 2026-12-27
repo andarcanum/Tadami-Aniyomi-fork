@@ -81,13 +81,7 @@ internal fun NovelImageViewerDialog(
     val aurora = AuroraTheme.colors
     val referer = LocalNovelReaderReferer.current
     val imageModel = remember(imageUrl, referer) {
-        if (NovelPluginImage.isSupported(imageUrl)) {
-            NovelPluginImage(imageUrl)
-        } else if (referer != null) {
-            NovelReaderRefererImage(url = imageUrl, referer = referer)
-        } else {
-            imageUrl
-        }
+        resolveChapterImageModel(imageUrl, referer) ?: imageUrl
     }
 
     var scale by remember(imageUrl) { mutableFloatStateOf(IMAGE_VIEWER_MIN_SCALE) }

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.DeleteSweep
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,21 +61,30 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.components.AuroraFrostCancel
 import eu.kanade.presentation.components.AuroraFrostConfirm
 import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
+import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
+import eu.kanade.tachiyomi.ui.home.LocalHomeHazeState
 import eu.kanade.tachiyomi.ui.reels.ReelsAlbumsSort
+import eu.kanade.tachiyomi.ui.reels.components.ReelsAuroraChip
 import eu.kanade.tachiyomi.ui.reels.filterAndSortReelsAlbums
 import kotlinx.collections.immutable.persistentListOf
 import tachiyomi.domain.reels.anime.model.ReelsAlbum
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.VerticalGridFastScroller
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.presentation.core.util.plus
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 
 internal fun shouldShowAuroraReelsLibrarySection(
     hasReelsSources: Boolean,
@@ -133,6 +143,12 @@ internal fun ReelsLibraryAlbumsSection(
 ) {
     val colors = AuroraTheme.colors
     val adaptiveSpec = rememberAuroraAdaptiveSpec()
+    val sourcePreferences = remember { runCatching { Injekt.get<SourcePreferences>() }.getOrNull() }
+    val rawLibraryColumns by (
+        sourcePreferences?.reelsLibraryGridColumns()?.collectAsState()
+            ?: remember { mutableStateOf(2) }
+        )
+    val gridColumns = rawLibraryColumns.coerceIn(2, 4)
     var actionTargetAlbum by remember { mutableStateOf<ReelsAlbum?>(null) }
     var confirmCleanup by remember { mutableStateOf(false) }
 
@@ -314,73 +330,101 @@ internal fun ReelsLibraryAlbumsSection(
             )
         }
         else -> {
-            LazyVerticalGrid(
+            val gridPadding = contentPadding + PaddingValues(
+                horizontal = adaptiveSpec.contentHorizontalPaddingDp.dp,
+                vertical = 8.dp,
+            )
+            val gridArrangement = Arrangement.spacedBy(10.dp)
+            val gridCells = GridCells.Fixed(gridColumns)
+            VerticalGridFastScroller(
                 state = gridState,
-                columns = GridCells.Adaptive(adaptiveSpec.compactGridAdaptiveMinCellDp.dp),
-                contentPadding = contentPadding + PaddingValues(
-                    horizontal = adaptiveSpec.contentHorizontalPaddingDp.dp,
-                    vertical = 8.dp,
-                ),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                columns = gridCells,
+                arrangement = gridArrangement,
+                contentPadding = gridPadding,
+                thumbColor = if (colors.isEInk) colors.textPrimary else colors.accent,
+                topContentPadding = contentPadding.calculateTopPadding(),
+                bottomContentPadding = contentPadding.calculateBottomPadding(),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                item(
-                    key = "reels-library-controls",
-                    span = { GridItemSpan(maxLineSpan) },
+                LazyVerticalGrid(
+                    state = gridState,
+                    columns = gridCells,
+                    contentPadding = gridPadding,
+                    horizontalArrangement = gridArrangement,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize(),
                 ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(bottom = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                    item(
+                        key = "reels-library-controls",
+                        span = { GridItemSpan(maxLineSpan) },
                     ) {
-                        ReelsSourceFilterPill(
-                            label = stringResource(MR.strings.reels_search_tab_all),
-                            icon = null,
-                            selected = selectedSourceId == null,
-                            onClick = { onSelectSource(null) },
-                        )
-                        if (availableSourceChips.size > 1 || selectedSourceId != null) {
-                            availableSourceChips.forEach { sid ->
-                                val label = sourceNames[sid] ?: stringResource(MR.strings.reels_unknown_source)
-                                ReelsSourceFilterPill(
-                                    label = label,
-                                    icon = sourceIcons[sid],
-                                    selected = selectedSourceId == sid,
-                                    onClick = {
-                                        onSelectSource(if (selectedSourceId == sid) null else sid)
-                                    },
-                                )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            ReelsSourceFilterPill(
+                                label = stringResource(MR.strings.reels_search_tab_all),
+                                icon = null,
+                                selected = selectedSourceId == null,
+                                onClick = { onSelectSource(null) },
+                            )
+                            if (availableSourceChips.size > 1 || selectedSourceId != null) {
+                                availableSourceChips.forEach { sid ->
+                                    val label = sourceNames[sid] ?: stringResource(MR.strings.reels_unknown_source)
+                                    ReelsSourceFilterPill(
+                                        label = label,
+                                        icon = sourceIcons[sid],
+                                        selected = selectedSourceId == sid,
+                                        onClick = {
+                                            onSelectSource(if (selectedSourceId == sid) null else sid)
+                                        },
+                                    )
+                                }
                             }
+                            ReelsSourceFilterPill(
+                                label = "$gridColumns×",
+                                icon = null,
+                                leadingVector = Icons.Outlined.GridView,
+                                selected = false,
+                                onClick = {
+                                    val next = when (gridColumns) {
+                                        2 -> 3
+                                        3 -> 4
+                                        else -> 2
+                                    }
+                                    sourcePreferences?.reelsLibraryGridColumns()?.set(next)
+                                },
+                            )
+                            ReelsSourceFilterPill(
+                                label = stringResource(MR.strings.reels_albums_manage_action),
+                                icon = null,
+                                leadingVector = Icons.Filled.Explore,
+                                selected = false,
+                                onClick = onDiscoverAlbums,
+                            )
                         }
-                        ReelsSourceFilterPill(
-                            label = stringResource(MR.strings.reels_albums_manage_action),
-                            icon = null,
-                            leadingVector = Icons.Filled.Explore,
-                            selected = false,
-                            onClick = onDiscoverAlbums,
+                    }
+
+                    items(
+                        items = visibleAlbums,
+                        key = { "${it.sourceId}:${it.albumId}" },
+                    ) { album ->
+                        val sourceName = sourceNames[album.sourceId] ?: stringResource(MR.strings.reels_unknown_source)
+                        val isMissing = album.sourceId in missingSourceIds
+                        ReelsLibraryAlbumCard(
+                            album = album,
+                            sourceName = sourceName,
+                            sourceIcon = sourceIcons[album.sourceId],
+                            isMissingSource = isMissing,
+                            onClick = { onOpenAlbum(album) },
+                            onPlay = { onPlayAlbum(album) },
+                            onLongClick = { actionTargetAlbum = album },
                         )
                     }
-                }
-
-                items(
-                    items = visibleAlbums,
-                    key = { "${it.sourceId}:${it.albumId}" },
-                ) { album ->
-                    val sourceName = sourceNames[album.sourceId] ?: stringResource(MR.strings.reels_unknown_source)
-                    val isMissing = album.sourceId in missingSourceIds
-                    ReelsLibraryAlbumCard(
-                        album = album,
-                        sourceName = sourceName,
-                        sourceIcon = sourceIcons[album.sourceId],
-                        isMissingSource = isMissing,
-                        onClick = { onOpenAlbum(album) },
-                        onPlay = { onPlayAlbum(album) },
-                        onLongClick = { actionTargetAlbum = album },
-                    )
                 }
             }
         }
@@ -400,13 +444,6 @@ private fun ReelsLibraryAlbumCard(
 ) {
     val colors = AuroraTheme.colors
     val cardShape = RoundedCornerShape(14.dp)
-    val borderColor = if (colors.isEInk) {
-        colors.divider
-    } else if (isMissingSource) {
-        colors.error.copy(alpha = 0.55f)
-    } else {
-        Color.White.copy(alpha = if (colors.isDark) 0.10f else 0.35f)
-    }
     val containerColor = if (colors.isEInk) {
         colors.surface
     } else {
@@ -419,7 +456,13 @@ private fun ReelsLibraryAlbumCard(
             .aspectRatio(3f / 4f)
             .clip(cardShape)
             .background(containerColor)
-            .border(1.dp, borderColor, cardShape)
+            .then(
+                when {
+                    colors.isEInk -> Modifier.border(1.5.dp, colors.textPrimary, cardShape)
+                    isMissingSource -> Modifier.border(1.dp, colors.error.copy(alpha = 0.55f), cardShape)
+                    else -> Modifier.border(1.dp, colors.divider, cardShape)
+                },
+            )
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
@@ -436,7 +479,7 @@ private fun ReelsLibraryAlbumCard(
             Icon(
                 imageVector = Icons.Outlined.PhotoLibrary,
                 contentDescription = null,
-                tint = colors.textSecondary.copy(alpha = 0.6f),
+                tint = if (colors.isEInk) colors.textSecondary else colors.textSecondary.copy(alpha = 0.6f),
                 modifier = Modifier
                     .size(34.dp)
                     .align(Alignment.Center),
@@ -454,25 +497,25 @@ private fun ReelsLibraryAlbumCard(
         ) {
             val badgeBg = when {
                 colors.isEInk -> colors.surface
-                isMissingSource -> colors.error.copy(alpha = 0.85f)
-                else -> Color.Black.copy(alpha = 0.62f)
+                else -> colors.surface.copy(alpha = 0.86f)
             }
             val badgeText = when {
                 colors.isEInk -> colors.textPrimary
-                else -> Color.White
+                isMissingSource -> colors.error
+                else -> colors.textPrimary
+            }
+            val badgeBorderColor = when {
+                colors.isEInk && isMissingSource -> colors.textPrimary
+                colors.isEInk -> colors.divider
+                isMissingSource -> colors.error.copy(alpha = 0.65f)
+                else -> colors.divider.copy(alpha = 0.65f)
             }
             Row(
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .clip(CircleShape)
                     .background(badgeBg)
-                    .then(
-                        if (colors.isEInk) {
-                            Modifier.border(1.dp, colors.divider, CircleShape)
-                        } else {
-                            Modifier
-                        },
-                    )
+                    .border(1.dp, badgeBorderColor, CircleShape)
                     .padding(horizontal = 7.dp, vertical = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -499,19 +542,15 @@ private fun ReelsLibraryAlbumCard(
 
             Spacer(modifier = Modifier.width(6.dp))
 
-            val playBg = if (colors.isEInk) colors.surface else Color.Black.copy(alpha = 0.62f)
-            val playTint = if (colors.isEInk) colors.textPrimary else Color.White
+            val playTint = resolveAuroraHeaderIconTint(colors = colors, isActive = false)
             Box(
                 modifier = Modifier
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(playBg)
-                    .then(
-                        if (colors.isEInk) {
-                            Modifier.border(1.dp, colors.divider, CircleShape)
-                        } else {
-                            Modifier
-                        },
+                    .size(30.dp)
+                    .auroraHeaderIconSurface(
+                        colors = colors,
+                        shape = CircleShape,
+                        hazeState = LocalHomeHazeState.current,
+                        isPosterMode = true,
                     )
                     .clickable(onClick = onPlay),
                 contentAlignment = Alignment.Center,
@@ -580,60 +619,26 @@ private fun ReelsSourceFilterPill(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val colors = AuroraTheme.colors
-    val bg = when {
-        colors.isEInk && selected -> colors.textPrimary
-        colors.isEInk -> colors.surface
-        selected -> colors.accent.copy(alpha = 0.22f)
-        else -> colors.cardBackground
-    }
-    val border = when {
-        colors.isEInk -> colors.divider
-        selected -> colors.accent.copy(alpha = 0.55f)
-        else -> colors.divider
-    }
-    val textColor = when {
-        colors.isEInk && selected -> colors.textOnAccent
-        colors.isEInk -> colors.textPrimary
-        selected -> colors.textPrimary
-        else -> colors.textSecondary
-    }
-    Row(
-        modifier = Modifier
-            .clip(CircleShape)
-            .background(bg)
-            .border(1.dp, border, CircleShape)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        if (icon != null) {
-            Image(
-                bitmap = icon,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(16.dp)
-                    .clip(CircleShape),
-                contentScale = ContentScale.Crop,
-            )
-        } else if (leadingVector != null) {
-            Icon(
-                imageVector = leadingVector,
-                contentDescription = null,
-                tint = textColor,
-                modifier = Modifier.size(15.dp),
-            )
-        }
-        Text(
-            text = label,
-            color = textColor,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    ReelsAuroraChip(
+        label = label,
+        selected = selected,
+        onClick = onClick,
+        icon = if (icon == null) leadingVector else null,
+        leadingContent = if (icon != null) {
+            {
+                Image(
+                    bitmap = icon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        } else {
+            null
+        },
+    )
 }
 
 @Composable
@@ -665,15 +670,23 @@ private fun ReelsLibraryFilterDialog(
                 ReelsAlbumsSort.Source -> stringResource(MR.strings.reels_sort_source)
             }
             val selected = sort == option
+            val rowShape = RoundedCornerShape(12.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(rowShape)
                     .background(
                         if (selected) {
-                            if (colors.isEInk) colors.accentVariant else colors.accent.copy(alpha = 0.16f)
+                            if (colors.isEInk) colors.cardBackground else colors.accent.copy(alpha = 0.16f)
                         } else {
                             Color.Transparent
+                        },
+                    )
+                    .then(
+                        if (selected && colors.isEInk) {
+                            Modifier.border(1.dp, colors.textPrimary, rowShape)
+                        } else {
+                            Modifier
                         },
                     )
                     .clickable {

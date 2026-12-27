@@ -38,7 +38,11 @@ internal suspend fun AndroidAnimeDatabaseHandler.getCurrentAnimeDatabaseContext(
 internal suspend fun <T> AndroidAnimeDatabaseHandler.withAnimeTransaction(block: suspend () -> T): T {
     // Use inherited transaction context if available, this allows nested suspending transactions.
     val transactionContext =
-        coroutineContext[AnimeTransactionElement]?.transactionDispatcher ?: createTransactionContext()
+        coroutineContext[AnimeTransactionElement]?.let { existingElement ->
+            existingElement.transactionDispatcher +
+                existingElement +
+                suspendingTransactionId.asContextElement(System.identityHashCode(existingElement))
+        } ?: createTransactionContext()
     return withContext(transactionContext) {
         val transactionElement = coroutineContext[AnimeTransactionElement]!!
         transactionElement.acquire()

@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.network.interceptor
 
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -18,16 +19,21 @@ object CloudflareManualSolveRegistry {
     private val pending = ConcurrentHashMap<String, Long>()
 
     fun request(host: String) {
-        pending[host] = System.currentTimeMillis()
+        pending[host.lowercase(Locale.ROOT)] = System.currentTimeMillis()
     }
 
     fun isPending(host: String): Boolean {
-        val requestedAt = pending[host] ?: return false
+        val key = host.lowercase(Locale.ROOT)
+        val requestedAt = pending[key] ?: return false
         if (System.currentTimeMillis() - requestedAt > TTL_MS) {
-            pending.remove(host, requestedAt)
+            pending.remove(key, requestedAt)
             return false
         }
         return true
+    }
+
+    fun clear(host: String) {
+        pending.remove(host.lowercase(Locale.ROOT))
     }
 
     fun clearAll() {

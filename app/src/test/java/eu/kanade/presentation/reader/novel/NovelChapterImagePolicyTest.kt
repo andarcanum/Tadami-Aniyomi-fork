@@ -61,4 +61,14 @@ class NovelChapterImagePolicyTest {
 
         prioritized shouldContainExactly listOf(img1, img2, img0)
     }
+
+    @Test
+    fun `resolveChapterImageModel wraps http urls in NovelReaderRefererImage even when referer is null`() {
+        resolveChapterImageModel("https://cdn.example.com/1.jpg", null) shouldBe
+            NovelReaderRefererImage(url = "https://cdn.example.com/1.jpg", referer = null)
+        resolveChapterImageModel("file:///tmp/1.jpg", null) shouldBe "file:///tmp/1.jpg"
+        resolveChapterImageModel("data:image/png;base64,AAAA", null) shouldBe "data:image/png;base64,AAAA"
+        resolveChapterImageModel("novelimg://hexnovels?ref=1", null) shouldBe
+            NovelPluginImage("novelimg://hexnovels?ref=1")
+    }
 }

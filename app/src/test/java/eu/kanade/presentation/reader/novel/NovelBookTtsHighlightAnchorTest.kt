@@ -91,4 +91,73 @@ class NovelBookTtsHighlightAnchorTest {
             rendered.spanStyles.any { it.item.background == Color.Yellow } shouldBe true
         }
     }
+
+    @Test
+    fun `chapter tts anchor matches titled callout and native table and slices word offsets cleanly`() {
+        val calloutAnchor = NovelBlockAnchor(chapterId = 9L, blockIndex = 0)
+        val tableAnchor = NovelBlockAnchor(chapterId = 9L, blockIndex = 1)
+        val callout = eu.kanade.tachiyomi.ui.reader.novel.NovelRichContentBlock.Callout(
+            title = "Notice",
+            segments = listOf(eu.kanade.tachiyomi.ui.reader.novel.NovelRichTextSegment("Quest accepted")),
+            anchor = calloutAnchor,
+        )
+        val table = eu.kanade.tachiyomi.ui.reader.novel.NovelRichContentBlock.Table(
+            caption = "Stats",
+            rows = listOf(
+                eu.kanade.tachiyomi.ui.reader.novel.NovelRichTableRow(
+                    cells = listOf(
+                        eu.kanade.tachiyomi.ui.reader.novel.NovelRichTableCell(
+                            segments = listOf(eu.kanade.tachiyomi.ui.reader.novel.NovelRichTextSegment("HP")),
+                        ),
+                        eu.kanade.tachiyomi.ui.reader.novel.NovelRichTableCell(
+                            segments = listOf(eu.kanade.tachiyomi.ui.reader.novel.NovelRichTextSegment("100")),
+                        ),
+                    ),
+                ),
+            ),
+            anchor = tableAnchor,
+        )
+        val richBlocks = listOf(callout, table)
+
+        resolveChapterTtsBlockAnchor(
+            isBookMode = false,
+            activeSourceBlockIndex = 0,
+            activeUtteranceText = "Notice Quest accepted",
+            richBlocks = richBlocks,
+        ) shouldBe calloutAnchor
+
+        resolveChapterTtsBlockAnchor(
+            isBookMode = false,
+            activeSourceBlockIndex = 1,
+            activeUtteranceText = "Stats HP — 100",
+            richBlocks = richBlocks,
+        ) shouldBe tableAnchor
+
+        val fullState = NovelReaderTtsHighlightState(
+            sourceBlockIndex = 0,
+            utteranceText = "Notice Quest accepted",
+            wordRange = NovelTtsWordRange(
+                wordIndex = 1,
+                text = "Quest",
+                startChar = 7,
+                endChar = 12,
+                blockStartChar = 7,
+                blockEndCharExclusive = 12,
+            ),
+            blockTextStart = 0,
+            blockTextEndExclusive = 21,
+            mode = NovelTtsHighlightMode.ESTIMATED,
+            blockAnchor = calloutAnchor,
+        )
+        val titleSlice = sliceNovelReaderTtsHighlightStateForSubrange(fullState, 0, 6)
+        titleSlice?.blockTextStart shouldBe 0
+        titleSlice?.blockTextEndExclusive shouldBe 6
+        titleSlice?.wordRange shouldBe null
+
+        val bodySlice = sliceNovelReaderTtsHighlightStateForSubrange(fullState, 7, 21)
+        bodySlice?.blockTextStart shouldBe 0
+        bodySlice?.blockTextEndExclusive shouldBe 14
+        bodySlice?.wordRange?.blockStartChar shouldBe 0
+        bodySlice?.wordRange?.blockEndCharExclusive shouldBe 5
+    }
 }

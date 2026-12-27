@@ -123,6 +123,15 @@ internal object NovelReaderTtsChapterHandoffPolicy {
         pendingRestoreRequestedAtMs = requestedAtMs
     }
 
+    fun hasAnyPendingRestore(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (pendingRestoreChapterId == null) return false
+        if (nowMs - pendingRestoreRequestedAtMs > PENDING_RESTORE_TTL_MS) {
+            clear()
+            return false
+        }
+        return true
+    }
+
     fun hasPendingRestore(chapterId: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
         val pendingChapterId = pendingRestoreChapterId ?: return false
         if (pendingChapterId != chapterId) return false

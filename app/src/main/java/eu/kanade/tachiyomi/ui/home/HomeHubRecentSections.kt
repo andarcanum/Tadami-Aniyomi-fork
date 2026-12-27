@@ -112,10 +112,9 @@ internal fun HistoryRow(
                         modifier = Modifier.width(cardWidth),
                         title = item.title,
                         coverData = item.coverData,
-                        subtitle = stringResource(
-                            progressLabelRes,
-                            formatProgressNumber(section, item.progressNumber),
-                        ),
+                        subtitle = formatRecognizedProgressNumberOrNull(section, item.progressNumber)?.let {
+                            stringResource(progressLabelRes, it)
+                        }.orEmpty(),
                         onClick = { onEntryClick(item.entryId) },
                         deviceClass = auroraAdaptiveSpec.deviceClass,
                     )
@@ -139,10 +138,9 @@ internal fun HistoryRow(
                         modifier = Modifier.width(cardWidth),
                         title = item.title,
                         coverData = item.coverData,
-                        subtitle = stringResource(
-                            progressLabelRes,
-                            formatProgressNumber(section, item.progressNumber),
-                        ),
+                        subtitle = formatRecognizedProgressNumberOrNull(section, item.progressNumber)?.let {
+                            stringResource(progressLabelRes, it)
+                        }.orEmpty(),
                         onClick = { onEntryClick(item.entryId) },
                         deviceClass = auroraAdaptiveSpec.deviceClass,
                     )
@@ -190,6 +188,12 @@ internal fun RecommendationsGrid(
             HomeHubSection.Manga, HomeHubSection.Novel -> AYMR.strings.aurora_chapter_progress_format
         }
     }
+    val activeProgressFormat = remember(section) {
+        when (section) {
+            HomeHubSection.Anime -> AYMR.strings.aurora_library_watching_episode
+            HomeHubSection.Manga, HomeHubSection.Novel -> AYMR.strings.aurora_library_reading_chapter
+        }
+    }
 
     Column(modifier = Modifier.padding(top = 32.dp)) {
         androidx.compose.foundation.layout.Row(
@@ -229,10 +233,11 @@ internal fun RecommendationsGrid(
                 verticalArrangement = Arrangement.spacedBy(rowSpacing),
             ) {
                 recommendations.forEach { item ->
-                    val recommendationSubtitle = if (item.subtitle != null) {
-                        item.subtitle
-                    } else {
-                        stringResource(
+                    val activeFormatted = formatRecognizedProgressNumberOrNull(section, item.activeNumber)
+                    val recommendationSubtitle = when {
+                        item.subtitle != null -> item.subtitle
+                        activeFormatted != null -> stringResource(activeProgressFormat, activeFormatted)
+                        else -> stringResource(
                             recommendationFormat,
                             item.progressNumerator.toInt(),
                             item.progressDenominator.toInt(),
@@ -262,10 +267,11 @@ internal fun RecommendationsGrid(
                     key = { it.entryId },
                     contentType = { "home_hub_recommendation_card" },
                 ) { item ->
-                    val recommendationSubtitle = if (item.subtitle != null) {
-                        item.subtitle
-                    } else {
-                        stringResource(
+                    val activeFormatted = formatRecognizedProgressNumberOrNull(section, item.activeNumber)
+                    val recommendationSubtitle = when {
+                        item.subtitle != null -> item.subtitle
+                        activeFormatted != null -> stringResource(activeProgressFormat, activeFormatted)
+                        else -> stringResource(
                             recommendationFormat,
                             item.progressNumerator.toInt(),
                             item.progressDenominator.toInt(),
@@ -291,6 +297,11 @@ internal fun formatProgressNumber(section: HomeHubSection, number: Double): Stri
         HomeHubSection.Anime -> formatEpisodeNumber(number)
         HomeHubSection.Manga, HomeHubSection.Novel -> formatChapterNumber(number)
     }
+}
+
+internal fun formatRecognizedProgressNumberOrNull(section: HomeHubSection, number: Double?): String? {
+    if (number == null || !number.isFinite() || number < 0.0) return null
+    return formatProgressNumber(section, number)
 }
 
 /**

@@ -10,7 +10,9 @@ import tachiyomi.domain.achievement.model.AchievementEvent
 import tachiyomi.domain.achievement.repository.ActivityDataRepository
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.manga.model.Manga
+import tachiyomi.domain.entries.manga.model.MangaUpdate
 import tachiyomi.domain.entries.manga.repository.MangaRepository
+import tachiyomi.domain.history.manga.repository.MangaHistoryRepository
 import tachiyomi.domain.items.chapter.model.Chapter
 import tachiyomi.domain.items.chapter.model.ChapterUpdate
 import tachiyomi.domain.items.chapter.repository.ChapterRepository
@@ -25,6 +27,7 @@ class SetReadStatus(
     private val eventBus: AchievementEventBus,
     private val activityDataRepository: ActivityDataRepository = Injekt.get(),
     private val readerPreferences: ReaderPreferences = Injekt.get(),
+    private val mangaHistoryRepository: MangaHistoryRepository = Injekt.get(),
 ) {
 
     private val mapper = { chapter: Chapter, read: Boolean ->
@@ -44,6 +47,18 @@ class SetReadStatus(
         }
         if (chaptersToUpdate.isEmpty()) {
             return@withNonCancellableContext Result.NoChapters
+        }
+
+        if (!read) {
+            // Reset history BEFORE updating chapters so subscribers reacting to the chapter table
+            // mutation observe the cleared history immediately instead of a stale resumeChapterId.
+            chaptersToUpdate.groupBy { it.mangaId }.forEach { (mangaId, clearingChapters) ->
+                val clearingIds = clearingChapters.mapTo(hashSetOf()) { it.id }
+                val remainingChapters = chapterRepository.getChapterByMangaId(mangaId, applyScanlatorFilter = true)
+                if (remainingChapters.none { it.id !in clearingIds && (it.read || it.lastPageRead > 0L) }) {
+                    runCatching { mangaHistoryRepository.resetHistoryByMangaId(mangaId) }
+                }
+            }
         }
 
         try {
@@ -94,8 +109,19 @@ class SetReadStatus(
 
             // Check for manga completion
             chaptersToUpdate.map { it.mangaId }.distinct().forEach { mangaId ->
-                val allChapters = chapterRepository.getChapterByMangaId(mangaId)
-                if (allChapters.all { it.read }) {
+                val allChapters = chapterRepository.getChapterByMangaId(mangaId, applyScanlatorFilter = true)
+                if (allChapters.isNotEmpty() && allChapters.all { it.read }) {
+                    val manga = mangaRepository.getMangaById(mangaId)
+                    if (manga.completedAt == null) {
+                        runCatching {
+                            mangaRepository.updateManga(
+                                MangaUpdate(
+                                    id = mangaId,
+                                    completedAt = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                    }
                     eventBus.tryEmit(AchievementEvent.MangaCompleted(mangaId))
                 }
             }

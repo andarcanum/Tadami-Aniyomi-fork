@@ -271,10 +271,14 @@ class WebtoonViewer(val activity: ReaderActivity, val hasPageGaps: Boolean = fal
                 }
 
                 override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                    val settling = config.pauseShadersOnFling && newState == RecyclerView.SCROLL_STATE_SETTLING
                     eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.setFlingPaused(
-                        paused = config.pauseShadersOnFling && newState == RecyclerView.SCROLL_STATE_SETTLING,
+                        paused = settling,
                         root = recyclerView,
                     )
+                    if (!settling) {
+                        refreshChapterColorAnchors()
+                    }
                     when (newState) {
                         RecyclerView.SCROLL_STATE_DRAGGING -> {
                             // The user took over: a programmatic switch or seek is no longer settling.
@@ -512,6 +516,26 @@ class WebtoonViewer(val activity: ReaderActivity, val hasPageGaps: Boolean = fal
             }
         }
         activity.setWindowHdrEnabled(anyVisibleHdr)
+    }
+
+    internal fun refreshChapterColorAnchors(chapterId: Long? = null) {
+        if (eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.isFlingPaused) {
+            eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.markWebtoonAnchorDirty()
+            return
+        }
+        val activeChapterId = activity.viewModel.state.value.currentChapter?.chapter?.id
+        if (chapterId == null || chapterId == activeChapterId) {
+            val anchor = eu.kanade.tachiyomi.ui.reader.viewer.WebtoonChapterLevelsTracker.getAnchor(activeChapterId)
+            eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.updateWebtoonContext(stats = anchor)
+        }
+        val childCount = recycler.childCount
+        for (i in 0 until childCount) {
+            val child = recycler.getChildAt(i) ?: continue
+            val holder = recycler.getChildViewHolder(child) as? WebtoonPageHolder ?: continue
+            if (chapterId == null || holder.boundPage?.chapter?.chapter?.id == chapterId) {
+                holder.applyCurrentChapterAnchor()
+            }
+        }
     }
 
     override fun trimMemory(level: Int) {
@@ -1136,9 +1160,9 @@ class WebtoonViewer(val activity: ReaderActivity, val hasPageGaps: Boolean = fal
     }
 }
 
-private const val RECYCLER_VIEW_CACHE_SIZE_LOW_RAM = 3
-private const val RECYCLER_VIEW_CACHE_SIZE_DEFAULT = 4
-private const val RECYCLER_VIEW_CACHE_SIZE_HIGH_RAM = 6
+private const val RECYCLER_VIEW_CACHE_SIZE_LOW_RAM = 2
+private const val RECYCLER_VIEW_CACHE_SIZE_DEFAULT = 2
+private const val RECYCLER_VIEW_CACHE_SIZE_HIGH_RAM = 3
 
 private data class PendingRelativeRestore(
     var adapterPosition: Int,

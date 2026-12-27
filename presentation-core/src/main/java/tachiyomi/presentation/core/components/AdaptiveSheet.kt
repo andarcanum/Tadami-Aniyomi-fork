@@ -14,6 +14,7 @@ import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.gestures.TargetedFlingBehavior
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +44,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -338,8 +340,20 @@ private fun PhoneAdaptiveSheet(
                 onBack = internalOnDismissRequest,
             )
             // Surface extends behind the navigation bar; content stays above it.
-            Box(modifier = Modifier.navigationBarsPadding()) {
+            // Absorb unconsumed taps (e.g. sheet padding or outer Slider margins) without
+            // installing clickable semantics/focusability so TalkBack and D-pad stay intact.
+            Box(
+                modifier = Modifier
+                    .pointerInput(Unit) { detectTapGestures {} }
+                    .navigationBarsPadding(),
+            ) {
                 content()
+            }
+        }
+
+        LaunchedEffect(scrimAlpha, sheetShown, dismissRequested) {
+            if (sheetShown && !dismissRequested) {
+                scrimTargetAlpha = scrimAlpha
             }
         }
 

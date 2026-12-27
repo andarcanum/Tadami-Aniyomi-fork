@@ -5,15 +5,19 @@ import eu.kanade.tachiyomi.source.CatalogueSource
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import logcat.LogPriority
 import tachiyomi.core.common.source.IncompatibleExtensionException
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.entries.manga.interactor.NetworkToLocalManga
 import tachiyomi.domain.entries.manga.model.Manga
 import tachiyomi.domain.items.chapter.model.NoChaptersException
 import tachiyomi.domain.source.manga.repository.SourcePagingSourceType
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.coroutines.cancellation.CancellationException
 
 class SourceSearchPagingSource(
     source: CatalogueSource,
@@ -86,11 +90,24 @@ abstract class SourcePagingSource(
                     }
                 }
             }
+        } catch (e: TimeoutCancellationException) {
+            logcat(LogPriority.WARN, e) {
+                "Timed out loading page $page from ${source.name} (${source.id})"
+            }
+            LoadResult.Error(e)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: LinkageError) {
             // An extension compiled against different app APIs: contain it as a load error for
             // this source instead of letting the LinkageError kill the process.
+            logcat(LogPriority.ERROR, e) {
+                "Incompatible extension loading page $page from ${source.name} (${source.id})"
+            }
             LoadResult.Error(IncompatibleExtensionException(e))
         } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) {
+                "Failed to load page $page from ${source.name} (${source.id})"
+            }
             LoadResult.Error(e)
         }
     }
@@ -114,18 +131,22 @@ private fun SManga.toDomainManga(sourceId: Long): Manga {
         description = description,
         genre = getGenres(),
         status = status.toLong(),
-        rating = rating.normalizeRating(),
+        rating = rating.toNormalizedFloat(),
         thumbnailUrl = thumbnail_url,
         updateStrategy = update_strategy,
         initialized = initialized,
         source = sourceId,
+        memo = memo,
     )
 }
 
-private fun Float.normalizeRating(): Float {
-    if (this < 0f) return -1f
-    val normalized = if (this > 1f) this / 10f else this
-    return normalized.coerceIn(0f, 1f)
+private fun SManga.Rating?.toNormalizedFloat(): Float {
+    val rating = this ?: return -1f
+    val votes = rating.votes
+    if (votes != null && votes <= 0) return -1f
+    if (rating.score !in 0..100) return -1f
+    if (rating.score == 0 && votes == null) return -1f
+    return rating.score / 100f
 }
 
-internal const val SOURCE_PAGE_REQUEST_TIMEOUT_MS = 30_000L
+internal const val SOURCE_PAGE_REQUEST_TIMEOUT_MS = 45_000L

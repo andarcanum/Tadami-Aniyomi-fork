@@ -1,48 +1,64 @@
 package eu.kanade.presentation.reader.settings
 
 import android.os.Build
-import androidx.compose.foundation.Canvas
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.alpha
 import androidx.core.graphics.blue
 import androidx.core.graphics.green
 import androidx.core.graphics.red
+import cafe.adriel.voyager.core.model.screenModelScope
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.theme.AuroraTheme
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderColorOverrides
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderColorTheme
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderLutBuiltins
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderLutCategory
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderLutLibrary
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderLutStorage
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences.Companion.ColorFilterMode
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderSettingsScreenModel
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderVisualPreset
+import eu.kanade.tachiyomi.ui.reader.setting.ReaderVisualProfile
+import eu.kanade.tachiyomi.ui.reader.setting.resolveReaderColorGrade
+import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+import androidx.compose.runtime.collectAsState as collectFlowAsState
 
 @Composable
 internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel) {
+    val manga by screenModel.mangaFlow.collectFlowAsState()
+    val viewer by screenModel.viewerFlow.collectFlowAsState()
+    val mangaId = manga?.id
+    val isWebtoon = viewer is WebtoonViewer
+    val isEInk = AuroraTheme.colors.eInkProfile.isEnabled
+    val chromeAlpha = rememberPeekChromeAlpha()
+
     val customBrightness by screenModel.preferences.customBrightness().collectAsState()
     val customBrightnessValue by screenModel.preferences.customBrightnessValue().collectAsState()
     val colorFilter by screenModel.preferences.colorFilter().collectAsState()
@@ -53,166 +69,691 @@ internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel)
     val smartInvertColors by screenModel.preferences.smartInvertColors().collectAsState()
     val sharpening by screenModel.preferences.sharpening().collectAsState()
     val denoise by screenModel.preferences.denoise().collectAsState()
+    val deband by screenModel.preferences.deband().collectAsState()
     val binarization by screenModel.preferences.binarization().collectAsState()
     val paperWhitePoint by screenModel.preferences.paperWhitePoint().collectAsState()
     val paperGammaContrast by screenModel.preferences.paperGammaContrast().collectAsState()
     val paperBlackPoint by screenModel.preferences.paperBlackPoint().collectAsState()
+    val globalVibrance by screenModel.preferences.colorVibrance().collectAsState()
+    val globalWarmth by screenModel.preferences.colorWarmth().collectAsState()
+    val globalProtect by screenModel.preferences.colorProtectSkin().collectAsState()
+    val colorDither by screenModel.preferences.colorDither().collectAsState()
+    val wideColorGamut by screenModel.preferences.wideColorGamut().collectAsState()
+    val colorOverridesRaw by screenModel.preferences.colorOverrides().collectAsState()
+    val autoLevelsEnabled by screenModel.preferences.autoLevelsEnabled().collectAsState()
+    val autoLevelsStrength by screenModel.preferences.autoLevelsStrength().collectAsState()
+    val autoMonoDetect by screenModel.preferences.autoMonoDetect().collectAsState()
+    val lutLibraryRaw by screenModel.preferences.lutLibrary().collectAsState()
+    val globalLutId by screenModel.preferences.lutId().collectAsState()
+    val globalLutStrength by screenModel.preferences.lutStrength().collectAsState()
     val supportsRenderEffects = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-    val activePreset = ReaderVisualPreset.detectActive(
-        colorFilter = colorFilter,
-        colorFilterValue = colorFilterValue,
-        colorFilterMode = colorFilterMode,
-        customBrightness = customBrightness,
-        customBrightnessValue = customBrightnessValue,
-        grayscale = grayscale,
-        invertedColors = invertedColors,
-        smartInvertColors = smartInvertColors,
-        paperWhitePoint = paperWhitePoint,
-        paperGammaContrast = paperGammaContrast,
-        paperBlackPoint = paperBlackPoint,
-        sharpening = sharpening,
-        denoise = denoise,
-        binarization = binarization,
-    )
+    val context = LocalContext.current
+    var lutErrorText by remember { mutableStateOf<String?>(null) }
 
-    // Live sample manga panel — reacts to every filter on this page.
-    AuroraGlassSection(title = stringResource(AYMR.strings.aurora_reader_preview_title)) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp)
-                .height(148.dp)
-                .clip(RoundedCornerShape(14.dp)),
-        ) {
-            val matrix = buildPreviewColorMatrix(
-                grayscale = grayscale,
-                inverted = invertedColors,
-                smartInvert = smartInvertColors,
-                sharpening = if (supportsRenderEffects) sharpening else 0,
-                denoise = if (supportsRenderEffects) denoise else 0,
-                binarization = if (supportsRenderEffects) binarization else 0,
-                whitePoint = paperWhitePoint,
-                gammaContrast = paperGammaContrast,
-                blackPoint = paperBlackPoint,
-            )
-            val colorFilterCompose = ColorFilter.colorMatrix(matrix)
+    val customLutEntries = remember(lutLibraryRaw) { ReaderLutLibrary.decode(lutLibraryRaw) }
+    val allLutEntries = remember(customLutEntries) { ReaderLutBuiltins.entries + customLutEntries }
 
-            drawMangaSamplePanel(colorFilter = colorFilterCompose)
-
-            if (colorFilter) {
-                drawRect(
-                    color = Color(colorFilterValue),
-                    blendMode = when (colorFilterMode) {
-                        1 -> BlendMode.Multiply
-                        2 -> BlendMode.Screen
-                        3 -> BlendMode.Overlay
-                        4 -> BlendMode.Lighten
-                        else -> BlendMode.SrcOver
-                    },
-                )
-            }
-
-            if (customBrightness) {
-                val v = customBrightnessValue
-                when {
-                    v < 0 -> drawRect(Color.Black.copy(alpha = (-v / 100f).coerceIn(0f, 0.85f)))
-                    v > 0 -> drawRect(Color.White.copy(alpha = (v / 140f).coerceIn(0f, 0.55f)))
-                }
-            }
-        }
-        Text(
-            text = stringResource(AYMR.strings.aurora_reader_preview_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = AuroraTheme.colors.textSecondary,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+    val overridesMap = remember(colorOverridesRaw) { ReaderColorOverrides.decode(colorOverridesRaw) }
+    val hasSeriesOverride = mangaId != null && overridesMap.containsKey(mangaId)
+    val globalProfile = remember(
+        globalVibrance,
+        globalWarmth,
+        globalProtect,
+        paperWhitePoint,
+        paperGammaContrast,
+        paperBlackPoint,
+        sharpening,
+        denoise,
+        deband,
+        binarization,
+        grayscale,
+        invertedColors,
+        smartInvertColors,
+        customBrightness,
+        customBrightnessValue,
+        colorFilter,
+        colorFilterValue,
+        colorFilterMode,
+        globalLutId,
+        globalLutStrength,
+    ) {
+        ReaderVisualProfile(
+            vibrance = globalVibrance,
+            warmth = globalWarmth,
+            protect = globalProtect,
+            whitePoint = paperWhitePoint,
+            gamma = paperGammaContrast,
+            blackPoint = paperBlackPoint,
+            sharpening = sharpening,
+            denoise = denoise,
+            deband = deband,
+            binarization = binarization,
+            grayscale = grayscale,
+            invertedColors = invertedColors,
+            smartInvertColors = smartInvertColors,
+            customBrightness = customBrightness,
+            customBrightnessValue = customBrightnessValue,
+            colorFilter = colorFilter,
+            colorFilterValue = colorFilterValue,
+            colorFilterMode = colorFilterMode,
+            lutId = globalLutId,
+            lutStrength = globalLutStrength,
         )
     }
+    val effectiveProfile = remember(globalProfile, overridesMap, mangaId) {
+        ReaderColorOverrides.resolveEffectiveProfile(globalProfile, overridesMap, mangaId)
+    }
+    val effectiveColor = remember(effectiveProfile) {
+        effectiveProfile.toColorTheme()
+    }
+    val colorGrade = remember(
+        effectiveColor,
+        colorDither,
+        effectiveProfile.binarization,
+        effectiveProfile.grayscale,
+        effectiveProfile.invertedColors,
+        isEInk,
+        supportsRenderEffects,
+    ) {
+        resolveReaderColorGrade(
+            theme = effectiveColor,
+            ditherPref = colorDither,
+            binarization = effectiveProfile.binarization,
+            grayscale = effectiveProfile.grayscale,
+            invertedColors = effectiveProfile.invertedColors,
+            isEInk = isEInk,
+            isApi33Plus = supportsRenderEffects,
+        )
+    }
+    val writeVisualProfile: (ReaderVisualProfile) -> Unit = { updated ->
+        val activeOverrideId = mangaId?.takeIf { hasSeriesOverride }
+        if (activeOverrideId != null) {
+            screenModel.preferences.setColorOverride(activeOverrideId, ReaderColorTheme.fromProfile(updated))
+        } else {
+            val prefs = screenModel.preferences
+            if (updated.vibrance != globalProfile.vibrance) prefs.colorVibrance().set(updated.vibrance)
+            if (updated.warmth != globalProfile.warmth) prefs.colorWarmth().set(updated.warmth)
+            if (updated.protect != globalProfile.protect) prefs.colorProtectSkin().set(updated.protect)
+            if (updated.whitePoint != globalProfile.whitePoint) prefs.paperWhitePoint().set(updated.whitePoint)
+            if (updated.gamma != globalProfile.gamma) prefs.paperGammaContrast().set(updated.gamma)
+            if (updated.blackPoint != globalProfile.blackPoint) prefs.paperBlackPoint().set(updated.blackPoint)
+            if (updated.sharpening != globalProfile.sharpening) prefs.sharpening().set(updated.sharpening)
+            if (updated.denoise != globalProfile.denoise) prefs.denoise().set(updated.denoise)
+            if (updated.deband != globalProfile.deband) prefs.deband().set(updated.deband)
+            if (updated.binarization != globalProfile.binarization) prefs.binarization().set(updated.binarization)
+            if (updated.grayscale != globalProfile.grayscale) prefs.grayscale().set(updated.grayscale)
+            if (updated.invertedColors != globalProfile.invertedColors) {
+                prefs.invertedColors().set(updated.invertedColors)
+            }
+            if (updated.smartInvertColors != globalProfile.smartInvertColors) {
+                prefs.smartInvertColors().set(updated.smartInvertColors)
+            }
+            if (updated.customBrightness != globalProfile.customBrightness) {
+                prefs.customBrightness().set(updated.customBrightness)
+            }
+            if (updated.customBrightnessValue != globalProfile.customBrightnessValue) {
+                prefs.customBrightnessValue().set(updated.customBrightnessValue)
+            }
+            if (updated.colorFilter != globalProfile.colorFilter) prefs.colorFilter().set(updated.colorFilter)
+            if (updated.colorFilterValue != globalProfile.colorFilterValue) {
+                prefs.colorFilterValue().set(updated.colorFilterValue)
+            }
+            if (updated.colorFilterMode != globalProfile.colorFilterMode) {
+                prefs.colorFilterMode().set(updated.colorFilterMode)
+            }
+            if (updated.lutId != globalProfile.lutId) {
+                prefs.lutId().set(updated.lutId)
+            }
+            if (updated.lutStrength != globalProfile.lutStrength) {
+                prefs.lutStrength().set(updated.lutStrength)
+            }
+        }
+    }
 
-    AuroraGlassSection(title = stringResource(AYMR.strings.aurora_reader_visual_presets)) {
+    val lutPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val appContext = context.applicationContext
+        screenModel.screenModelScope.launch {
+            lutErrorText = null
+            val displayName = withContext(Dispatchers.IO) {
+                runCatching {
+                    appContext.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0) else null
+                        }
+                }.getOrNull()
+            } ?: "LUT"
+            val result = withContext(Dispatchers.IO) {
+                ReaderLutStorage.importFromUri(appContext, uri, displayName)
+            }
+            result.onSuccess { entry ->
+                screenModel.preferences.lutLibrary().getAndSet { raw ->
+                    ReaderLutLibrary.encode(ReaderLutLibrary.decode(raw) + entry)
+                }
+                val activeId = mangaId?.takeIf { screenModel.preferences.getColorOverride(it) != null }
+                if (activeId != null) {
+                    val fresh = screenModel.preferences.effectiveVisualProfile(activeId)
+                    screenModel.preferences.setColorOverride(
+                        activeId,
+                        ReaderColorTheme.fromProfile(fresh.copy(lutId = entry.id)),
+                    )
+                } else {
+                    screenModel.preferences.lutId().set(entry.id)
+                }
+            }.onFailure { err ->
+                lutErrorText = err.message ?: "Invalid .cube file"
+            }
+        }
+    }
+
+    val activePreset = ReaderVisualPreset.detectActive(
+        colorFilter = effectiveProfile.colorFilter,
+        colorFilterValue = effectiveProfile.colorFilterValue,
+        colorFilterMode = effectiveProfile.colorFilterMode,
+        customBrightness = effectiveProfile.customBrightness,
+        customBrightnessValue = effectiveProfile.customBrightnessValue,
+        grayscale = effectiveProfile.grayscale,
+        invertedColors = effectiveProfile.invertedColors,
+        smartInvertColors = effectiveProfile.smartInvertColors,
+        paperWhitePoint = effectiveProfile.whitePoint,
+        paperGammaContrast = effectiveProfile.gamma,
+        paperBlackPoint = effectiveProfile.blackPoint,
+        sharpening = effectiveProfile.sharpening,
+        denoise = effectiveProfile.denoise,
+        binarization = effectiveProfile.binarization,
+        vibrance = effectiveProfile.vibrance,
+        warmth = effectiveProfile.warmth,
+        protect = effectiveProfile.protect,
+        deband = effectiveProfile.deband,
+    )
+
+    // Presets live at the top; dragging any slider reveals the real open page (Variant A).
+    AuroraGlassSection(
+        title = stringResource(AYMR.strings.aurora_reader_visual_presets),
+        helpText = stringResource(AYMR.strings.reader_help_presets),
+    ) {
         AuroraChipFlow {
+            val kotatsuUnlocked = remember {
+                runCatching { Injekt.get<UiPreferences>().winterKotatsuPresetUnlocked().get() }.getOrDefault(false)
+            }
             ReaderVisualPreset.entries.forEach { preset ->
+                if (preset == ReaderVisualPreset.KOTATSU_LIGHT && !kotatsuUnlocked) {
+                    return@forEach
+                }
                 val labelRes = when (preset) {
                     ReaderVisualPreset.ORIGINAL -> AYMR.strings.aurora_reader_preset_original
                     ReaderVisualPreset.CRISP_SCAN -> AYMR.strings.aurora_reader_preset_crisp_scan
                     ReaderVisualPreset.WARM_PAPER -> AYMR.strings.aurora_reader_preset_warm_paper
                     ReaderVisualPreset.OLED_NIGHT -> AYMR.strings.aurora_reader_preset_oled_night
                     ReaderVisualPreset.AGED_SCAN -> AYMR.strings.aurora_reader_preset_aged_scan
+                    ReaderVisualPreset.MANHWA_VIVID -> AYMR.strings.aurora_reader_preset_manhwa_vivid
+                    ReaderVisualPreset.BW_INK_MASTER -> AYMR.strings.aurora_reader_preset_bw_ink_master
+                    ReaderVisualPreset.KOTATSU_LIGHT -> AYMR.strings.winter_kotatsu_preset_title
                 }
                 AuroraChip(
                     selected = activePreset == preset,
-                    onClick = { preset.applyTo(screenModel.preferences) },
+                    onClick = { preset.applyTo(screenModel.preferences, mangaId = mangaId) },
                     label = stringResource(labelRes),
                 )
             }
         }
     }
 
-    AuroraGlassSection(title = stringResource(MR.strings.custom_filter)) {
+    AuroraGlassSection(
+        title = stringResource(AYMR.strings.aurora_reader_color_title),
+        helpText = stringResource(AYMR.strings.reader_help_vibrance),
+    ) {
+        if (mangaId != null) {
+            AuroraToggleRow(
+                label = stringResource(AYMR.strings.aurora_reader_color_series_override),
+                checked = hasSeriesOverride,
+                onClick = {
+                    if (hasSeriesOverride) {
+                        screenModel.preferences.removeColorOverride(mangaId)
+                    } else {
+                        screenModel.preferences.setColorOverride(
+                            mangaId,
+                            ReaderColorTheme.fromProfile(globalProfile),
+                        )
+                    }
+                },
+                subtitle = stringResource(
+                    if (hasSeriesOverride) {
+                        AYMR.strings.aurora_reader_color_series_override_on
+                    } else {
+                        AYMR.strings.aurora_reader_color_series_override_off
+                    },
+                ),
+                helpText = stringResource(AYMR.strings.reader_help_color_override),
+            )
+        }
+
+        if (!supportsRenderEffects) {
+            Text(
+                text = stringResource(AYMR.strings.aurora_reader_color_legacy_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = AuroraTheme.colors.textSecondary,
+                modifier = Modifier
+                    .graphicsLayer { alpha = chromeAlpha }
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        } else if (colorGrade.colorGate) {
+            Text(
+                text = stringResource(
+                    if (isEInk) {
+                        AYMR.strings.aurora_reader_color_gate_eink
+                    } else {
+                        AYMR.strings.aurora_reader_color_gate_mode
+                    },
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = AuroraTheme.colors.textSecondary,
+                modifier = Modifier
+                    .graphicsLayer { alpha = chromeAlpha }
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
+        val colorControlsEnabled = if (supportsRenderEffects) !colorGrade.colorGate else !colorGrade.legacyGate
+        AuroraSliderRow(
+            label = stringResource(AYMR.strings.aurora_reader_color_vibrance),
+            value = effectiveProfile.vibrance,
+            valueRange = 0..100,
+            enabled = colorControlsEnabled,
+            onChange = { writeVisualProfile(effectiveProfile.copy(vibrance = it)) },
+            helpText = stringResource(AYMR.strings.reader_help_vibrance),
+        )
+
+        if (supportsRenderEffects) {
+            AuroraSliderRow(
+                label = stringResource(AYMR.strings.aurora_reader_color_warmth),
+                value = effectiveProfile.warmth,
+                valueRange = -50..50,
+                valueText = if (effectiveProfile.warmth >
+                    0
+                ) {
+                    "+${effectiveProfile.warmth}"
+                } else {
+                    effectiveProfile.warmth.toString()
+                },
+                enabled = colorControlsEnabled,
+                onChange = { writeVisualProfile(effectiveProfile.copy(warmth = it)) },
+                helpText = stringResource(AYMR.strings.reader_help_warmth),
+            )
+            AuroraToggleRow(
+                label = stringResource(AYMR.strings.aurora_reader_color_protect_skin),
+                checked = effectiveProfile.protect,
+                enabled = colorControlsEnabled,
+                onClick = { writeVisualProfile(effectiveProfile.copy(protect = !effectiveProfile.protect)) },
+                subtitle = stringResource(AYMR.strings.aurora_reader_color_protect_skin_summary),
+                helpText = stringResource(AYMR.strings.reader_help_protect_skin),
+            )
+            AuroraToggleRow(
+                label = stringResource(AYMR.strings.aurora_reader_color_dither),
+                checked = colorDither,
+                enabled = !isEInk && effectiveProfile.binarization == 0,
+                onClick = { screenModel.preferences.colorDither().set(!colorDither) },
+                subtitle = stringResource(AYMR.strings.aurora_reader_color_dither_summary),
+                helpText = stringResource(AYMR.strings.reader_help_dither),
+            )
+            AuroraToggleRow(
+                label = stringResource(AYMR.strings.aurora_reader_color_wcg),
+                checked = wideColorGamut,
+                enabled = !isEInk,
+                onClick = { screenModel.preferences.wideColorGamut().set(!wideColorGamut) },
+                subtitle = stringResource(AYMR.strings.aurora_reader_color_wcg_summary),
+                helpText = stringResource(AYMR.strings.reader_help_wcg),
+            )
+            if (isWebtoon) {
+                Text(
+                    text = stringResource(AYMR.strings.aurora_reader_color_auto_webtoon_chapter_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AuroraTheme.colors.textSecondary,
+                    modifier = Modifier
+                        .graphicsLayer { alpha = chromeAlpha }
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            val autoLevelsControlsEnabled = !isEInk && effectiveProfile.binarization == 0
+            val autoMonoControlsEnabled = !isWebtoon && autoLevelsControlsEnabled
+            AuroraToggleRow(
+                label = stringResource(AYMR.strings.aurora_reader_color_auto_levels),
+                checked = autoLevelsEnabled,
+                enabled = autoLevelsControlsEnabled,
+                onClick = { screenModel.preferences.autoLevelsEnabled().set(!autoLevelsEnabled) },
+                subtitle = stringResource(AYMR.strings.aurora_reader_color_auto_levels_summary),
+                helpText = stringResource(AYMR.strings.reader_help_auto_levels),
+            )
+            if (autoLevelsEnabled) {
+                AuroraSliderRow(
+                    label = stringResource(AYMR.strings.aurora_reader_color_auto_levels_strength),
+                    value = autoLevelsStrength,
+                    valueRange = 0..100,
+                    valueText = "$autoLevelsStrength%",
+                    enabled = autoLevelsControlsEnabled,
+                    onChange = { screenModel.preferences.autoLevelsStrength().set(it) },
+                    helpText = stringResource(AYMR.strings.reader_help_auto_levels_strength),
+                )
+            }
+            AuroraToggleRow(
+                label = stringResource(AYMR.strings.aurora_reader_color_auto_mono),
+                checked = autoMonoDetect,
+                enabled = autoMonoControlsEnabled && !hasSeriesOverride,
+                onClick = { screenModel.preferences.autoMonoDetect().set(!autoMonoDetect) },
+                subtitle = stringResource(
+                    if (hasSeriesOverride) {
+                        AYMR.strings.aurora_reader_color_auto_mono_override_note
+                    } else {
+                        AYMR.strings.aurora_reader_color_auto_mono_summary
+                    },
+                ),
+                helpText = stringResource(AYMR.strings.reader_help_auto_mono),
+            )
+        }
+    }
+
+    if (supportsRenderEffects) {
+        val selectedLut = allLutEntries.firstOrNull { it.id == effectiveProfile.lutId }
+        val lutEnabled = !colorGrade.colorGate
+        val universalLuts = remember { ReaderLutBuiltins.entries.filter { it.category == ReaderLutCategory.UNIVERSAL } }
+        val colorLuts = remember { ReaderLutBuiltins.entries.filter { it.category == ReaderLutCategory.COLOR } }
+        val bwLuts = remember { ReaderLutBuiltins.entries.filter { it.category == ReaderLutCategory.BW } }
+        AuroraGlassSection(
+            title = stringResource(AYMR.strings.reader_lut_section_title),
+            helpText = stringResource(AYMR.strings.reader_help_lut_section),
+        ) {
+            if (!lutEnabled) {
+                Text(
+                    text = stringResource(
+                        if (isEInk) {
+                            AYMR.strings.aurora_reader_color_gate_eink
+                        } else {
+                            AYMR.strings.aurora_reader_color_gate_mode
+                        },
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AuroraTheme.colors.textSecondary,
+                    modifier = Modifier
+                        .graphicsLayer { alpha = chromeAlpha }
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            if (mangaId != null) {
+                AuroraToggleRow(
+                    label = stringResource(AYMR.strings.aurora_reader_color_series_override),
+                    checked = hasSeriesOverride,
+                    onClick = {
+                        if (hasSeriesOverride) {
+                            screenModel.preferences.removeColorOverride(mangaId)
+                        } else {
+                            screenModel.preferences.setColorOverride(
+                                mangaId,
+                                ReaderColorTheme.fromProfile(globalProfile),
+                            )
+                        }
+                    },
+                    subtitle = stringResource(
+                        if (hasSeriesOverride) {
+                            AYMR.strings.reader_lut_scope_series
+                        } else {
+                            AYMR.strings.reader_lut_scope_global
+                        },
+                    ),
+                    helpText = stringResource(AYMR.strings.reader_help_color_override),
+                )
+            }
+            AuroraChipFlow {
+                AuroraChip(
+                    selected = selectedLut == null,
+                    onClick = { writeVisualProfile(effectiveProfile.copy(lutId = "")) },
+                    label = stringResource(AYMR.strings.reader_lut_none),
+                )
+            }
+            Text(
+                text = stringResource(AYMR.strings.reader_lut_category_universal),
+                style = MaterialTheme.typography.labelSmall,
+                color = AuroraTheme.colors.textSecondary,
+                modifier = Modifier
+                    .graphicsLayer { alpha = chromeAlpha }
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+            AuroraChipFlow {
+                universalLuts.forEach { entry ->
+                    AuroraChip(
+                        selected = selectedLut?.id == entry.id,
+                        onClick = { writeVisualProfile(effectiveProfile.copy(lutId = entry.id)) },
+                        label = entry.name,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(AYMR.strings.reader_lut_category_color),
+                style = MaterialTheme.typography.labelSmall,
+                color = AuroraTheme.colors.textSecondary,
+                modifier = Modifier
+                    .graphicsLayer { alpha = chromeAlpha }
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+            AuroraChipFlow {
+                colorLuts.forEach { entry ->
+                    AuroraChip(
+                        selected = selectedLut?.id == entry.id,
+                        onClick = { writeVisualProfile(effectiveProfile.copy(lutId = entry.id)) },
+                        label = entry.name,
+                    )
+                }
+            }
+            Text(
+                text = stringResource(AYMR.strings.reader_lut_category_bw),
+                style = MaterialTheme.typography.labelSmall,
+                color = AuroraTheme.colors.textSecondary,
+                modifier = Modifier
+                    .graphicsLayer { alpha = chromeAlpha }
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+            )
+            AuroraChipFlow {
+                bwLuts.forEach { entry ->
+                    AuroraChip(
+                        selected = selectedLut?.id == entry.id,
+                        onClick = { writeVisualProfile(effectiveProfile.copy(lutId = entry.id)) },
+                        label = entry.name,
+                    )
+                }
+            }
+            if (customLutEntries.isNotEmpty()) {
+                Text(
+                    text = stringResource(AYMR.strings.reader_lut_category_custom),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AuroraTheme.colors.textSecondary,
+                    modifier = Modifier
+                        .graphicsLayer { alpha = chromeAlpha }
+                        .padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+                AuroraChipFlow {
+                    customLutEntries.forEach { entry ->
+                        AuroraChip(
+                            selected = selectedLut?.id == entry.id,
+                            onClick = { writeVisualProfile(effectiveProfile.copy(lutId = entry.id)) },
+                            label = "${entry.name} (${entry.size}³)",
+                        )
+                    }
+                }
+            }
+            if (selectedLut != null) {
+                AuroraSliderRow(
+                    label = stringResource(AYMR.strings.reader_lut_strength),
+                    value = effectiveProfile.lutStrength,
+                    valueRange = 0..100,
+                    valueText = "${effectiveProfile.lutStrength}%",
+                    enabled = lutEnabled,
+                    onChange = { writeVisualProfile(effectiveProfile.copy(lutStrength = it)) },
+                    helpText = stringResource(AYMR.strings.reader_help_lut_strength),
+                )
+            }
+            AuroraNavRow(
+                label = stringResource(AYMR.strings.reader_lut_import),
+                onClick = { lutPickerLauncher.launch(arrayOf("*/*")) },
+                helpText = stringResource(AYMR.strings.reader_help_lut_import),
+            )
+            if (selectedLut != null && !selectedLut.isBuiltIn) {
+                AuroraNavRow(
+                    label = stringResource(AYMR.strings.reader_lut_delete),
+                    onClick = {
+                        val toDelete = selectedLut
+                        screenModel.preferences.lutLibrary().getAndSet { raw ->
+                            ReaderLutLibrary.encode(ReaderLutLibrary.decode(raw).filterNot { it.id == toDelete.id })
+                        }
+                        if (screenModel.preferences.lutId().get() == toDelete.id) {
+                            screenModel.preferences.lutId().set("")
+                        }
+                        screenModel.preferences.colorOverrides().getAndSet { raw ->
+                            val currentOverrides = ReaderColorOverrides.decode(raw)
+                            if (currentOverrides.values.any { it.lutId == toDelete.id }) {
+                                val cleaned = currentOverrides.mapValues { (_, theme) ->
+                                    if (theme.lutId == toDelete.id) theme.copy(lutId = "") else theme
+                                }
+                                ReaderColorOverrides.encode(cleaned)
+                            } else {
+                                raw
+                            }
+                        }
+                        val appContext = context.applicationContext
+                        screenModel.screenModelScope.launch(Dispatchers.IO) {
+                            ReaderLutStorage.delete(appContext, toDelete)
+                        }
+                    },
+                    helpText = stringResource(AYMR.strings.reader_help_lut_delete),
+                )
+            }
+            if (lutErrorText != null) {
+                Text(
+                    text = stringResource(AYMR.strings.reader_lut_import_error, lutErrorText.orEmpty()),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier
+                        .graphicsLayer { alpha = chromeAlpha }
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+
+    AuroraGlassSection(
+        title = stringResource(MR.strings.custom_filter),
+        helpText = stringResource(AYMR.strings.reader_help_color_filter),
+    ) {
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_custom_brightness),
-            pref = screenModel.preferences.customBrightness(),
+            checked = effectiveProfile.customBrightness,
+            onClick = {
+                writeVisualProfile(effectiveProfile.copy(customBrightness = !effectiveProfile.customBrightness))
+            },
+            helpText = stringResource(AYMR.strings.reader_help_custom_brightness),
         )
-        if (customBrightness) {
+        if (effectiveProfile.customBrightness) {
             AuroraSliderRow(
                 label = stringResource(MR.strings.pref_custom_brightness),
-                value = customBrightnessValue,
+                value = effectiveProfile.customBrightnessValue,
                 valueRange = -75..100,
-                onChange = { screenModel.preferences.customBrightnessValue().set(it) },
+                onChange = { writeVisualProfile(effectiveProfile.copy(customBrightnessValue = it)) },
+                helpText = stringResource(AYMR.strings.reader_help_custom_brightness),
             )
         }
 
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_custom_color_filter),
-            pref = screenModel.preferences.colorFilter(),
+            checked = effectiveProfile.colorFilter,
+            onClick = {
+                writeVisualProfile(effectiveProfile.copy(colorFilter = !effectiveProfile.colorFilter))
+            },
+            helpText = stringResource(AYMR.strings.reader_help_color_filter),
         )
-        if (colorFilter) {
+        if (effectiveProfile.colorFilter) {
+            val filterHelp = stringResource(AYMR.strings.reader_help_color_filter)
             AuroraSliderRow(
                 label = stringResource(MR.strings.color_filter_r_value),
-                value = colorFilterValue.red,
+                value = effectiveProfile.colorFilterValue.red,
                 valueRange = 0..255,
                 onChange = { newRValue ->
-                    screenModel.preferences.colorFilterValue().getAndSet {
-                        getColorValue(it, newRValue, RED_MASK, 16)
-                    }
+                    writeVisualProfile(
+                        effectiveProfile.copy(
+                            colorFilterValue = getColorValue(
+                                effectiveProfile.colorFilterValue,
+                                newRValue,
+                                RED_MASK,
+                                16,
+                            ),
+                        ),
+                    )
                 },
+                helpText = filterHelp,
             )
             AuroraSliderRow(
                 label = stringResource(MR.strings.color_filter_g_value),
-                value = colorFilterValue.green,
+                value = effectiveProfile.colorFilterValue.green,
                 valueRange = 0..255,
                 onChange = { newGValue ->
-                    screenModel.preferences.colorFilterValue().getAndSet {
-                        getColorValue(it, newGValue, GREEN_MASK, 8)
-                    }
+                    writeVisualProfile(
+                        effectiveProfile.copy(
+                            colorFilterValue = getColorValue(
+                                effectiveProfile.colorFilterValue,
+                                newGValue,
+                                GREEN_MASK,
+                                8,
+                            ),
+                        ),
+                    )
                 },
+                helpText = filterHelp,
             )
             AuroraSliderRow(
                 label = stringResource(MR.strings.color_filter_b_value),
-                value = colorFilterValue.blue,
+                value = effectiveProfile.colorFilterValue.blue,
                 valueRange = 0..255,
                 onChange = { newBValue ->
-                    screenModel.preferences.colorFilterValue().getAndSet {
-                        getColorValue(it, newBValue, BLUE_MASK, 0)
-                    }
+                    writeVisualProfile(
+                        effectiveProfile.copy(
+                            colorFilterValue = getColorValue(
+                                effectiveProfile.colorFilterValue,
+                                newBValue,
+                                BLUE_MASK,
+                                0,
+                            ),
+                        ),
+                    )
                 },
+                helpText = filterHelp,
             )
             AuroraSliderRow(
                 label = stringResource(MR.strings.color_filter_a_value),
-                value = colorFilterValue.alpha,
+                value = effectiveProfile.colorFilterValue.alpha,
                 valueRange = 0..255,
                 onChange = { newAValue ->
-                    screenModel.preferences.colorFilterValue().getAndSet {
-                        getColorValue(it, newAValue, ALPHA_MASK, 24)
-                    }
+                    writeVisualProfile(
+                        effectiveProfile.copy(
+                            colorFilterValue = getColorValue(
+                                effectiveProfile.colorFilterValue,
+                                newAValue,
+                                ALPHA_MASK,
+                                24,
+                            ),
+                        ),
+                    )
                 },
+                helpText = filterHelp,
             )
 
-            AuroraFieldLabel(stringResource(MR.strings.pref_color_filter_mode))
+            AuroraFieldLabel(
+                text = stringResource(MR.strings.pref_color_filter_mode),
+                helpText = stringResource(AYMR.strings.reader_help_color_filter_mode),
+            )
             AuroraChipFlow {
                 ColorFilterMode.forEachIndexed { index, it ->
                     AuroraChip(
-                        selected = colorFilterMode == index,
-                        onClick = { screenModel.preferences.colorFilterMode().set(index) },
+                        selected = effectiveProfile.colorFilterMode == index,
+                        onClick = { writeVisualProfile(effectiveProfile.copy(colorFilterMode = index)) },
                         label = stringResource(it.first),
                     )
                 }
@@ -221,374 +762,110 @@ internal fun ColumnScope.ColorFilterPage(screenModel: ReaderSettingsScreenModel)
 
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_grayscale),
-            pref = screenModel.preferences.grayscale(),
+            checked = effectiveProfile.grayscale,
+            onClick = { writeVisualProfile(effectiveProfile.copy(grayscale = !effectiveProfile.grayscale)) },
+            helpText = stringResource(AYMR.strings.reader_help_grayscale),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_inverted_colors),
-            pref = screenModel.preferences.invertedColors(),
+            checked = effectiveProfile.invertedColors,
+            onClick = { writeVisualProfile(effectiveProfile.copy(invertedColors = !effectiveProfile.invertedColors)) },
+            helpText = stringResource(AYMR.strings.reader_help_inverted_colors),
         )
-        if (invertedColors) {
+        if (effectiveProfile.invertedColors) {
             AuroraToggleRow(
                 label = stringResource(AYMR.strings.pref_smart_invert_colors),
-                checked = smartInvertColors,
-                onClick = { screenModel.preferences.smartInvertColors().set(!smartInvertColors) },
+                checked = effectiveProfile.smartInvertColors,
+                onClick = {
+                    writeVisualProfile(effectiveProfile.copy(smartInvertColors = !effectiveProfile.smartInvertColors))
+                },
                 subtitle = stringResource(AYMR.strings.pref_smart_invert_colors_summary),
+                helpText = stringResource(AYMR.strings.reader_help_smart_invert),
             )
         }
     }
 
-    AuroraGlassSection(title = stringResource(AYMR.strings.aurora_reader_levels_title)) {
+    AuroraGlassSection(
+        title = stringResource(AYMR.strings.aurora_reader_levels_title),
+        helpText = stringResource(AYMR.strings.reader_help_white_point),
+    ) {
         AuroraSliderRow(
             label = stringResource(AYMR.strings.pref_paper_white_point),
-            value = paperWhitePoint,
+            value = effectiveProfile.whitePoint,
             valueRange = 0..100,
-            valueText = "$paperWhitePoint%",
-            onChange = { screenModel.preferences.paperWhitePoint().set(it) },
+            valueText = "${effectiveProfile.whitePoint}%",
+            onChange = { writeVisualProfile(effectiveProfile.copy(whitePoint = it)) },
+            helpText = stringResource(AYMR.strings.reader_help_white_point),
         )
         AuroraSliderRow(
             label = stringResource(AYMR.strings.pref_paper_gamma_contrast),
-            value = paperGammaContrast,
+            value = effectiveProfile.gamma,
             valueRange = -50..50,
-            valueText = if (paperGammaContrast > 0) "+$paperGammaContrast" else paperGammaContrast.toString(),
-            onChange = { screenModel.preferences.paperGammaContrast().set(it) },
+            valueText = if (effectiveProfile.gamma >
+                0
+            ) {
+                "+${effectiveProfile.gamma}"
+            } else {
+                effectiveProfile.gamma.toString()
+            },
+            onChange = { writeVisualProfile(effectiveProfile.copy(gamma = it)) },
+            helpText = stringResource(AYMR.strings.reader_help_gamma),
         )
         AuroraSliderRow(
             label = stringResource(AYMR.strings.pref_paper_black_point),
-            value = paperBlackPoint,
+            value = effectiveProfile.blackPoint,
             valueRange = 0..100,
-            valueText = "$paperBlackPoint%",
-            onChange = { screenModel.preferences.paperBlackPoint().set(it) },
+            valueText = "${effectiveProfile.blackPoint}%",
+            onChange = { writeVisualProfile(effectiveProfile.copy(blackPoint = it)) },
+            helpText = stringResource(AYMR.strings.reader_help_black_point),
         )
     }
 
     if (supportsRenderEffects) {
-        AuroraGlassSection(title = stringResource(AYMR.strings.aurora_reader_processing)) {
+        AuroraGlassSection(
+            title = stringResource(AYMR.strings.aurora_reader_processing),
+            helpText = stringResource(AYMR.strings.reader_help_sharpening),
+        ) {
             AuroraSliderRow(
                 label = stringResource(MR.strings.pref_sharpening),
-                value = sharpening,
+                value = effectiveProfile.sharpening,
                 valueRange = 0..100,
-                onChange = { screenModel.preferences.sharpening().set(it) },
+                onChange = { writeVisualProfile(effectiveProfile.copy(sharpening = it)) },
+                helpText = stringResource(AYMR.strings.reader_help_sharpening),
             )
             AuroraSliderRow(
                 label = stringResource(MR.strings.pref_denoise),
-                value = denoise,
+                value = effectiveProfile.denoise,
                 valueRange = 0..100,
-                onChange = { screenModel.preferences.denoise().set(it) },
+                onChange = { writeVisualProfile(effectiveProfile.copy(denoise = it)) },
+                helpText = stringResource(AYMR.strings.reader_help_denoise),
+            )
+            AuroraSliderRow(
+                label = stringResource(AYMR.strings.aurora_reader_color_deband),
+                value = effectiveProfile.deband,
+                valueRange = 0..100,
+                enabled = !isEInk && effectiveProfile.binarization == 0,
+                onChange = { writeVisualProfile(effectiveProfile.copy(deband = it)) },
+                helpText = stringResource(AYMR.strings.reader_help_deband),
+            )
+            Text(
+                text = stringResource(AYMR.strings.aurora_reader_color_deband_summary),
+                style = MaterialTheme.typography.bodySmall,
+                color = AuroraTheme.colors.textSecondary,
+                modifier = Modifier
+                    .graphicsLayer { alpha = chromeAlpha }
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
             )
             AuroraSliderRow(
                 label = stringResource(MR.strings.pref_binarization),
-                value = binarization,
+                value = effectiveProfile.binarization,
                 valueRange = 0..100,
-                onChange = { screenModel.preferences.binarization().set(it) },
+                onChange = { writeVisualProfile(effectiveProfile.copy(binarization = it)) },
+                helpText = stringResource(AYMR.strings.reader_help_binarization),
             )
         }
     }
     Spacer(Modifier.height(8.dp))
-}
-
-/**
- * Builds a ColorMatrix approximating the reader processing pipeline for the
- * sample preview. Not pixel-identical to AGSL filters, but directionally correct
- * so users can see grayscale / invert / contrast / threshold effects live.
- */
-private fun buildPreviewColorMatrix(
-    grayscale: Boolean,
-    inverted: Boolean,
-    smartInvert: Boolean = true,
-    sharpening: Int,
-    denoise: Int,
-    binarization: Int,
-    whitePoint: Int = 0,
-    gammaContrast: Int = 0,
-    blackPoint: Int = 0,
-): ColorMatrix {
-    val matrix = ColorMatrix()
-
-    if (whitePoint > 0 || blackPoint > 0 || gammaContrast != 0) {
-        val bp = (blackPoint / 100f) * 0.35f
-        val wp = (1f - (whitePoint / 100f) * 0.45f).coerceAtLeast(bp + 0.10f)
-        val scale = (1f / (wp - bp)) * (1f + (gammaContrast / 50f) * 0.45f)
-        val offset = -bp * 255f * scale
-        matrix.timesAssign(
-            ColorMatrix(
-                floatArrayOf(
-                    scale, 0f, 0f, 0f, offset,
-                    0f, scale, 0f, 0f, offset,
-                    0f, 0f, scale, 0f, offset,
-                    0f, 0f, 0f, 1f, 0f,
-                ),
-            ),
-        )
-    }
-
-    if (grayscale) {
-        matrix.timesAssign(
-            ColorMatrix(
-                floatArrayOf(
-                    0.299f, 0.587f, 0.114f, 0f, 0f,
-                    0.299f, 0.587f, 0.114f, 0f, 0f,
-                    0.299f, 0.587f, 0.114f, 0f, 0f,
-                    0f, 0f, 0f, 1f, 0f,
-                ),
-            ),
-        )
-    }
-
-    // Sharpen → contrast bump; denoise → slight contrast drop / soft wash.
-    val contrast = 1f + (sharpening / 100f) * 0.55f - (denoise / 100f) * 0.28f
-    val translate = (1f - contrast) * 128f
-    matrix.timesAssign(
-        ColorMatrix(
-            floatArrayOf(
-                contrast, 0f, 0f, 0f, translate,
-                0f, contrast, 0f, 0f, translate,
-                0f, 0f, contrast, 0f, translate,
-                0f, 0f, 0f, 1f, 0f,
-            ),
-        ),
-    )
-
-    // Soft denoise: reduce saturation slightly so the page looks flatter.
-    if (denoise > 0) {
-        val s = 1f - (denoise / 100f) * 0.35f
-        val invSat = 1f - s
-        val r = 0.213f * invSat
-        val g = 0.715f * invSat
-        val b = 0.072f * invSat
-        matrix.timesAssign(
-            ColorMatrix(
-                floatArrayOf(
-                    r + s, g, b, 0f, 0f,
-                    r, g + s, b, 0f, 0f,
-                    r, g, b + s, 0f, 0f,
-                    0f, 0f, 0f, 1f, 0f,
-                ),
-            ),
-        )
-    }
-
-    // Binarization: hard contrast toward black/white.
-    if (binarization > 0) {
-        val t = binarization / 100f
-        val c = 1f + t * 8f
-        val tr = (0.5f - t * 0.08f) * 255f * (1f - c)
-        matrix.timesAssign(
-            ColorMatrix(
-                floatArrayOf(
-                    c, 0f, 0f, 0f, tr,
-                    0f, c, 0f, 0f, tr,
-                    0f, 0f, c, 0f, tr,
-                    0f, 0f, 0f, 1f, 0f,
-                ),
-            ),
-        )
-    }
-
-    if (inverted) {
-        matrix.timesAssign(
-            ColorMatrix(
-                ReaderVisualPreset.invertColorMatrixValues(
-                    smartInvert = smartInvert && !grayscale,
-                ),
-            ),
-        )
-    }
-
-    return matrix
-}
-
-/** Stylized mini manga page used only as a live filter preview. */
-private fun DrawScope.drawMangaSamplePanel(colorFilter: ColorFilter) {
-    val w = size.width
-    val h = size.height
-    val paper = Color(0xFFF4EFE4)
-    val ink = Color(0xFF1A1A1A)
-    val inkSoft = Color(0xFF3A3A3A)
-    val tone = Color(0xFFB8B0A4)
-    val accentHair = Color(0xFF2C5F7C)
-    val skin = Color(0xFFE8C4A8)
-    val cheek = Color(0xFFE08A8A)
-
-    // Paper
-    drawRect(color = paper, colorFilter = colorFilter)
-
-    // Panel border
-    val pad = w * 0.04f
-    drawRoundRect(
-        color = ink,
-        topLeft = Offset(pad, pad),
-        size = Size(w - pad * 2, h - pad * 2),
-        cornerRadius = CornerRadius(8f, 8f),
-        style = Stroke(width = 2.5f),
-        colorFilter = colorFilter,
-    )
-
-    // Background sky band
-    clipRect(pad + 2, pad + 2, w - pad - 2, h * 0.42f) {
-        drawRect(
-            color = Color(0xFF9EC9E0),
-            topLeft = Offset(pad, pad),
-            size = Size(w - pad * 2, h * 0.42f),
-            colorFilter = colorFilter,
-        )
-        // Soft clouds
-        drawCircle(
-            color = Color.White.copy(alpha = 0.75f),
-            radius = w * 0.08f,
-            center = Offset(w * 0.22f, h * 0.18f),
-            colorFilter = colorFilter,
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.65f),
-            radius = w * 0.06f,
-            center = Offset(w * 0.72f, h * 0.22f),
-            colorFilter = colorFilter,
-        )
-    }
-
-    // Mid ground tone / hatching
-    val midY = h * 0.38f
-    drawRect(
-        color = tone.copy(alpha = 0.35f),
-        topLeft = Offset(pad + 2, midY),
-        size = Size(w - pad * 2 - 4, h * 0.22f),
-        colorFilter = colorFilter,
-    )
-    val hatchStep = 6f
-    var hx = pad + 4
-    while (hx < w - pad - 4) {
-        drawLine(
-            color = inkSoft.copy(alpha = 0.25f),
-            start = Offset(hx, midY),
-            end = Offset(hx + 10f, midY + h * 0.22f),
-            strokeWidth = 1f,
-            colorFilter = colorFilter,
-        )
-        hx += hatchStep
-    }
-
-    // Character — simple portrait silhouette
-    val cx = w * 0.34f
-    val cy = h * 0.58f
-    // Hair back
-    drawCircle(
-        color = accentHair,
-        radius = w * 0.13f,
-        center = Offset(cx, cy - h * 0.10f),
-        colorFilter = colorFilter,
-    )
-    // Face
-    drawOval(
-        color = skin,
-        topLeft = Offset(cx - w * 0.09f, cy - h * 0.12f),
-        size = Size(w * 0.18f, h * 0.22f),
-        colorFilter = colorFilter,
-    )
-    // Hair front bangs
-    drawArc(
-        color = accentHair,
-        startAngle = 200f,
-        sweepAngle = 140f,
-        useCenter = true,
-        topLeft = Offset(cx - w * 0.11f, cy - h * 0.20f),
-        size = Size(w * 0.22f, h * 0.18f),
-        colorFilter = colorFilter,
-    )
-    // Eyes
-    drawCircle(
-        color = ink,
-        radius = w * 0.012f,
-        center = Offset(cx - w * 0.03f, cy - h * 0.02f),
-        colorFilter = colorFilter,
-    )
-    drawCircle(
-        color = ink,
-        radius = w * 0.012f,
-        center = Offset(cx + w * 0.035f, cy - h * 0.02f),
-        colorFilter = colorFilter,
-    )
-    // Cheek blush
-    drawCircle(
-        color = cheek.copy(alpha = 0.55f),
-        radius = w * 0.018f,
-        center = Offset(cx - w * 0.055f, cy + h * 0.02f),
-        colorFilter = colorFilter,
-    )
-    drawCircle(
-        color = cheek.copy(alpha = 0.55f),
-        radius = w * 0.018f,
-        center = Offset(cx + w * 0.055f, cy + h * 0.02f),
-        colorFilter = colorFilter,
-    )
-    // Collar / shoulders
-    val body = Path().apply {
-        moveTo(cx - w * 0.14f, cy + h * 0.14f)
-        quadraticTo(cx, cy + h * 0.10f, cx + w * 0.14f, cy + h * 0.14f)
-        lineTo(cx + w * 0.16f, h - pad - 4)
-        lineTo(cx - w * 0.16f, h - pad - 4)
-        close()
-    }
-    drawPath(path = body, color = Color(0xFF2A3A55), colorFilter = colorFilter)
-
-    // Speech bubble (right)
-    val bx = w * 0.52f
-    val by = h * 0.18f
-    val bw = w * 0.40f
-    val bh = h * 0.28f
-    drawRoundRect(
-        color = Color.White,
-        topLeft = Offset(bx, by),
-        size = Size(bw, bh),
-        cornerRadius = CornerRadius(12f, 12f),
-        colorFilter = colorFilter,
-    )
-    drawRoundRect(
-        color = ink,
-        topLeft = Offset(bx, by),
-        size = Size(bw, bh),
-        cornerRadius = CornerRadius(12f, 12f),
-        style = Stroke(width = 2f),
-        colorFilter = colorFilter,
-    )
-    // Bubble tail
-    val tail = Path().apply {
-        moveTo(bx + bw * 0.18f, by + bh)
-        lineTo(bx + bw * 0.08f, by + bh + h * 0.07f)
-        lineTo(bx + bw * 0.32f, by + bh)
-        close()
-    }
-    drawPath(path = tail, color = Color.White, colorFilter = colorFilter)
-    drawPath(path = tail, color = ink, style = Stroke(width = 2f), colorFilter = colorFilter)
-
-    // Fake text lines in bubble
-    val lineColor = inkSoft
-    val textLeft = bx + bw * 0.12f
-    val textRight = bx + bw * 0.88f
-    val lineYs = listOf(0.28f, 0.48f, 0.68f)
-    lineYs.forEachIndexed { i, frac ->
-        val y = by + bh * frac
-        val end = if (i == 2) textLeft + (textRight - textLeft) * 0.55f else textRight
-        drawLine(
-            color = lineColor,
-            start = Offset(textLeft, y),
-            end = Offset(end, y),
-            strokeWidth = 2.2f,
-            cap = StrokeCap.Round,
-            colorFilter = colorFilter,
-        )
-    }
-
-    // Speed lines (action corner)
-    for (i in 0..5) {
-        val y0 = h * (0.55f + i * 0.06f)
-        drawLine(
-            color = inkSoft.copy(alpha = 0.35f),
-            start = Offset(w * 0.62f, y0),
-            end = Offset(w - pad - 4, y0 - h * 0.04f),
-            strokeWidth = 1.4f,
-            colorFilter = colorFilter,
-        )
-    }
 }
 
 private fun getColorValue(currentColor: Int, color: Int, mask: Long, bitShift: Int): Int {

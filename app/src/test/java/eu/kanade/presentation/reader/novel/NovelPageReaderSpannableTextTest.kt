@@ -8,6 +8,10 @@ import android.text.DynamicLayout
 import android.text.Layout
 import android.text.TextPaint
 import android.text.style.ClickableSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.SubscriptSpan
+import android.text.style.SuperscriptSpan
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
@@ -69,6 +73,34 @@ class NovelPageReaderSpannableTextTest {
         clickableSpan.onClick(TextView(ApplicationProvider.getApplicationContext()))
 
         assertTrue(clickedUrl == "https://example.org")
+    }
+
+    @Test
+    fun `spannable builder preserves superscript subscript relative size and inline colors over base color`() {
+        val annotated = buildNovelRichAnnotatedString(
+            segments = listOf(
+                NovelRichTextSegment(text = "Base "),
+                NovelRichTextSegment(text = "[1]", style = NovelRichTextStyle(superscript = true)),
+                NovelRichTextSegment(text = "2", style = NovelRichTextStyle(subscript = true)),
+                NovelRichTextSegment(text = "Alert", style = NovelRichTextStyle(colorCss = "crimson")),
+            ),
+            readerTextColor = androidx.compose.ui.graphics.Color.Black,
+            readerBackgroundColor = androidx.compose.ui.graphics.Color.White,
+        )
+
+        val spannable = buildNovelPageReaderSpannableText(
+            text = annotated,
+            baseTextColorArgb = android.graphics.Color.BLACK,
+        )
+
+        assertEquals(1, spannable.getSpans(0, spannable.length, SuperscriptSpan::class.java).size)
+        assertEquals(1, spannable.getSpans(0, spannable.length, SubscriptSpan::class.java).size)
+        assertEquals(2, spannable.getSpans(0, spannable.length, RelativeSizeSpan::class.java).size)
+        val fgSpans = spannable.getSpans(0, spannable.length, ForegroundColorSpan::class.java)
+        assertTrue(fgSpans.size >= 2)
+        // Base color span is applied first so inner accent color overrides it.
+        assertEquals(0, spannable.getSpanStart(fgSpans.first()))
+        assertTrue(spannable.getSpanStart(fgSpans.last()) > 0)
     }
 
     @Test
@@ -914,5 +946,36 @@ class NovelPageReaderSpannableTextTest {
             textAlign = TextAlign.JUSTIFY,
         )
         assertTrue(leftSig != justifySig)
+    }
+
+    @Test
+    @Config(sdk = [35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `monospace span preserves bold and italic styles`() {
+        val text = buildNovelRichAnnotatedString(
+            listOf(
+                NovelRichTextSegment(
+                    text = "[KOTLIN]",
+                    style = NovelRichTextStyle(bold = true, italic = true, monospace = true),
+                ),
+            ),
+        )
+        val spannable = buildNovelPageReaderSpannableText(text)
+        val spans = spannable.getSpans(0, spannable.length, android.text.style.MetricAffectingSpan::class.java)
+        assertEquals(2, spans.size)
+        assertTrue(spans.last() is android.text.style.StyleSpan)
+        assertEquals(Typeface.BOLD_ITALIC, (spans.last() as android.text.style.StyleSpan).style)
+
+        // Forward order (NovelTypefaceSpan -> StyleSpan)
+        val forwardPaint = TextPaint()
+        spans.forEach { it.updateDrawState(forwardPaint) }
+        assertTrue(forwardPaint.typeface.isBold || forwardPaint.isFakeBoldText)
+        assertTrue(forwardPaint.typeface.isItalic || forwardPaint.textSkewX != 0f)
+
+        // Reverse order (outer StyleSpan -> inner NovelTypefaceSpan)
+        val reversePaint = TextPaint()
+        spans.reversed().forEach { it.updateDrawState(reversePaint) }
+        assertTrue(reversePaint.typeface.isBold || reversePaint.isFakeBoldText)
+        assertTrue(reversePaint.typeface.isItalic || reversePaint.textSkewX != 0f)
     }
 }

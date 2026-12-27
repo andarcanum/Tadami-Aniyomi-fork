@@ -153,12 +153,23 @@ class MangaRepositoryImpl(
                     } else {
                         local.thumbnailUrl
                     }
+                    val repairedMemo = if (local.memo.isEmpty() && manga.memo.isNotEmpty()) {
+                        manga.memo
+                    } else {
+                        local.memo
+                    }
                     if (local.title == manga.title && local.thumbnailUrl == thumbnailUrl) {
-                        local
+                        if (repairedMemo != local.memo) {
+                            db.mangasQueries.updateMemo(memo = repairedMemo, mangaId = local.id)
+                            local.copy(memo = repairedMemo)
+                        } else {
+                            local
+                        }
                     } else {
                         val updated = local.copy(
                             title = manga.title,
                             thumbnailUrl = thumbnailUrl,
+                            memo = repairedMemo,
                         )
                         db.mangasQueries.update(
                             source = updated.source,
@@ -193,7 +204,16 @@ class MangaRepositoryImpl(
                         updated
                     }
                 } else if (autoFavorite && !local.favorite) {
-                    val updated = local.copy(favorite = true, dateAdded = System.currentTimeMillis())
+                    val repairedMemo = if (local.memo.isEmpty() && manga.memo.isNotEmpty()) {
+                        manga.memo
+                    } else {
+                        local.memo
+                    }
+                    val updated = local.copy(
+                        favorite = true,
+                        dateAdded = System.currentTimeMillis(),
+                        memo = repairedMemo,
+                    )
                     db.mangasQueries.update(
                         source = updated.source,
                         url = updated.url,
@@ -231,8 +251,16 @@ class MangaRepositoryImpl(
                     } else {
                         local.thumbnailUrl
                     }
-                    if (newThumbnailUrl != local.thumbnailUrl) {
-                        val updated = local.copy(thumbnailUrl = newThumbnailUrl)
+                    val repairedMemo = if (local.memo.isEmpty() && manga.memo.isNotEmpty()) {
+                        manga.memo
+                    } else {
+                        local.memo
+                    }
+                    if (newThumbnailUrl != local.thumbnailUrl || repairedMemo != local.memo) {
+                        val updated = local.copy(
+                            thumbnailUrl = newThumbnailUrl,
+                            memo = repairedMemo,
+                        )
                         db.mangasQueries.update(
                             source = updated.source,
                             url = updated.url,

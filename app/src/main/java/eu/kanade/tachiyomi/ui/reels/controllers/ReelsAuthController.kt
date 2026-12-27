@@ -54,7 +54,8 @@ internal class ReelsAuthController(
             it.copy(
                 isWebLoginDialogOpen = open,
                 webLoginHint = if (open) false else it.webLoginHint,
-                webLoginStage2Attempt = if (open) 0 else it.webLoginStage2Attempt,
+                webLoginStage2Attempt = 0,
+                webLoginPendingClose = false,
             )
         }
     }
@@ -102,7 +103,17 @@ internal class ReelsAuthController(
                     webSource.importWebRedirect(url, legacyCookieMap(cookies))
                 }
             }.getOrDefault(false)
-            if (imported) applyWebLoginSuccess() else mutableState.update { it.copy(webLoginHint = true) }
+            if (imported) {
+                applyWebLoginSuccess()
+            } else {
+                mutableState.update {
+                    it.copy(
+                        webLoginHint = true,
+                        webLoginStage2Attempt = 0,
+                        webLoginPendingClose = false,
+                    )
+                }
+            }
         }
     }
 
@@ -120,15 +131,25 @@ internal class ReelsAuthController(
             if (imported) {
                 onWebSessionImported()
             } else {
+                val immediateCompletion = isImmediateCompletionUrl(ownAuthorizeUrl())
                 mutableState.update { current ->
-                    current.copy(webLoginHint = true, webLoginStage2Attempt = current.webLoginStage2Attempt + 1)
+                    current.copy(
+                        webLoginHint = true,
+                        webLoginStage2Attempt = if (immediateCompletion) {
+                            0
+                        } else {
+                            current.webLoginStage2Attempt + 1
+                        },
+                    )
                 }
             }
         }
     }
 
     private fun onWebSessionImported() {
-        if (!mutableState.value.webLoginPendingClose) {
+        if (mutableState.value.webLoginPendingClose || isImmediateCompletionUrl(ownAuthorizeUrl())) {
+            applyWebLoginSuccess()
+        } else {
             mutableState.update { current ->
                 current.copy(
                     webLoginPendingClose = true,
@@ -136,9 +157,20 @@ internal class ReelsAuthController(
                     webLoginStage2Attempt = current.webLoginStage2Attempt + 1,
                 )
             }
-        } else {
-            applyWebLoginSuccess()
         }
+    }
+
+    /**
+     * Cookie-only / CAPTCHA sources have no external OAuth PKCE stage 2: they either return a
+     * blank authorize URL or synthesize a local completion URL containing `code` that already
+     * matches [isOwnWebLoginRedirect]. Once stage 1 verifies the session, close immediately
+     * instead of forcing a fragile WebView navigation round-trip.
+     */
+    private fun isImmediateCompletionUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return true
+        val query = runCatching { java.net.URI(url).rawQuery }.getOrNull().orEmpty()
+        val hasCode = query.split('&').any { it.startsWith("code=") && it.length > "code=".length }
+        return hasCode && isOwnWebLoginRedirect(url)
     }
 
     private fun applyWebLoginSuccess() {
@@ -147,9 +179,11 @@ internal class ReelsAuthController(
             current.copy(
                 isWebLoginDialogOpen = false,
                 webLoginHint = false,
+                webLoginStage2Attempt = 0,
                 webLoginPendingClose = false,
                 cfBootstrapAttempt = 0,
                 cfBootstrapExhausted = false,
+                errorRequiresAuth = false,
                 loggedInAccount = loginSource?.takeIf { it.isLoggedIn() }?.loggedInAccount(),
             )
         }

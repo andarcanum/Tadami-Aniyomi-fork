@@ -1,7 +1,9 @@
 package eu.kanade.tachiyomi.extension.novel.repo
 
+import eu.kanade.tachiyomi.extension.novel.api.parseNovelPluginVersion
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 data class NovelPluginRepoEntry(
     val id: String,
@@ -23,7 +25,7 @@ internal data class NovelPluginRepoEntryDto(
     val name: String,
     val site: String,
     val lang: String,
-    val version: Int,
+    val version: JsonElement? = null,
     val url: String,
     val iconUrl: String? = null,
     @SerialName("customJS") val customJsUrl: String? = null,
@@ -36,7 +38,7 @@ internal data class NovelPluginRepoEntryDto(
         name = name,
         site = site,
         lang = lang,
-        version = version,
+        version = parseNovelPluginVersion(version),
         url = url,
         iconUrl = iconUrl,
         customJsUrl = customJsUrl,

@@ -152,6 +152,10 @@ class AnimeFeedScreenModel(
                     throw e
                 } catch (e: Exception) {
                     Result.failure<List<Anime>>(e)
+                } catch (e: LinkageError) {
+                    Result.failure<List<Anime>>(e)
+                } catch (e: OutOfMemoryError) {
+                    Result.failure<List<Anime>>(e)
                 }
                 itemUI to loaded
             }

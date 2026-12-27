@@ -131,4 +131,33 @@ class TranslationArtifactValidatorTest {
         every { settings.geminiDisableCache } returns true
         translationArtifactForSource(result, settings, "", source) shouldBe result
     }
+
+    @Test
+    fun `partial artifact returns true only for incomplete entry matching current config and source`() {
+        val partial = artifact().copy(
+            translatedByIndex = mapOf(0 to "Первый"),
+        )
+        isPartialTranslationArtifactForSource(partial, settings, "", source) shouldBe true
+
+        val blankBlock = artifact().copy(
+            translatedByIndex = mapOf(0 to "Первый", 1 to "   "),
+        )
+        isPartialTranslationArtifactForSource(blankBlock, settings, "", source) shouldBe true
+    }
+
+    @Test
+    fun `stale cache from old config or changed source is not treated as partial`() {
+        val completeFromOldConfig = artifact()
+        val partialFromOldConfig = artifact().copy(translatedByIndex = mapOf(0 to "Первый"))
+
+        every { settings.geminiReasoningEffort } returns "high"
+        isPartialTranslationArtifactForSource(completeFromOldConfig, settings, "", source) shouldBe false
+        isPartialTranslationArtifactForSource(partialFromOldConfig, settings, "", source) shouldBe false
+
+        every { settings.geminiReasoningEffort } returns "minimal"
+        isPartialTranslationArtifactForSource(partialFromOldConfig, settings, "rules-v2", source) shouldBe false
+        isPartialTranslationArtifactForSource(partialFromOldConfig, settings, "", listOf("One", "Changed")) shouldBe
+            false
+        isPartialTranslationArtifactForSource(completeFromOldConfig, settings, "", source) shouldBe false
+    }
 }

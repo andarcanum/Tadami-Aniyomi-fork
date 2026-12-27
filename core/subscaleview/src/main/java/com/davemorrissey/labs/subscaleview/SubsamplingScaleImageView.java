@@ -1857,6 +1857,18 @@ public class SubsamplingScaleImageView extends View {
                                 changed = true;
                             }
                         }
+                    } else if (tile.sampleSize == fullImageSampleSize) {
+                        // Base tiles must stay visible and loaded even when sampleSize == fullImageSampleSize
+                        // (e.g. short/medium webtoon pages or detached/re-attached mCachedViews holders before
+                        // layout updates child bounds); cancelling them here leaves isBaseLayerReady() false
+                        // and traps the holder on its loading spinner.
+                        if (!tile.visible) {
+                            tile.visible = true;
+                            changed = true;
+                        }
+                        if (load && !tile.failed && !tile.retryPending && tile.bitmap == null) {
+                            enqueueOrPromoteTile(tile);
+                        }
                     } else if (shouldRetain) {
                         if (tile.visible) {
                             tile.visible = false;

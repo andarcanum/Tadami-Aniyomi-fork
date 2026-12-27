@@ -43,7 +43,7 @@ fun BrowseAnimeSourceComfortableGrid(
 
         items(
             count = animeList.itemCount,
-            key = { index -> animeBrowseItemKey(animeList[index]?.url, index) },
+            key = { index -> animeBrowseItemKey(animeList.peek(index)?.url, index) },
         ) { index ->
             val anime = animeList[index] ?: return@items
             val isFavorite = androidx.compose.runtime.remember(anime.url, favoriteAnimeUrls) {

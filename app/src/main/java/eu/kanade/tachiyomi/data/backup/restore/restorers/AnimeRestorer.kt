@@ -9,6 +9,8 @@ import eu.kanade.tachiyomi.data.backup.models.BackupEpisode
 import eu.kanade.tachiyomi.data.backup.restore.resolveRestoredText
 import tachiyomi.data.handlers.anime.AnimeDatabaseHandler
 import tachiyomi.domain.category.anime.interactor.GetAnimeCategories
+import tachiyomi.domain.discovery.model.DiscoveryMediaType
+import tachiyomi.domain.discovery.service.DiscoveryMutationFence
 import tachiyomi.domain.entries.anime.interactor.AnimeFetchInterval
 import tachiyomi.domain.entries.anime.interactor.GetAnimeByUrlAndSourceId
 import tachiyomi.domain.entries.anime.model.Anime
@@ -57,55 +59,72 @@ class AnimeRestorer(
         backupAnime: BackupAnime,
         backupCategories: List<BackupCategory>,
         backupSeasons: List<BackupAnime>,
-    ) {
-        handler.await(inTransaction = true) { db ->
-            val dbAnime = findExistingAnime(backupAnime)
-            val anime = backupAnime.getAnimeImpl()
-            val restoredAnime = if (dbAnime == null) {
-                restoreNewAnime(anime)
-            } else {
-                restoreExistingAnime(backupAnime, anime, dbAnime)
-            }
-
-            backupSeasons.forEach { bs ->
-                val dbAnime = findExistingAnime(bs)
-                val anime = bs.getAnimeImpl().copy(
-                    parentId = restoredAnime.id,
-                )
-                if (dbAnime == null) {
+        resolvedParentId: Long? = null,
+    ): Long {
+        val restoredAnime = DiscoveryMutationFence.withMutation(DiscoveryMediaType.ANIME) {
+            handler.await(inTransaction = true) { db ->
+                val dbAnime = findExistingAnime(backupAnime)
+                val anime = backupAnime.getAnimeImpl().let {
+                    if (resolvedParentId != null) it.copy(parentId = resolvedParentId) else it
+                }
+                val restoredAnime = if (dbAnime == null) {
                     restoreNewAnime(anime)
                 } else {
-                    restoreExistingAnime(bs, anime, dbAnime)
+                    restoreExistingAnime(backupAnime, anime, dbAnime, resolvedParentId = resolvedParentId)
                 }
-            }
 
-            restoreAnimeDetails(
-                anime = restoredAnime,
-                episodes = backupAnime.episodes,
-                categories = backupAnime.categories,
-                backupCategories = backupCategories,
-                history = backupAnime.history,
-                tracks = backupAnime.tracking,
-            )
+                backupSeasons.forEach { bs ->
+                    val dbSeasonAnime = findExistingAnime(bs)
+                    val seasonAnime = bs.getAnimeImpl().copy(
+                        parentId = restoredAnime.id,
+                    )
+                    if (dbSeasonAnime == null) {
+                        restoreNewAnime(seasonAnime)
+                    } else {
+                        restoreExistingAnime(bs, seasonAnime, dbSeasonAnime, resolvedParentId = restoredAnime.id)
+                    }
+                }
+
+                restoreAnimeDetails(
+                    anime = restoredAnime,
+                    episodes = backupAnime.episodes,
+                    categories = backupAnime.categories,
+                    backupCategories = backupCategories,
+                    history = backupAnime.history,
+                    tracks = backupAnime.tracking,
+                )
+            }
         }
+        updateAnime.awaitUpdateFetchInterval(restoredAnime, now, currentFetchWindow)
+        return restoredAnime.id
     }
 
     private suspend fun findExistingAnime(backupAnime: BackupAnime): Anime? {
         return getAnimeByUrlAndSourceId.await(backupAnime.url, backupAnime.source)
     }
 
-    private suspend fun restoreExistingAnime(backupAnime: BackupAnime, anime: Anime, dbAnime: Anime): Anime {
+    private suspend fun restoreExistingAnime(
+        backupAnime: BackupAnime,
+        anime: Anime,
+        dbAnime: Anime,
+        resolvedParentId: Long? = null,
+    ): Anime {
         val notes = resolveRestoredText(backupAnime.notes, anime.version, dbAnime.notes, dbAnime.version)
+        val effectiveParentId = resolvedParentId ?: if (anime.parentId != null) {
+            dbAnime.parentId ?: anime.parentId
+        } else {
+            dbAnime.parentId
+        }
         return if (anime.version > dbAnime.version) {
             updateAnime(
                 dbAnime.copyFrom(anime)
-                    .copy(id = dbAnime.id, parentId = anime.parentId, notes = notes)
+                    .copy(id = dbAnime.id, parentId = effectiveParentId, notes = notes)
                     .markForSourceReinit(),
             )
         } else {
             updateAnime(
                 anime.copyFrom(dbAnime)
-                    .copy(id = dbAnime.id, parentId = anime.parentId, notes = notes)
+                    .copy(id = dbAnime.id, parentId = effectiveParentId, notes = notes)
                     .markForSourceReinit(),
             )
         }
@@ -361,7 +380,6 @@ class AnimeRestorer(
         restoreEpisodes(anime, episodes)
         restoreTracking(anime, tracks)
         restoreHistory(anime.id, history)
-        updateAnime.awaitUpdateFetchInterval(anime, now, currentFetchWindow)
         return anime
     }
 

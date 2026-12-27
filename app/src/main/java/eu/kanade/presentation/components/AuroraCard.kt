@@ -43,11 +43,14 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import eu.kanade.presentation.components.buildAuroraCoverImageRequest
 import eu.kanade.presentation.entries.components.AuroraEntryDropdownMenu
+import eu.kanade.presentation.library.components.AuroraSelectionCheckBadge
+import eu.kanade.presentation.library.components.AuroraSelectionCoverScrim
+import eu.kanade.presentation.library.components.auroraSelectionTransform
+import eu.kanade.presentation.library.components.resolveAuroraLibrarySelectionVisualSpec
 import eu.kanade.presentation.theme.AuroraSurfaceLevel
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.resolveAuroraBorderColor
 import eu.kanade.presentation.theme.resolveAuroraElevation
-import eu.kanade.presentation.theme.resolveAuroraSelectionBorderColor
 import eu.kanade.presentation.theme.resolveAuroraSurfaceColor
 import tachiyomi.presentation.core.util.LocalAppHaptics
 
@@ -67,6 +70,8 @@ fun AuroraCard(
     onLongClick: (() -> Unit)? = null,
     onClickContinueViewing: (() -> Unit)? = null,
     isSelected: Boolean = false,
+    isSelectionActive: Boolean = false,
+    performanceMode: Boolean = false,
     aspectRatio: Float = 2f / 3f, // Default to portrait
     coverHeightFraction: Float = 0.65f, // Image takes 65% of height
     imagePadding: Dp = 0.dp,
@@ -75,6 +80,12 @@ fun AuroraCard(
     customCover: @Composable (() -> Unit)? = null,
 ) {
     val colors = AuroraTheme.colors
+    val selectionSpec = resolveAuroraLibrarySelectionVisualSpec(
+        isSelected = isSelected,
+        isSelectionActive = isSelectionActive,
+        isEInk = colors.isEInk,
+        performanceMode = performanceMode,
+    )
     val context = LocalContext.current
     val appHaptics = LocalAppHaptics.current
     var showMenu by remember { mutableStateOf(false) }
@@ -88,6 +99,12 @@ fun AuroraCard(
 
     Card(
         modifier = modifier
+            .auroraSelectionTransform(
+                spec = selectionSpec,
+                isSelectionActive = isSelectionActive,
+                isSelected = isSelected,
+                animate = !colors.isEInk && !performanceMode,
+            )
             .combinedClickable(
                 onClick = {
                     appHaptics.tap()
@@ -103,19 +120,15 @@ fun AuroraCard(
                 resolveAuroraSurfaceColor(colors, AuroraSurfaceLevel.Glass)
             },
         ),
-        border = if (colors.isDark || colors.isEInk) {
+        border = if (selectionSpec.useStrongBorder) {
             BorderStroke(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) {
-                    colors.accent
-                } else {
-                    resolveAuroraBorderColor(colors, emphasized = false)
-                },
+                width = selectionSpec.borderWidthDp.dp,
+                color = colors.accent,
             )
-        } else if (isSelected) {
+        } else if (colors.isDark || colors.isEInk) {
             BorderStroke(
-                width = 2.dp,
-                color = resolveAuroraSelectionBorderColor(colors),
+                width = 1.dp,
+                color = resolveAuroraBorderColor(colors, emphasized = false),
             )
         } else {
             null // Light mode: no border, shadow provides depth
@@ -147,6 +160,14 @@ fun AuroraCard(
                     cardWidthDp = maxWidth.value,
                 )
 
+                val coverClipShape = if (imagePadding > 0.dp) {
+                    RoundedCornerShape(8.dp)
+                } else if (showTextContent) {
+                    RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
+                } else {
+                    RoundedCornerShape(12.dp)
+                }
+
                 if (customCover != null) {
                     customCover()
                 } else {
@@ -156,21 +177,18 @@ fun AuroraCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(
-                                if (imagePadding >
-                                    0.dp
-                                ) {
-                                    RoundedCornerShape(8.dp)
-                                } else if (showTextContent) {
-                                    RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-                                } else {
-                                    RoundedCornerShape(12.dp)
-                                },
-                            ),
+                            .clip(coverClipShape),
                         error = placeholderPainter,
                         fallback = placeholderPainter,
                     )
                 }
+
+                AuroraSelectionCoverScrim(
+                    spec = selectionSpec,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .clip(coverClipShape),
+                )
 
                 // Badge overlay (e.g. Unread count)
                 if (badge != null) {
@@ -183,7 +201,7 @@ fun AuroraCard(
                     }
                 }
 
-                if (topEndBadge != null || menuContent != null) {
+                if (selectionSpec.showCheckmark || topEndBadge != null || menuContent != null) {
                     Column(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -191,7 +209,11 @@ fun AuroraCard(
                         horizontalAlignment = Alignment.End,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        topEndBadge?.invoke()
+                        if (selectionSpec.showCheckmark) {
+                            AuroraSelectionCheckBadge()
+                        } else {
+                            topEndBadge?.invoke()
+                        }
 
                         if (menuContent != null) {
                             Box {

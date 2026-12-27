@@ -32,6 +32,7 @@ import eu.kanade.presentation.library.components.PinnedBadge
 import eu.kanade.presentation.library.components.PinnedSectionHeader
 import eu.kanade.presentation.library.components.containsAtLeastMatches
 import eu.kanade.presentation.library.components.globalSearchItem
+import eu.kanade.presentation.library.components.hasVisibleAuroraLibraryBadge
 import eu.kanade.presentation.library.components.idsToHashSet
 import eu.kanade.presentation.library.components.resolveGlowContourCornerIndicatorState
 import eu.kanade.presentation.library.components.resolveGlowContourLibraryTextSpec
@@ -42,6 +43,7 @@ import eu.kanade.presentation.library.resolveMangaLibraryCardProgressPercent
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
+import eu.kanade.presentation.util.formatRecognizedChapterNumberOrNull
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryItem
 import tachiyomi.domain.entries.manga.model.MangaCover
@@ -164,6 +166,7 @@ fun MangaLibraryAuroraContent(
                     adaptiveMinCellDp = auroraAdaptiveSpec.compactGridAdaptiveMinCellDp,
                     cardStyle = auroraCardStyle,
                     glowDisplayMode = LibraryDisplayMode.CompactGrid,
+                    showUnreadBadge = showUnreadBadge,
                     enabledAuras = enabledAuras,
                     performanceMode = useLargeGridPerformanceMode,
                     state = gridState,
@@ -207,6 +210,7 @@ fun MangaLibraryAuroraContent(
                 adaptiveMinCellDp = auroraAdaptiveSpec.coverOnlyGridAdaptiveMinCellDp,
                 cardStyle = auroraCardStyle,
                 glowDisplayMode = LibraryDisplayMode.CoverOnlyGrid,
+                showUnreadBadge = showUnreadBadge,
                 enabledAuras = enabledAuras,
                 performanceMode = useLargeGridPerformanceMode,
                 state = gridState,
@@ -232,6 +236,7 @@ fun MangaLibraryAuroraContent(
                 adaptiveMinCellDp = auroraAdaptiveSpec.comfortableGridAdaptiveMinCellDp,
                 cardStyle = auroraCardStyle,
                 glowDisplayMode = LibraryDisplayMode.ComfortableGrid,
+                showUnreadBadge = showUnreadBadge,
                 enabledAuras = enabledAuras,
                 performanceMode = useLargeGridPerformanceMode,
                 state = gridState,
@@ -321,14 +326,19 @@ private fun MangaLibraryAuroraList(
             }
             val manga = libraryItem.coverManga ?: targetManga.manga
             val title = if (isSeries) libraryItem.title else manga.displayTitle
-            val subtitle = if (libraryItem.totalChapters > 0) {
-                stringResource(
+            val activeChapterText = formatRecognizedChapterNumberOrNull(targetManga.activeChapterNumber)?.let {
+                stringResource(AYMR.strings.aurora_library_reading_chapter, it)
+            }
+            val subtitle = when {
+                activeChapterText != null && libraryItem.totalChapters > 0 ->
+                    "$activeChapterText · ${libraryItem.readCount}/${libraryItem.totalChapters}"
+                activeChapterText != null -> activeChapterText
+                libraryItem.totalChapters > 0 -> stringResource(
                     AYMR.strings.manga_series_chapters_progress,
                     libraryItem.readCount,
                     libraryItem.totalChapters,
                 )
-            } else {
-                null
+                else -> null
             }
             val visibleUnreadCount = libraryItem.unreadCount.takeIf { showUnreadBadge && it > 0 }
             val hasBadge = libraryItem.downloadCount > 0 ||
@@ -437,6 +447,7 @@ private fun MangaLibraryAuroraList(
                     onLongClick = { onLongClick(libraryItem) },
                     onClickContinueViewing = continueAction,
                     isSelected = selectedIds.contains(libraryItem.id),
+                    isSelectionActive = selectedIds.isNotEmpty(),
                     coverHeightFraction = 0.62f,
                     titleMaxLines = 1,
                 )
@@ -459,6 +470,8 @@ private fun MangaLibraryAuroraList(
                             resolveMangaLibraryCardProgressPercent(
                                 readCount = libraryItem.readCount,
                                 totalCount = libraryItem.totalChapters,
+                                lastPageRead = targetManga.lastReadChapterLastPage,
+                                isActiveUnread = targetManga.activeChapterNumber != null,
                             )
                         } else {
                             null
@@ -471,6 +484,7 @@ private fun MangaLibraryAuroraList(
                         ),
                         isPinned = libraryItem.pinned,
                         isSelected = selectedIds.contains(libraryItem.id),
+                        isSelectionActive = selectedIds.isNotEmpty(),
                         onClick = onItemClick,
                         onLongClick = { onLongClick(libraryItem) },
                         onClickContinueViewing = continueAction,
@@ -500,6 +514,7 @@ private fun MangaLibraryAuroraCardGrid(
     adaptiveMinCellDp: Int,
     cardStyle: AuroraLibraryCardStyle,
     glowDisplayMode: LibraryDisplayMode,
+    showUnreadBadge: Boolean,
     enabledAuras: Set<String> = emptySet(),
     performanceMode: Boolean = false,
     state: LazyGridState,
@@ -551,27 +566,36 @@ private fun MangaLibraryAuroraCardGrid(
             }
             val manga = libraryItem.coverManga ?: targetManga.manga
             val title = if (isSeries) libraryItem.title else manga.displayTitle
-            val subtitle = if (showMetadata && libraryItem.totalChapters > 0) {
-                stringResource(
+            val activeChapterText = formatRecognizedChapterNumberOrNull(targetManga.activeChapterNumber)?.let {
+                stringResource(AYMR.strings.aurora_library_reading_chapter, it)
+            }
+            val subtitle = when {
+                !showMetadata -> null
+                activeChapterText != null -> activeChapterText
+                libraryItem.totalChapters > 0 -> stringResource(
                     AYMR.strings.manga_series_chapters_progress,
                     libraryItem.readCount,
                     libraryItem.totalChapters,
                 )
-            } else {
-                null
+                else -> null
             }
             val seriesHeaderText = if (isSeries) {
                 stringResource(AYMR.strings.manga_series_caption_label)
             } else {
                 null
             }
-            val hasBadge = libraryItem.downloadCount > 0 ||
-                libraryItem.unreadCount > 0 ||
-                libraryItem.isLocal ||
-                libraryItem.sourceLanguage.isNotBlank()
+            val hasBadge = hasVisibleAuroraLibraryBadge(
+                downloadCount = libraryItem.downloadCount,
+                remainingCount = libraryItem.unreadCount,
+                showUnreadBadge = showUnreadBadge,
+                isLocal = libraryItem.isLocal,
+                sourceLanguage = libraryItem.sourceLanguage,
+            )
             val progressPercent = resolveMangaLibraryCardProgressPercent(
                 readCount = libraryItem.readCount,
                 totalCount = libraryItem.totalChapters,
+                lastPageRead = targetManga.lastReadChapterLastPage,
+                isActiveUnread = targetManga.activeChapterNumber != null,
             )
             val cornerIndicatorState = resolveGlowContourCornerIndicatorState(
                 hasContinueAction = onClickContinueReading != null,
@@ -620,6 +644,7 @@ private fun MangaLibraryAuroraCardGrid(
                         {
                             MangaAuroraBadgeGroup(
                                 item = libraryItem,
+                                showUnreadBadge = showUnreadBadge,
                                 glowStyle = true,
                             )
                         }
@@ -651,6 +676,7 @@ private fun MangaLibraryAuroraCardGrid(
                         null
                     },
                     isSelected = selectedIds.contains(libraryItem.id),
+                    isSelectionActive = selectedIds.isNotEmpty(),
 
                     gridColumns = columns,
                 )
@@ -677,6 +703,7 @@ private fun MangaLibraryAuroraCardGrid(
                         {
                             MangaAuroraBadgeGroup(
                                 item = libraryItem,
+                                showUnreadBadge = showUnreadBadge,
                                 glowStyle = false,
                             )
                         }
@@ -708,6 +735,8 @@ private fun MangaLibraryAuroraCardGrid(
                         null
                     },
                     isSelected = selectedIds.contains(libraryItem.id),
+                    isSelectionActive = selectedIds.isNotEmpty(),
+                    performanceMode = performanceMode,
 
                     coverHeightFraction = if (showMetadata) 0.68f else 1f,
                     titleMaxLines = if (showMetadata) 1 else 2,
@@ -721,6 +750,7 @@ private fun MangaLibraryAuroraCardGrid(
 @Composable
 private fun MangaAuroraBadgeGroup(
     item: MangaLibraryItem,
+    showUnreadBadge: Boolean,
     glowStyle: Boolean,
 ) {
     val colors = AuroraTheme.colors
@@ -744,7 +774,7 @@ private fun MangaAuroraBadgeGroup(
                 shape = RoundedCornerShape(4.dp),
             )
         }
-        if (item.unreadCount > 0) {
+        if (showUnreadBadge && item.unreadCount > 0) {
             Badge(
                 text = item.unreadCount.toString(),
                 color = badgeContainerColor,

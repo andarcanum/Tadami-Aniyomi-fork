@@ -8,6 +8,7 @@ import tachiyomi.domain.source.manga.service.MangaSourceManager
 import tachiyomi.domain.source.novel.service.NovelSourceManager
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.InputStream
 
 class BackupFileValidator(
     private val context: Context,
@@ -30,11 +31,95 @@ class BackupFileValidator(
         policy: BackupImportPolicy = BackupImportPolicy.Default,
         expected: BackupContentSummary? = null,
     ): Results {
-        val decoded = try {
-            BackupDecoder(context).decodeDetailed(uri, policy)
+        val isLNReader = try {
+            context.contentResolver.openInputStream(uri)!!.use { rawStream ->
+                openBackupPayloadStream(rawStream).use { payloadStream ->
+                    val isLn = isLNReaderPayload(payloadStream)
+                    if (isLn) {
+                        true
+                    } else {
+                        return StreamingBackupValidator.validateProtobufStream(
+                            input = payloadStream,
+                            policy = policy,
+                            expected = expected,
+                            mangaSourceManager = mangaSourceManager,
+                            animeSourceManager = animeSourceManager,
+                            novelSourceManager = novelSourceManager,
+                            trackerManager = trackerManager,
+                        )
+                    }
+                }
+            }
+        } catch (e: IllegalStateException) {
+            throw e
         } catch (e: Exception) {
             throw IllegalStateException(e)
         }
+
+        if (isLNReader) {
+            return validateViaFullDecode(uri, policy, expected)
+        }
+
+        error("Unreachable")
+    }
+
+    internal fun validateStream(
+        input: InputStream,
+        policy: BackupImportPolicy = BackupImportPolicy.Default,
+        expected: BackupContentSummary? = null,
+    ): Results {
+        return try {
+            openBackupPayloadStream(input).use { payloadStream ->
+                if (isLNReaderPayload(payloadStream)) {
+                    val bytes = payloadStream.readBytes()
+                    val decoded = BackupDecoder(
+                        context = context,
+                        mangaSourceManager = mangaSourceManager,
+                        novelSourceManager = novelSourceManager,
+                        animeSourceManager = animeSourceManager,
+                    ).decodeBytes(bytes, policy)
+                    resultsFromDecoded(decoded, expected)
+                } else {
+                    StreamingBackupValidator.validateProtobufStream(
+                        input = payloadStream,
+                        policy = policy,
+                        expected = expected,
+                        mangaSourceManager = mangaSourceManager,
+                        animeSourceManager = animeSourceManager,
+                        novelSourceManager = novelSourceManager,
+                        trackerManager = trackerManager,
+                    )
+                }
+            }
+        } catch (e: IllegalStateException) {
+            throw e
+        } catch (e: Exception) {
+            throw IllegalStateException(e)
+        }
+    }
+
+    private fun validateViaFullDecode(
+        uri: Uri,
+        policy: BackupImportPolicy,
+        expected: BackupContentSummary?,
+    ): Results {
+        val decoded = try {
+            BackupDecoder(
+                context = context,
+                mangaSourceManager = mangaSourceManager,
+                novelSourceManager = novelSourceManager,
+                animeSourceManager = animeSourceManager,
+            ).decodeDetailed(uri, policy)
+        } catch (e: Exception) {
+            throw IllegalStateException(e)
+        }
+        return resultsFromDecoded(decoded, expected)
+    }
+
+    private fun resultsFromDecoded(
+        decoded: DecodedBackup,
+        expected: BackupContentSummary?,
+    ): Results {
         if (expected != null) {
             val actual = decoded.backup.contentSummary()
             check(actual == expected) {

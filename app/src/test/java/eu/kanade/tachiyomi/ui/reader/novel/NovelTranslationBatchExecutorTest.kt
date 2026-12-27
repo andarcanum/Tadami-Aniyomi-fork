@@ -391,7 +391,7 @@ class NovelTranslationBatchExecutorTest {
             try {
                 fixture.executor.maybePrefetchNextChapterGeminiTranslationOnProgress(30, 100)
                 runCurrent()
-                fixture.host.settings = fixture.host.settings.copy(fontSize = 42)
+                fixture.host.settings = fixture.host.settings.copy(fontSize = 42f)
                 fixture.executor.onChapterBecomingActive(904L)
                 fixture.executor.clearChapterScopedPrefetchState()
                 runCurrent()

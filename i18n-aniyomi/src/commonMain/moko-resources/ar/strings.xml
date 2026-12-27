@@ -1383,6 +1383,8 @@
     <string name="aurora_view_all">عرض الكل</string>
     <string name="aurora_episode_number">الحلقة %s</string>
     <string name="aurora_chapter_number">الفصل %s</string>
+    <string name="aurora_library_reading_chapter">أقرأ %s</string>
+    <string name="aurora_library_watching_episode">أشاهد %s</string>
     <string name="aurora_recently_added">أضيف مؤخراً</string>
     <string name="aurora_more">المزيد</string>
     <string name="aurora_change_nickname">تغيير اللقب</string>

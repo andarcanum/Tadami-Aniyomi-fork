@@ -7,11 +7,14 @@ import coil3.fetch.FetchResult
 import coil3.fetch.Fetcher
 import coil3.fetch.SourceFetchResult
 import coil3.request.Options
+import eu.kanade.tachiyomi.data.download.novel.NovelChapterImageStore
 import eu.kanade.tachiyomi.source.novel.NovelPluginImage
 import eu.kanade.tachiyomi.source.novel.NovelPluginImagePayload
 import eu.kanade.tachiyomi.source.novel.NovelPluginImageResolver
 import kotlinx.coroutines.delay
 import okio.Buffer
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
 import java.io.IOException
 
 internal suspend fun resolveNovelPluginImagePayload(
@@ -33,9 +36,20 @@ class NovelPluginImageFetcher(
     private val data: NovelPluginImage,
     private val options: Options,
     private val imageLoader: ImageLoader,
+    private val downloadedImageStore: Lazy<NovelChapterImageStore?> = lazy { null },
 ) : Fetcher {
 
     override suspend fun fetch(): FetchResult {
+        downloadedImageStore.value?.findByUrl(data.url)?.let { stored ->
+            return SourceFetchResult(
+                source = ImageSource(
+                    file = stored.file.toOkioPath(),
+                    fileSystem = FileSystem.SYSTEM,
+                ),
+                mimeType = stored.mimeType,
+                dataSource = DataSource.DISK,
+            )
+        }
         readPluginImageFromDiskCache(imageLoader, options, data.url)?.let { return it }
         val resolved = resolveNovelPluginImagePayload(data.url)
             ?: throw IOException("Failed to resolve plugin image: ${data.url}")
@@ -52,13 +66,15 @@ class NovelPluginImageFetcher(
         )
     }
 
-    class Factory : Fetcher.Factory<NovelPluginImage> {
+    class Factory(
+        private val downloadedImageStoreLazy: Lazy<NovelChapterImageStore?> = lazy { null },
+    ) : Fetcher.Factory<NovelPluginImage> {
         override fun create(
             data: NovelPluginImage,
             options: Options,
             imageLoader: ImageLoader,
         ): Fetcher {
-            return NovelPluginImageFetcher(data, options, imageLoader)
+            return NovelPluginImageFetcher(data, options, imageLoader, downloadedImageStoreLazy)
         }
     }
 }

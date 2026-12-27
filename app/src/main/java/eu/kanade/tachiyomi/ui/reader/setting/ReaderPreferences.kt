@@ -6,6 +6,7 @@ import dev.icerock.moko.resources.StringResource
 import eu.kanade.tachiyomi.ui.reader.viewer.navigation.CUSTOM_TAP_ZONES_DEFAULT
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.core.common.preference.getEnum
 import tachiyomi.i18n.MR
 
@@ -237,6 +238,8 @@ class ReaderPreferences(
 
     fun denoise() = preferenceStore.getInt("pref_denoise", 0)
 
+    fun deband() = preferenceStore.getInt("pref_reader_deband", 0)
+
     fun binarization() = preferenceStore.getInt("pref_binarization", 0)
 
     fun paperWhitePoint() = preferenceStore.getInt("pref_paper_white_point", 0)
@@ -303,6 +306,88 @@ class ReaderPreferences(
     fun invertedColors() = preferenceStore.getBoolean("pref_inverted_colors", false)
 
     fun smartInvertColors() = preferenceStore.getBoolean("pref_smart_invert_colors", true)
+
+    fun colorVibrance() = preferenceStore.getInt("pref_reader_color_vibrance", 0)
+
+    fun colorWarmth() = preferenceStore.getInt("pref_reader_color_warmth", 0)
+
+    fun colorProtectSkin() = preferenceStore.getBoolean("pref_reader_color_protect_skin", true)
+
+    fun colorDither() = preferenceStore.getBoolean("pref_reader_color_dither", true)
+
+    fun colorOverrides() = preferenceStore.getString("pref_reader_color_overrides", "")
+
+    fun autoLevelsEnabled() = preferenceStore.getBoolean("pref_reader_auto_levels", false)
+
+    fun autoLevelsStrength() = preferenceStore.getInt("pref_reader_auto_levels_strength", 50)
+
+    fun autoMonoDetect() = preferenceStore.getBoolean("pref_reader_auto_mono_detect", false)
+
+    fun wideColorGamut() = preferenceStore.getBoolean("pref_reader_wide_color_gamut", false)
+
+    fun lutLibrary() = preferenceStore.getString("pref_reader_lut_library", "")
+
+    fun lutId() = preferenceStore.getString("pref_reader_lut_id", "")
+
+    fun lutStrength() = preferenceStore.getInt("pref_reader_lut_strength", 100)
+
+    fun globalColorTheme(): ReaderColorTheme = ReaderColorTheme(
+        vibrance = colorVibrance().get(),
+        warmth = colorWarmth().get(),
+        protect = colorProtectSkin().get(),
+    ).normalized()
+
+    fun globalVisualProfile(): ReaderVisualProfile = ReaderVisualProfile(
+        vibrance = colorVibrance().get(),
+        warmth = colorWarmth().get(),
+        protect = colorProtectSkin().get(),
+        whitePoint = paperWhitePoint().get(),
+        gamma = paperGammaContrast().get(),
+        blackPoint = paperBlackPoint().get(),
+        sharpening = sharpening().get(),
+        denoise = denoise().get(),
+        deband = deband().get(),
+        binarization = binarization().get(),
+        grayscale = grayscale().get(),
+        invertedColors = invertedColors().get(),
+        smartInvertColors = smartInvertColors().get(),
+        customBrightness = customBrightness().get(),
+        customBrightnessValue = customBrightnessValue().get(),
+        colorFilter = colorFilter().get(),
+        colorFilterValue = colorFilterValue().get(),
+        colorFilterMode = colorFilterMode().get(),
+        lutId = lutId().get(),
+        lutStrength = lutStrength().get(),
+    )
+
+    fun effectiveVisualProfile(mangaId: Long?): ReaderVisualProfile {
+        return ReaderColorOverrides.resolveEffectiveProfile(
+            global = globalVisualProfile(),
+            overrides = ReaderColorOverrides.decode(colorOverrides().get()),
+            mangaId = mangaId,
+        )
+    }
+
+    fun getColorOverride(mangaId: Long?): ReaderColorTheme? {
+        if (mangaId == null) return null
+        return ReaderColorOverrides.decode(colorOverrides().get())[mangaId]
+    }
+
+    fun effectiveColorTheme(mangaId: Long?): ReaderColorTheme {
+        return ReaderColorOverrides.resolveEffective(
+            global = globalColorTheme(),
+            overrides = ReaderColorOverrides.decode(colorOverrides().get()),
+            mangaId = mangaId,
+        )
+    }
+
+    fun setColorOverride(mangaId: Long, theme: ReaderColorTheme) {
+        colorOverrides().getAndSet { raw -> ReaderColorOverrides.put(raw, mangaId, theme) }
+    }
+
+    fun removeColorOverride(mangaId: Long) {
+        colorOverrides().getAndSet { raw -> ReaderColorOverrides.remove(raw, mangaId) }
+    }
 
     // endregion
 

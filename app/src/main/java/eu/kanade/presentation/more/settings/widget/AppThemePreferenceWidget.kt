@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,11 +58,14 @@ import eu.kanade.presentation.more.settings.SettingsUiStyle
 import eu.kanade.presentation.more.settings.screen.isThemePreviewUnlocked
 import eu.kanade.presentation.more.settings.screen.visibleUnlockablesForTreasuryPreview
 import eu.kanade.presentation.more.settings.settingsTitleColor
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterAct
 import eu.kanade.presentation.theme.TachiyomiTheme
 import eu.kanade.tachiyomi.util.system.DeviceUtil
 import eu.kanade.tachiyomi.util.system.isDynamicColorAvailable
 import tachiyomi.core.common.preference.InMemoryPreferenceStore
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.LocalAppHaptics
@@ -105,6 +110,8 @@ private fun AppThemesList(
 ) {
     val context = LocalContext.current
     val isAurora = LocalSettingsUiStyle.current == SettingsUiStyle.Aurora
+    val winterState = LocalWinterSeasonState.current
+    val isWinterInSeason = winterState.act != WinterAct.OFF
 
     val uiPreferences = remember { Injekt.get<UiPreferences>() }
     val debugBypassLocks by uiPreferences.debugBypassTreasuryLocks().collectAsStateWithLifecycle()
@@ -118,18 +125,20 @@ private fun AppThemesList(
         unlockableManager.observeUnlockedUnlockables()
     }.collectAsStateWithLifecycle(initialValue = unlockableManager.getUnlockedUnlockables())
 
-    val appThemes = remember(userProfile, debugBypassLocks, rawUnlockedUnlockables) {
+    val appThemes = remember(userProfile, debugBypassLocks, rawUnlockedUnlockables, winterState, currentTheme) {
         val unlockedThemes = userProfile?.unlockedThemes?.toSet() ?: emptySet()
         val unlockedUnlockables = visibleUnlockablesForTreasuryPreview(
             debugBypassLocks = debugBypassLocks,
             unlockedUnlockables = rawUnlockedUnlockables,
         )
+        val allowWinterHearth = winterState.isThemeAvailable() || currentTheme == AppTheme.WINTER_HEARTH
 
         AppTheme.entries
             .filterNot {
                 it.titleRes == null ||
                     it == AppTheme.AURORA ||
                     (it == AppTheme.MONET && !DeviceUtil.isDynamicColorAvailable) ||
+                    (it == AppTheme.WINTER_HEARTH && !allowWinterHearth) ||
                     (
                         it.isHidden &&
                             !unlockedThemes.contains(it.name) &&
@@ -138,7 +147,16 @@ private fun AppThemesList(
             }
     }
 
+    val listState = rememberLazyListState()
+    LaunchedEffect(currentTheme, appThemes) {
+        val index = appThemes.indexOf(currentTheme)
+        if (index >= 0) {
+            listState.scrollToItem((index - 1).coerceAtLeast(0))
+        }
+    }
+
     LazyRow(
+        state = listState,
         contentPadding = PaddingValues(horizontal = PrefsHorizontalPadding),
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
     ) {
@@ -184,6 +202,27 @@ private fun AppThemesList(
                     style = MaterialTheme.typography.bodyMedium,
                     color = settingsTitleColor(),
                 )
+
+                if (isWinterInSeason) {
+                    // Reserve uniform row height across all theme tiles so scrolling to WINTER_HEARTH never jumps.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(18.dp)
+                            .padding(top = 2.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (appTheme == AppTheme.WINTER_HEARTH) {
+                            Text(
+                                text = stringResource(AYMR.strings.pref_seasonal_winter_title),
+                                textAlign = TextAlign.Center,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             }
         }
     }

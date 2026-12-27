@@ -65,6 +65,7 @@ data class BackupOptions(
             extensionRepoSettings ||
             customButton ||
             sourceSettings ||
+            extensions ||
             achievements ||
             stats ||
             reelsFavorites ||

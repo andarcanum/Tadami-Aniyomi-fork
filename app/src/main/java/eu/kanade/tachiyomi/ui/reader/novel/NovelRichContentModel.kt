@@ -12,6 +12,24 @@ enum class NovelRichBlockTextAlign {
     RIGHT,
 }
 
+enum class NovelRichListKind {
+    UNORDERED,
+    ORDERED,
+    DEFINITION_TERM,
+    DEFINITION_DESCRIPTION,
+}
+
+data class NovelRichTableCell(
+    val segments: List<NovelRichTextSegment>,
+    val isHeader: Boolean = false,
+    val textAlign: NovelRichBlockTextAlign? = null,
+)
+
+data class NovelRichTableRow(
+    val cells: List<NovelRichTableCell>,
+    val isHeaderRow: Boolean = false,
+)
+
 sealed interface NovelRichContentBlock {
     data class Paragraph(
         val segments: List<NovelRichTextSegment>,
@@ -33,6 +51,41 @@ sealed interface NovelRichContentBlock {
     data class BlockQuote(
         val segments: List<NovelRichTextSegment>,
         val textAlign: NovelRichBlockTextAlign? = null,
+        val depth: Int = 1,
+        override val anchor: NovelBlockAnchor? = null,
+        override val bookRange: NovelBookSourceRange? = null,
+    ) : NovelRichContentBlock
+
+    data class ListItem(
+        val segments: List<NovelRichTextSegment>,
+        val kind: NovelRichListKind = NovelRichListKind.UNORDERED,
+        val depth: Int = 0,
+        val marker: String? = null,
+        val textAlign: NovelRichBlockTextAlign? = null,
+        override val anchor: NovelBlockAnchor? = null,
+        override val bookRange: NovelBookSourceRange? = null,
+    ) : NovelRichContentBlock
+
+    data class Callout(
+        val segments: List<NovelRichTextSegment>,
+        val title: String? = null,
+        val borderColorCss: String? = null,
+        val backgroundColorCss: String? = null,
+        val textAlign: NovelRichBlockTextAlign? = null,
+        override val anchor: NovelBlockAnchor? = null,
+        override val bookRange: NovelBookSourceRange? = null,
+    ) : NovelRichContentBlock
+
+    data class CodeBlock(
+        val code: String,
+        val language: String? = null,
+        override val anchor: NovelBlockAnchor? = null,
+        override val bookRange: NovelBookSourceRange? = null,
+    ) : NovelRichContentBlock
+
+    data class Table(
+        val rows: List<NovelRichTableRow>,
+        val caption: String? = null,
         override val anchor: NovelBlockAnchor? = null,
         override val bookRange: NovelBookSourceRange? = null,
     ) : NovelRichContentBlock
@@ -45,6 +98,9 @@ sealed interface NovelRichContentBlock {
     data class Image(
         val url: String,
         val alt: String? = null,
+        val caption: List<NovelRichTextSegment> = emptyList(),
+        val widthPx: Int? = null,
+        val heightPx: Int? = null,
         override val anchor: NovelBlockAnchor? = null,
         override val bookRange: NovelBookSourceRange? = null,
     ) : NovelRichContentBlock
@@ -66,6 +122,10 @@ sealed interface NovelRichContentBlock {
         is Paragraph -> copy(anchor = anchor)
         is Heading -> copy(anchor = anchor)
         is BlockQuote -> copy(anchor = anchor)
+        is ListItem -> copy(anchor = anchor)
+        is Callout -> copy(anchor = anchor)
+        is CodeBlock -> copy(anchor = anchor)
+        is Table -> copy(anchor = anchor)
         is HorizontalRule -> copy(anchor = anchor)
         is Image -> copy(anchor = anchor)
     }
@@ -75,6 +135,10 @@ sealed interface NovelRichContentBlock {
         is Paragraph -> copy(bookRange = range)
         is Heading -> copy(bookRange = range)
         is BlockQuote -> copy(bookRange = range)
+        is ListItem -> copy(bookRange = range)
+        is Callout -> copy(bookRange = range)
+        is CodeBlock -> copy(bookRange = range)
+        is Table -> copy(bookRange = range)
         is HorizontalRule -> copy(bookRange = range)
         is Image -> copy(bookRange = range)
     }
@@ -134,6 +198,11 @@ data class NovelRichTextStyle(
     val italic: Boolean = false,
     val underline: Boolean = false,
     val strikeThrough: Boolean = false,
+    val monospace: Boolean = false,
+    val superscript: Boolean = false,
+    val subscript: Boolean = false,
+    val small: Boolean = false,
+    val mark: Boolean = false,
     val colorCss: String? = null,
     val backgroundColorCss: String? = null,
 )

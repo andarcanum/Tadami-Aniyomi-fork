@@ -29,4 +29,12 @@ class CloudflareManualSolveRegistryTest {
         CloudflareManualSolveRegistry.isPending("a.example") shouldBe true
         CloudflareManualSolveRegistry.isPending("b.example") shouldBe false
     }
+
+    @Test
+    fun `host matching is case insensitive`() {
+        CloudflareManualSolveRegistry.request("MangaFire.TO")
+
+        CloudflareManualSolveRegistry.isPending("mangafire.to") shouldBe true
+        CloudflareManualSolveRegistry.isPending("MANGAFIRE.TO") shouldBe true
+    }
 }

@@ -141,6 +141,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import logcat.LogPriority
 import logcat.logcat
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tachiyomi.core.common.preference.TriState
@@ -2344,10 +2345,24 @@ internal suspend fun resolveNovelEntryWebUrl(
 
     rawUrl.toHttpUrlOrNull()?.let { return it.toString() }
 
-    val sourceResolved = (source as? NovelWebUrlSource)
-        ?.getNovelWebUrl(rawUrl)
-        ?.trim()
-        .orEmpty()
+    val sourceResolved = try {
+        (source as? NovelWebUrlSource)
+            ?.getNovelWebUrl(rawUrl)
+            ?.trim()
+            .orEmpty()
+    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        logcat(tag = "NovelScreen", priority = LogPriority.ERROR) {
+            "Failed to resolve novel web URL: ${e.stackTraceToString()}"
+        }
+        ""
+    } catch (e: LinkageError) {
+        logcat(tag = "NovelScreen", priority = LogPriority.ERROR) {
+            "Incompatible extension in getNovelWebUrl: ${e.stackTraceToString()}"
+        }
+        ""
+    }
     sourceResolved.toHttpUrlOrNull()?.let { return it.toString() }
 
     val fallbackSiteUrl = (source as? NovelSiteSource)?.siteUrl?.trim().orEmpty()

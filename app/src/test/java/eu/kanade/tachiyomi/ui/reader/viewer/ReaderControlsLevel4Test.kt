@@ -121,18 +121,31 @@ class ReaderControlsLevel4Test {
     }
 
     @Test
-    fun `auto scroll step speed clamps strictly within 1 to 100`() {
+    fun `auto scroll step speed clamps strictly within 1 to 200`() {
         assertEquals(60, AutoScrollControlLogic.stepSpeed(50, +10))
         assertEquals(40, AutoScrollControlLogic.stepSpeed(50, -10))
         assertEquals(1, AutoScrollControlLogic.stepSpeed(5, -10))
-        assertEquals(100, AutoScrollControlLogic.stepSpeed(95, +10))
+        assertEquals(105, AutoScrollControlLogic.stepSpeed(95, +10))
+        assertEquals(200, AutoScrollControlLogic.stepSpeed(195, +10))
     }
 
     @Test
     fun `auto scroll compact badge formats pager seconds and webtoon percent`() {
         assertEquals("10.0s", AutoScrollControlLogic.formatCompactBadge(1, isPagerMode = true))
         assertEquals("2.1s", AutoScrollControlLogic.formatCompactBadge(100, isPagerMode = true))
+        assertEquals("0.5s", AutoScrollControlLogic.formatCompactBadge(200, isPagerMode = true))
         assertEquals("50%", AutoScrollControlLogic.formatCompactBadge(50, isPagerMode = false))
+        assertEquals("200%", AutoScrollControlLogic.formatCompactBadge(200, isPagerMode = false))
+    }
+
+    @Test
+    fun `webtoon auto scroll extends above 100 and scales on high density screens`() {
+        val base100 = AutoScrollControlLogic.webtoonSpeedPxPerSecond(100, density = 2.75f)
+        val turbo200 = AutoScrollControlLogic.webtoonSpeedPxPerSecond(200, density = 2.75f)
+        val highDpi200 = AutoScrollControlLogic.webtoonSpeedPxPerSecond(200, density = 3.5f)
+        assertEquals(600f, base100, 0.5f)
+        assertEquals(1800f, turbo200, 0.5f)
+        assertEquals(true, highDpi200 > turbo200)
     }
 
     @Test

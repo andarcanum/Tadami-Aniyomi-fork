@@ -68,6 +68,15 @@ class NovelJsSource internal constructor(
     private val chapterRequestDelay: suspend (Long) -> Unit = { delayMs ->
         if (delayMs > 0L) delay(delayMs)
     },
+    private val pollSleep: (Long) -> Unit = { delayMs ->
+        if (delayMs > 0L) {
+            try {
+                Thread.sleep(delayMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+    },
 ) : NovelHttpSource,
     NovelCatalogueSource,
     NovelSiteSource,
@@ -855,63 +864,62 @@ class NovelJsSource internal constructor(
         val instance = runtimeFactory.create(plugin.id)
         val wrappedScript = scriptBuilder.wrap(script, plugin.id)
         instance.evaluate(wrappedScript, "${plugin.id}.js")
-        val settingsPayload = resolveSettingsPayload(instance)
-        if (!settingsPayload.isNullOrBlank()) {
-            settingsSchema = settingsBridge.parseSettingsSchema(settingsPayload)
-            settingsBridge.loadSettingsSchema(settingsPayload)
-        }
+
+        val capabilitiesPayload = instance.evaluate(
+            """
+            (function() {
+                var p = (typeof __plugin !== 'undefined' && __plugin) ? __plugin : {};
+                var settingsPayload = null;
+                try {
+                    if (typeof p.pluginSettings === 'object' && p.pluginSettings != null) {
+                        var objectPayload = JSON.stringify(p.pluginSettings || {});
+                        if (objectPayload && objectPayload !== '{}') settingsPayload = objectPayload;
+                    }
+                    if (settingsPayload == null && Array.isArray(p && p.settings)) {
+                        var arrayPayload = JSON.stringify(p.settings || []);
+                        if (arrayPayload && arrayPayload !== '[]') settingsPayload = arrayPayload;
+                    }
+                } catch (e) {}
+                return JSON.stringify({
+                    settingsPayload: settingsPayload,
+                    hasLatestNovels: typeof p.latestNovels === 'function',
+                    hasLatestUpdates: typeof p.latestUpdates === 'function',
+                    hasParsePage: typeof p.parsePage === 'function',
+                    hasResolveUrl: typeof p.resolveUrl === 'function',
+                    hasFetchImage: typeof p.fetchImage === 'function',
+                    hasRelatedNovels: typeof p.relatedNovels === 'function'
+                });
+            })();
+            """.trimIndent(),
+            "novel-plugin-capabilities.js",
+        ) as? String
+
+        settingsBridge.clearSettingsSchema()
+        settingsSchema = emptyList()
+        val parsedCapabilities = runCatching {
+            json.decodeFromString<RuntimeCapabilitiesPayload>(capabilitiesPayload.orEmpty())
+        }.getOrNull()
+        parsedCapabilities?.settingsPayload
+            ?.takeIf { it.isNotBlank() && it != "null" && it != "{}" && it != "[]" }
+            ?.let { settingsPayload ->
+                settingsSchema = settingsBridge.parseSettingsSchema(settingsPayload)
+                settingsBridge.loadSettingsSchema(settingsPayload)
+            }
         val hasSettings = settingsSchema.isNotEmpty()
-        val hasLatestNovels = (instance.evaluate("typeof __plugin.latestNovels === \"function\"") as? Boolean) == true
-        val hasLatestUpdates = (instance.evaluate("typeof __plugin.latestUpdates === \"function\"") as? Boolean) == true
         capabilities = NovelPluginCapabilities(
-            hasParsePage = (instance.evaluate("typeof __plugin.parsePage === \"function\"") as? Boolean) == true,
-            hasResolveUrl = (instance.evaluate("typeof __plugin.resolveUrl === \"function\"") as? Boolean) == true,
-            hasFetchImage = (instance.evaluate("typeof __plugin.fetchImage === \"function\"") as? Boolean) == true,
+            hasParsePage = parsedCapabilities?.hasParsePage == true,
+            hasResolveUrl = parsedCapabilities?.hasResolveUrl == true,
+            hasFetchImage = parsedCapabilities?.hasFetchImage == true,
             latestListingMethod = when {
-                hasLatestNovels -> "latestNovels"
-                hasLatestUpdates -> "latestUpdates"
+                parsedCapabilities?.hasLatestNovels == true -> "latestNovels"
+                parsedCapabilities?.hasLatestUpdates == true -> "latestUpdates"
                 else -> null
             },
             hasPluginSettings = hasSettings,
-            hasRelatedNovels = (
-                instance.evaluate(
-                    "typeof __plugin.relatedNovels === \"function\"",
-                ) as? Boolean
-                ) == true,
+            hasRelatedNovels = parsedCapabilities?.hasRelatedNovels == true,
         )
         runtime = instance
         return instance
-    }
-
-    private fun resolveSettingsPayload(instance: NovelJsRuntime): String? {
-        settingsBridge.clearSettingsSchema()
-        settingsSchema = emptyList()
-
-        val hasPluginSettingsObject =
-            (
-                instance.evaluate(
-                    "typeof __plugin.pluginSettings === \"object\" && __plugin.pluginSettings != null",
-                ) as? Boolean
-                ) ==
-                true
-        if (hasPluginSettingsObject) {
-            val objectPayload = instance.evaluate(
-                "JSON.stringify(__plugin.pluginSettings || {})",
-                "novel-plugin-settings-object.js",
-            ) as? String
-            if (!objectPayload.isNullOrBlank() && objectPayload != "null" && objectPayload != "{}") {
-                return objectPayload
-            }
-        }
-
-        val hasLegacySettings = (instance.evaluate("Array.isArray(__plugin && __plugin.settings)") as? Boolean) == true
-        if (!hasLegacySettings) return null
-
-        val arrayPayload = instance.evaluate(
-            "JSON.stringify(__plugin.settings || [])",
-            "novel-plugin-settings.js",
-        ) as? String
-        return arrayPayload.takeUnless { it.isNullOrBlank() || it == "null" || it == "[]" }
     }
 
     /**
@@ -981,8 +989,10 @@ class NovelJsSource internal constructor(
             )
             return result as? String ?: ""
         }
-        val pollSleepMs = 10L
-        val maxCycles = ((timeoutMs + pollSleepMs - 1L) / pollSleepMs).toInt().coerceIn(1, 3_000)
+        val maxCycles = (
+            FAST_POLL_SPIN_CYCLES +
+                ((timeoutMs + POLL_BACKOFF_MAX_MS - 1L) / POLL_BACKOFF_MAX_MS).toInt()
+            ).coerceIn(1, 3_000)
         return callPluginPolling(runtime, functionName, maxCycles = maxCycles, args = args.asList())
     }
 
@@ -1020,41 +1030,44 @@ class NovelJsSource internal constructor(
         )
 
         var cycles = 0
+        var completion: PluginCallPollingResult? = null
         while (cycles < maxCycles) {
-            val done = runtime.evaluate(
+            val pollPayload = runtime.evaluate(
                 """
                 (function() {
-                    if (typeof __drainJobs === 'function') __drainJobs(1000);
-                    return !!globalThis.__d_$token;
+                    try { if (typeof __drainJobs === 'function') __drainJobs(1000); } catch (e) {}
+                    var done = !!globalThis.__d_$token;
+                    if (!done) return '{"done":false}';
+                    var err = globalThis.__e_$token == null ? null : String(globalThis.__e_$token);
+                    var res = globalThis.__r_$token == null ? null : String(globalThis.__r_$token);
+                    try {
+                        delete globalThis.__r_$token;
+                        delete globalThis.__e_$token;
+                        delete globalThis.__d_$token;
+                    } catch (e) {}
+                    return JSON.stringify({ done: true, error: err, result: res });
                 })();
                 """.trimIndent(),
-                "novel-plugin-drain-check.js",
-            ) as? Boolean ?: false
-            if (done) break
+                "novel-plugin-poll.js",
+            ) as? String
+            val parsed = pollPayload?.let { payload ->
+                runCatching { json.decodeFromString<PluginCallPollingResult>(payload) }.getOrNull()
+            }
+            if (parsed?.done == true) {
+                completion = parsed
+                break
+            }
             cycles++
-            if (cycles < maxCycles && cycles >= FAST_POLL_SPIN_CYCLES) {
-                Thread.sleep(10L)
+            if (cycles < maxCycles) {
+                val sleepMs = adaptivePollBackoffMs(cycles)
+                if (sleepMs > 0L) {
+                    pollSleep(sleepMs)
+                }
             }
         }
 
-        val error = runtime.evaluate(
-            "globalThis.__e_$token == null ? null : String(globalThis.__e_$token)",
-            "novel-plugin-error-read.js",
-        ) as? String
-        val result = runtime.evaluate(
-            "globalThis.__r_$token == null ? null : String(globalThis.__r_$token)",
-            "novel-plugin-result-read.js",
-        ) as? String
-
-        runtime.evaluate(
-            """
-            delete globalThis.__r_$token;
-            delete globalThis.__e_$token;
-            delete globalThis.__d_$token;
-            """.trimIndent(),
-            "novel-plugin-result-cleanup.js",
-        )
-
+        val error = completion?.error
+        val result = completion?.result
         if (!error.isNullOrEmpty() && error != "null") {
             throw RuntimeException("Plugin error in $functionName: $error")
         }
@@ -1918,8 +1931,20 @@ class NovelJsSource internal constructor(
 
     @Serializable
     private data class PluginCallPollingResult(
+        val done: Boolean = false,
         val error: String? = null,
         val result: String? = null,
+    )
+
+    @Serializable
+    private data class RuntimeCapabilitiesPayload(
+        val settingsPayload: String? = null,
+        val hasLatestNovels: Boolean = false,
+        val hasLatestUpdates: Boolean = false,
+        val hasParsePage: Boolean = false,
+        val hasResolveUrl: Boolean = false,
+        val hasFetchImage: Boolean = false,
+        val hasRelatedNovels: Boolean = false,
     )
 
     companion object {
@@ -1928,6 +1953,7 @@ class NovelJsSource internal constructor(
         private const val PARSE_NOVEL_TIMEOUT_MS = 30_000L
         private const val PARSE_NOVEL_CACHE_MAX_ENTRIES = 24
         private const val FAST_POLL_SPIN_CYCLES = 8
+        private const val POLL_BACKOFF_MAX_MS = 15L
         private const val JAOMIX_PARSE_PAGE_MAX_ATTEMPTS = 9
     }
 
@@ -2317,3 +2343,16 @@ internal fun decodePluginImageRequestHeaders(payload: String?): Map<String, Stri
         }
     }
 }
+
+internal fun adaptivePollBackoffMs(cycles: Int): Long {
+    if (cycles < NOVEL_POLL_FAST_SPIN_CYCLES) return 0L
+    val exponent = (cycles - NOVEL_POLL_FAST_SPIN_CYCLES).coerceIn(0, 3)
+    return minOf(
+        NOVEL_POLL_BACKOFF_MAX_MS,
+        NOVEL_POLL_BACKOFF_BASE_MS shl exponent,
+    )
+}
+
+internal const val NOVEL_POLL_FAST_SPIN_CYCLES = 8
+internal const val NOVEL_POLL_BACKOFF_MAX_MS = 15L
+private const val NOVEL_POLL_BACKOFF_BASE_MS = 2L

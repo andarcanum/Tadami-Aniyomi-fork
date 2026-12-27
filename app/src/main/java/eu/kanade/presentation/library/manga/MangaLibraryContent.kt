@@ -20,6 +20,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.presentation.library.components.LibraryTabs
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterPullToRefreshChime
+import eu.kanade.presentation.seasonal.winter.isWinterChimeActive
+import eu.kanade.presentation.theme.LocalIsEInkMode
 import eu.kanade.tachiyomi.ui.library.manga.MangaLibraryItem
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -66,6 +70,8 @@ fun MangaLibraryContent(
         val pagerState = rememberPagerState(coercedCurrentPage) { categories.size }
 
         val scope = rememberCoroutineScope()
+        val winterState = LocalWinterSeasonState.current
+        val isEInk = LocalIsEInkMode.current
         var isRefreshing by remember(pagerState.currentPage) { mutableStateOf(false) }
 
         // B2 (port of the Aurora tab sync): keep the pager in agreement with the persisted model
@@ -128,6 +134,16 @@ fun MangaLibraryContent(
                 }
             },
             enabled = notSelectionMode,
+            indicator = if (isWinterChimeActive(winterState, isEInk)) {
+                { state, refreshing ->
+                    WinterPullToRefreshChime(
+                        state = state,
+                        isRefreshing = refreshing,
+                    )
+                }
+            } else {
+                null
+            },
         ) {
             Box(Modifier.fillMaxSize()) {
                 eu.kanade.presentation.easteregg.crystal.CrystalBackgroundOverlay(

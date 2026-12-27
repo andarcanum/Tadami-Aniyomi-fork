@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.reels.components
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -331,10 +333,12 @@ internal fun ReelsScrubPreviewOverlay(
     fineScrubEnabled: Boolean,
     bottomAnchorPadding: Dp,
     modifier: Modifier = Modifier,
+    progressProvider: (() -> Float)? = null,
 ) {
     val auroraColors = AuroraTheme.colors
+    val isEInk = auroraColors.isEInk
     val accent = auroraColors.accent
-    val currentFraction = scrubState.progress.coerceIn(0f, 1f)
+    val currentFraction = (progressProvider?.invoke() ?: scrubState.progress).coerceIn(0f, 1f)
     val safeDuration = durationSec.coerceAtLeast(0f)
     val currentSecFloat = currentFraction * safeDuration
     val totalSec = safeDuration.roundToInt()
@@ -343,8 +347,8 @@ internal fun ReelsScrubPreviewOverlay(
 
     AnimatedVisibility(
         visible = scrubState.isActive,
-        enter = fadeIn() + scaleIn(initialScale = 0.94f),
-        exit = fadeOut() + scaleOut(targetScale = 0.94f),
+        enter = if (isEInk) EnterTransition.None else fadeIn() + scaleIn(initialScale = 0.94f),
+        exit = if (isEInk) ExitTransition.None else fadeOut() + scaleOut(targetScale = 0.94f),
         modifier = modifier.fillMaxSize(),
     ) {
         BoxWithConstraints(
@@ -372,7 +376,7 @@ internal fun ReelsScrubPreviewOverlay(
                 bottomAnchorPadding
             }
 
-            if (scrubState.isFineMode && isLandscape) {
+            if (scrubState.isFineMode) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -392,11 +396,13 @@ internal fun ReelsScrubPreviewOverlay(
                         totalText = formatScrubSeconds(totalSec),
                         deltaSec = deltaSec,
                         badgeText = stringResource(MR.strings.reels_scrub_fine_mode),
-                        cardWidth = 196.dp,
-                        thumbHeight = 108.dp,
+                        cardWidth = if (isLandscape) 196.dp else 172.dp,
+                        thumbHeight = if (isLandscape) 108.dp else 96.dp,
                         accent = accent,
-                        isEInk = auroraColors.isEInk,
-                        eInkCardBg = auroraColors.cardBackground,
+                        isEInk = isEInk,
+                        eInkCardBg = auroraColors.surface,
+                        eInkTextColor = auroraColors.textPrimary,
+                        eInkSecondaryTextColor = auroraColors.textSecondary,
                     )
 
                     ReelsFineFilmstripRuler(
@@ -410,6 +416,10 @@ internal fun ReelsScrubPreviewOverlay(
                             ).coerceAtLeast(3f),
                         frames = filmstripFrames,
                         accent = accent,
+                        isEInk = isEInk,
+                        eInkSurface = auroraColors.surface,
+                        eInkTextColor = auroraColors.textPrimary,
+                        rulerHeight = if (isLandscape) 54.dp else 48.dp,
                     )
                 }
             } else {
@@ -436,7 +446,13 @@ internal fun ReelsScrubPreviewOverlay(
                         .width(3.dp)
                         .height(pinHeightDp)
                         .clip(CircleShape)
-                        .background(Brush.verticalGradient(listOf(accent, Color.White))),
+                        .background(
+                            if (isEInk) {
+                                Brush.verticalGradient(listOf(auroraColors.textPrimary, auroraColors.textPrimary))
+                            } else {
+                                Brush.verticalGradient(listOf(accent, Color.White))
+                            },
+                        ),
                 )
 
                 Box(
@@ -458,7 +474,7 @@ internal fun ReelsScrubPreviewOverlay(
                         timeText = formatScrubSeconds(currentSec),
                         totalText = formatScrubSeconds(totalSec),
                         deltaSec = deltaSec,
-                        badgeText = if (isLandscape && fineScrubEnabled) {
+                        badgeText = if (fineScrubEnabled) {
                             stringResource(MR.strings.reels_scrub_pull_up_hint)
                         } else {
                             null
@@ -466,16 +482,18 @@ internal fun ReelsScrubPreviewOverlay(
                         cardWidth = cardWidthDp,
                         thumbHeight = thumbHeightDp,
                         accent = accent,
-                        isEInk = auroraColors.isEInk,
-                        eInkCardBg = auroraColors.cardBackground,
+                        isEInk = isEInk,
+                        eInkCardBg = auroraColors.surface,
+                        eInkTextColor = auroraColors.textPrimary,
+                        eInkSecondaryTextColor = auroraColors.textSecondary,
                     )
                 }
             }
 
             AnimatedVisibility(
                 visible = showStandaloneTrack,
-                enter = fadeIn() + slideInVertically { it / 2 },
-                exit = fadeOut() + slideOutVertically { it / 2 },
+                enter = if (isEInk) EnterTransition.None else fadeIn() + slideInVertically { it / 2 },
+                exit = if (isEInk) ExitTransition.None else fadeOut() + slideOutVertically { it / 2 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
@@ -532,13 +550,19 @@ private fun ScrubThumbnailCard(
     accent: Color,
     isEInk: Boolean,
     eInkCardBg: Color,
+    eInkTextColor: Color,
+    eInkSecondaryTextColor: Color,
 ) {
     Column(
         modifier = Modifier
             .width(cardWidth)
             .clip(RoundedCornerShape(14.dp))
             .background(if (isEInk) eInkCardBg else Color(0xFF0E131E).copy(alpha = 0.94f))
-            .border(1.2.dp, accent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+            .border(
+                width = if (isEInk) 1.5.dp else 1.2.dp,
+                color = if (isEInk) eInkTextColor else accent.copy(alpha = 0.65f),
+                shape = RoundedCornerShape(14.dp),
+            )
             .padding(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -549,7 +573,11 @@ private fun ScrubThumbnailCard(
                 .height(thumbHeight)
                 .clip(RoundedCornerShape(9.dp))
                 .background(Color.Black)
-                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(9.dp)),
+                .border(
+                    width = 1.dp,
+                    color = if (isEInk) eInkTextColor else Color.White.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(9.dp),
+                ),
             contentAlignment = Alignment.Center,
         ) {
             if (previewFrame != null) {
@@ -571,18 +599,25 @@ private fun ScrubThumbnailCard(
             }
 
             if (deltaSec != 0) {
-                val deltaLabel = if (deltaSec > 0) "+${deltaSec}s" else "${deltaSec}s"
+                val deltaLabel = formatDeltaSeconds(deltaSec)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(5.dp)
                         .clip(RoundedCornerShape(6.dp))
-                        .background(Color.Black.copy(alpha = 0.72f))
+                        .background(if (isEInk) eInkCardBg else Color.Black.copy(alpha = 0.72f))
+                        .then(
+                            if (isEInk) {
+                                Modifier.border(1.dp, eInkTextColor, RoundedCornerShape(6.dp))
+                            } else {
+                                Modifier
+                            },
+                        )
                         .padding(horizontal = 6.dp, vertical = 2.dp),
                 ) {
                     Text(
                         text = deltaLabel,
-                        color = accent,
+                        color = if (isEInk) eInkTextColor else accent,
                         style = TextStyle(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
@@ -599,7 +634,7 @@ private fun ScrubThumbnailCard(
         ) {
             Text(
                 text = timeText,
-                color = if (isEInk) Color.Black else Color.White,
+                color = if (isEInk) eInkTextColor else Color.White,
                 style = TextStyle(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -608,7 +643,7 @@ private fun ScrubThumbnailCard(
             )
             Text(
                 text = " / $totalText",
-                color = (if (isEInk) Color.Black else Color.White).copy(alpha = 0.62f),
+                color = if (isEInk) eInkSecondaryTextColor else Color.White.copy(alpha = 0.62f),
                 style = TextStyle(
                     fontSize = 11.sp,
                     fontFeatureSettings = "tnum",
@@ -619,7 +654,7 @@ private fun ScrubThumbnailCard(
         if (!badgeText.isNullOrBlank()) {
             Text(
                 text = badgeText,
-                color = accent,
+                color = if (isEInk) eInkTextColor else accent,
                 fontSize = 9.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -635,6 +670,10 @@ private fun ReelsFineFilmstripRuler(
     halfWindowSec: Float,
     frames: List<ReelsScrubThumbnailCache.CachedFrame<ImageBitmap>>,
     accent: Color,
+    isEInk: Boolean,
+    eInkSurface: Color,
+    eInkTextColor: Color,
+    rulerHeight: Dp = 54.dp,
 ) {
     val startSec = centerSec - halfWindowSec
     val endSec = centerSec + halfWindowSec
@@ -643,10 +682,14 @@ private fun ReelsFineFilmstripRuler(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(54.dp)
+            .height(rulerHeight)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF0E131E).copy(alpha = 0.90f))
-            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(12.dp)),
+            .background(if (isEInk) eInkSurface else Color(0xFF0E131E).copy(alpha = 0.90f))
+            .border(
+                width = if (isEInk) 1.5.dp else 1.dp,
+                color = if (isEInk) eInkTextColor else Color.White.copy(alpha = 0.18f),
+                shape = RoundedCornerShape(12.dp),
+            ),
     ) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
@@ -660,7 +703,7 @@ private fun ReelsFineFilmstripRuler(
                 bitmap = entry.frame,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                alpha = 0.52f,
+                alpha = if (isEInk) 1f else 0.52f,
                 modifier = Modifier
                     .align(Alignment.CenterStart)
                     .offset { IntOffset(x = xPx, y = 0) }
@@ -679,6 +722,8 @@ private fun ReelsFineFilmstripRuler(
                 if (durationSec > 0f) floor(durationSec).toInt() else Int.MAX_VALUE,
                 floor(endSec).toInt(),
             )
+            val majorTickColor = if (isEInk) eInkTextColor else Color.White.copy(alpha = 0.85f)
+            val minorTickColor = if (isEInk) eInkTextColor else Color.White.copy(alpha = 0.38f)
             for (sec in firstTickSec..lastTickSec) {
                 val frac = (sec - startSec) / totalWindowSec
                 if (frac < 0f || frac > 1f) continue
@@ -686,7 +731,7 @@ private fun ReelsFineFilmstripRuler(
                 val isMajor = sec % 5 == 0
                 val tickHeight = if (isMajor) h * 0.42f else h * 0.22f
                 drawLine(
-                    color = if (isMajor) Color.White.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.38f),
+                    color = if (isMajor) majorTickColor else minorTickColor,
                     start = Offset(x, h - tickHeight),
                     end = Offset(x, h - 4f),
                     strokeWidth = if (isMajor) 2.5f else 1.5f,
@@ -694,24 +739,26 @@ private fun ReelsFineFilmstripRuler(
             }
         }
 
+        val cursorColor = if (isEInk) eInkTextColor else accent
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .width(3.dp)
                 .fillMaxHeight()
-                .background(accent),
+                .background(cursorColor),
         )
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .size(8.dp)
                 .clip(CircleShape)
-                .background(Color.White)
-                .border(2.dp, accent, CircleShape),
+                .background(if (isEInk) eInkSurface else Color.White)
+                .border(2.dp, cursorColor, CircleShape),
         )
 
         val leftLabelSec = startSec.coerceAtLeast(0f).roundToInt()
         val rightLabelSec = if (durationSec > 0f) endSec.coerceAtMost(durationSec).roundToInt() else endSec.roundToInt()
+        val labelColor = if (isEInk) eInkTextColor else Color.White.copy(alpha = 0.72f)
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -721,7 +768,7 @@ private fun ReelsFineFilmstripRuler(
         ) {
             Text(
                 text = formatScrubSeconds(leftLabelSec),
-                color = Color.White.copy(alpha = 0.72f),
+                color = labelColor,
                 style = TextStyle(
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -731,7 +778,7 @@ private fun ReelsFineFilmstripRuler(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = formatScrubSeconds(rightLabelSec),
-                color = Color.White.copy(alpha = 0.72f),
+                color = labelColor,
                 style = TextStyle(
                     fontSize = 9.5.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -740,6 +787,14 @@ private fun ReelsFineFilmstripRuler(
             )
         }
     }
+}
+
+private fun formatDeltaSeconds(deltaSec: Int): String {
+    val sign = if (deltaSec >= 0) "+" else "-"
+    val safe = abs(deltaSec)
+    val minutes = safe / 60
+    val seconds = safe % 60
+    return "$sign$minutes:%02d".format(Locale.getDefault(), seconds)
 }
 
 private fun formatScrubSeconds(totalSeconds: Int): String {

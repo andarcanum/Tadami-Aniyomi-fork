@@ -16,11 +16,14 @@ import eu.kanade.domain.entries.novel.model.toDomainNovel
 import eu.kanade.domain.source.novel.interactor.GetNovelIncognitoState
 import eu.kanade.presentation.util.ioCoroutineScope
 import eu.kanade.tachiyomi.extension.novel.runtime.hasVisiblePluginSettings
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.novelsource.ConfigurableNovelSource
 import eu.kanade.tachiyomi.novelsource.NovelCatalogueSource
 import eu.kanade.tachiyomi.novelsource.model.NovelFilter
 import eu.kanade.tachiyomi.novelsource.model.NovelFilterList
 import eu.kanade.tachiyomi.novelsource.model.SNovel
+import eu.kanade.tachiyomi.novelsource.online.NovelHttpSource
+import eu.kanade.tachiyomi.source.novel.NovelSiteSource
 import eu.kanade.tachiyomi.ui.browse.search.SavedSearchFilterSerializer
 import eu.kanade.tachiyomi.util.removeCovers
 import kotlinx.collections.immutable.ImmutableList
@@ -36,6 +39,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.core.common.util.lang.launchIO
@@ -149,6 +153,7 @@ class BrowseNovelSourceScreenModel(
     private val insertSavedSearchInteractor: InsertSavedSearch? = null,
     private val deleteSavedSearchByIdInteractor: DeleteSavedSearchById? = null,
     private val achievementHandler: AchievementHandler = Injekt.get(),
+    private val networkHelper: NetworkHelper? = runCatching { Injekt.get<NetworkHelper>() }.getOrNull(),
 ) : StateScreenModel<BrowseNovelSourceScreenModel.State>(State(Listing.valueOf(listingQuery))) {
 
     var displayMode by sourcePreferences.sourceDisplayMode().asState(screenModelScope)
@@ -160,6 +165,7 @@ class BrowseNovelSourceScreenModel(
     val source = sourceManager.getOrStub(sourceId)
 
     init {
+        prewarmSourceDns()
         if (source is NovelCatalogueSource) {
             mutableState.update {
                 val query = (it.listing as? Listing.Search)?.query
@@ -258,6 +264,17 @@ class BrowseNovelSourceScreenModel(
                         filtersLoaded = true,
                     )
                 }
+            }
+        }
+    }
+
+    private fun prewarmSourceDns() {
+        runCatching {
+            val rawUrl = (source as? NovelHttpSource)?.baseUrl?.takeIf { it.isNotBlank() }
+                ?: (source as? NovelSiteSource)?.siteUrl
+            val host = rawUrl?.trim()?.toHttpUrlOrNull()?.host
+            if (host != null) {
+                networkHelper?.smartDns?.preResolveAsync(host)
             }
         }
     }
@@ -385,7 +402,7 @@ class BrowseNovelSourceScreenModel(
                 PagingConfig(
                     pageSize = 25,
                     initialLoadSize = 25,
-                    prefetchDistance = 6,
+                    prefetchDistance = 3,
                 ),
             ) {
                 getRemoteNovel.subscribe(sourceId, request.query, request.filters)

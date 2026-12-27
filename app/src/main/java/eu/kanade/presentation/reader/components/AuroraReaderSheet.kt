@@ -4,6 +4,9 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.view.Window
 import android.view.WindowManager
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -31,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -54,6 +58,7 @@ import android.graphics.Color as AndroidColor
 @Composable
 internal fun AuroraReaderSheet(
     onDismissRequest: () -> Unit,
+    suppressGlassFx: Boolean = false,
     // Drawn over the full sheet surface (including the handle strip), behind all content:
     // texture veils, hanging ribbons, etc.
     glassOverlay: (@Composable BoxScope.() -> Unit)? = null,
@@ -65,7 +70,7 @@ internal fun AuroraReaderSheet(
     var sheetReveal by remember { mutableFloatStateOf(0f) }
     val supportsBlurBehind = rememberSupportsBlurBehind(aurora.isEInk)
 
-    val sheetContainer = remember(aurora.isDark, aurora.isEInk, supportsBlurBehind) {
+    val baseContainer = remember(aurora.isDark, aurora.isEInk, supportsBlurBehind) {
         when {
             aurora.isEInk -> baseScheme.surfaceContainerHigh
             !supportsBlurBehind -> aurora.surface
@@ -73,12 +78,22 @@ internal fun AuroraReaderSheet(
             else -> Color.White.copy(alpha = 0.88f)
         }
     }
-    val auroraScheme = remember(baseScheme, aurora, sheetContainer) {
+    val sheetContainer by animateColorAsState(
+        targetValue = if (suppressGlassFx) Color.Transparent else baseContainer,
+        animationSpec = tween(durationMillis = 160),
+        label = "readerSheetContainer",
+    )
+    val rimAlpha by animateFloatAsState(
+        targetValue = if (suppressGlassFx) 0f else 1f,
+        animationSpec = tween(durationMillis = 140),
+        label = "readerSheetRimAlpha",
+    )
+    val auroraScheme = remember(baseScheme, aurora, baseContainer) {
         baseScheme.copy(
             primary = aurora.accent,
             onPrimary = if (aurora.isDark) aurora.background else Color.White,
-            surfaceContainerHigh = sheetContainer,
-            surfaceContainerHighest = sheetContainer,
+            surfaceContainerHigh = baseContainer,
+            surfaceContainerHighest = baseContainer,
             secondaryContainer = aurora.accent.copy(alpha = 0.22f),
             onSecondaryContainer = aurora.accent,
         )
@@ -99,16 +114,17 @@ internal fun AuroraReaderSheet(
             // Border shape == surface shape → no floating top rim ghost while offsetting.
             modifier = Modifier.border(
                 width = 1.dp,
-                color = auroraRimColor(),
+                color = auroraRimColor().copy(alpha = auroraRimColor().alpha * rimAlpha),
                 shape = sheetShape,
             ),
             containerColor = sheetContainer,
-            scrimAlpha = if (supportsBlurBehind) 0f else 0.5f,
+            scrimAlpha = if (supportsBlurBehind || suppressGlassFx) 0f else 0.5f,
             applyStatusBarsPadding = false,
             onRevealChange = { sheetReveal = it },
         ) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
             val revealState = rememberUpdatedState(sheetReveal)
+            val suppressState = rememberUpdatedState(suppressGlassFx)
 
             // One-shot window chrome setup — never add/clear BLUR flags per frame (flicker source).
             DisposableEffect(window, supportsBlurBehind) {
@@ -129,15 +145,35 @@ internal fun AuroraReaderSheet(
                 }
             }
 
+            // Explicit WindowManager dim reset on ALL API levels during Variant A slider drag-peek.
+            LaunchedEffect(window, suppressGlassFx, supportsBlurBehind) {
+                val w = window ?: return@LaunchedEffect
+                if (suppressGlassFx) {
+                    if (supportsBlurBehind) {
+                        val attrs = w.attributes
+                        attrs.blurBehindRadius = 0
+                        w.attributes = attrs
+                    }
+                    w.setDimAmount(0f)
+                } else if (!supportsBlurBehind) {
+                    w.setDimAmount(0.5f)
+                } else {
+                    applyReaderSheetWindowFx(
+                        window = w,
+                        reveal = (revealState.value.coerceIn(0f, 1f) * 20f).roundToInt() / 20f,
+                    )
+                }
+            }
+
             // Progressive radius/dim only — quantized to cut attribute spam / edge ghosts.
             LaunchedEffect(window, supportsBlurBehind) {
                 val w = window ?: return@LaunchedEffect
                 if (!supportsBlurBehind) return@LaunchedEffect
-                snapshotFlow { revealState.value.coerceIn(0f, 1f) }
-                    .map { reveal ->
-                        // 20 steps is smooth enough; avoids every-pixel attribute rewrites.
-                        (reveal * 20f).roundToInt().coerceIn(0, 20)
-                    }
+                snapshotFlow {
+                    val suppressed = suppressState.value
+                    val step = (revealState.value.coerceIn(0f, 1f) * 20f).roundToInt().coerceIn(0, 20)
+                    if (suppressed) 0 else step
+                }
                     .distinctUntilChanged()
                     .collect { step ->
                         applyReaderSheetWindowFx(
@@ -148,9 +184,13 @@ internal fun AuroraReaderSheet(
             }
 
             Box {
-                glassOverlay?.invoke(this)
+                if (!suppressGlassFx) {
+                    glassOverlay?.invoke(this)
+                }
                 Column {
-                    AuroraSheetDragHandle()
+                    Box(modifier = Modifier.graphicsLayer { alpha = rimAlpha }) {
+                        AuroraSheetDragHandle()
+                    }
                     content()
                     Spacer(Modifier.height(4.dp))
                 }

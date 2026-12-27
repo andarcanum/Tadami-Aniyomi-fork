@@ -18,6 +18,11 @@ enum class ReaderVisualPreset(
     val sharpening: Int,
     val denoise: Int,
     val binarization: Int,
+    val vibrance: Int = 0,
+    val warmth: Int = 0,
+    val protect: Boolean = true,
+    val dither: Boolean = true,
+    val deband: Int = 0,
 ) {
     ORIGINAL(
         colorFilter = false,
@@ -100,25 +105,124 @@ enum class ReaderVisualPreset(
         denoise = 30,
         binarization = 0,
     ),
+    MANHWA_VIVID(
+        colorFilter = false,
+        colorFilterValue = 0,
+        colorFilterMode = 0,
+        customBrightness = false,
+        customBrightnessValue = 0,
+        grayscale = false,
+        invertedColors = false,
+        smartInvertColors = true,
+        paperWhitePoint = 6,
+        paperGammaContrast = 4,
+        paperBlackPoint = 4,
+        sharpening = 22,
+        denoise = 10,
+        binarization = 0,
+        vibrance = 40,
+        warmth = 0,
+        protect = true,
+        dither = true,
+    ),
+    BW_INK_MASTER(
+        colorFilter = false,
+        colorFilterValue = 0,
+        colorFilterMode = 0,
+        customBrightness = false,
+        customBrightnessValue = 0,
+        grayscale = false,
+        invertedColors = false,
+        smartInvertColors = true,
+        paperWhitePoint = 16,
+        paperGammaContrast = 10,
+        paperBlackPoint = 8,
+        sharpening = 24,
+        denoise = 10,
+        binarization = 0,
+        vibrance = 0,
+        warmth = 0,
+        protect = true,
+        dither = true,
+    ),
+    KOTATSU_LIGHT(
+        colorFilter = true,
+        // Warm amber-cream multiply tint paired with Oklab warmth & ink protection (Winter Edition I secret).
+        colorFilterValue = 0xFFEFD7B4.toInt(),
+        colorFilterMode = 1,
+        customBrightness = false,
+        customBrightnessValue = 0,
+        grayscale = false,
+        invertedColors = false,
+        smartInvertColors = true,
+        paperWhitePoint = 10,
+        paperGammaContrast = 6,
+        paperBlackPoint = 6,
+        sharpening = 0,
+        denoise = 0,
+        binarization = 0,
+        vibrance = 0,
+        warmth = 22,
+        protect = true,
+        dither = true,
+    ),
     ;
 
-    fun applyTo(preferences: ReaderPreferences) {
-        preferences.colorFilter().set(colorFilter)
-        if (colorFilter) {
-            preferences.colorFilterValue().set(colorFilterValue)
-            preferences.colorFilterMode().set(colorFilterMode)
+    fun applyTo(
+        preferences: ReaderPreferences,
+        mangaId: Long? = null,
+    ) {
+        val existingOverride = if (mangaId != null) preferences.getColorOverride(mangaId) else null
+        if (existingOverride != null && mangaId != null) {
+            preferences.setColorOverride(
+                mangaId = mangaId,
+                theme = ReaderColorTheme(
+                    vibrance = vibrance,
+                    warmth = warmth,
+                    protect = protect,
+                    whitePoint = paperWhitePoint,
+                    gamma = paperGammaContrast,
+                    blackPoint = paperBlackPoint,
+                    sharpening = sharpening,
+                    denoise = denoise,
+                    deband = deband,
+                    binarization = binarization,
+                    grayscale = grayscale,
+                    invertedColors = invertedColors,
+                    smartInvertColors = smartInvertColors,
+                    customBrightness = customBrightness,
+                    customBrightnessValue = if (customBrightness) customBrightnessValue else 0,
+                    colorFilter = colorFilter,
+                    colorFilterValue = if (colorFilter) colorFilterValue else existingOverride.colorFilterValue,
+                    colorFilterMode = if (colorFilter) colorFilterMode else existingOverride.colorFilterMode,
+                    lutId = existingOverride.lutId,
+                    lutStrength = existingOverride.lutStrength,
+                ),
+            )
+        } else {
+            preferences.colorVibrance().set(vibrance)
+            preferences.colorWarmth().set(warmth)
+            preferences.colorProtectSkin().set(protect)
+            preferences.colorFilter().set(colorFilter)
+            if (colorFilter) {
+                preferences.colorFilterValue().set(colorFilterValue)
+                preferences.colorFilterMode().set(colorFilterMode)
+            }
+            preferences.customBrightness().set(customBrightness)
+            preferences.customBrightnessValue().set(if (customBrightness) customBrightnessValue else 0)
+            preferences.grayscale().set(grayscale)
+            preferences.invertedColors().set(invertedColors)
+            preferences.smartInvertColors().set(smartInvertColors)
+            preferences.paperWhitePoint().set(paperWhitePoint)
+            preferences.paperGammaContrast().set(paperGammaContrast)
+            preferences.paperBlackPoint().set(paperBlackPoint)
+            preferences.sharpening().set(sharpening)
+            preferences.denoise().set(denoise)
+            preferences.deband().set(deband)
+            preferences.binarization().set(binarization)
         }
-        preferences.customBrightness().set(customBrightness)
-        preferences.customBrightnessValue().set(if (customBrightness) customBrightnessValue else 0)
-        preferences.grayscale().set(grayscale)
-        preferences.invertedColors().set(invertedColors)
-        preferences.smartInvertColors().set(smartInvertColors)
-        preferences.paperWhitePoint().set(paperWhitePoint)
-        preferences.paperGammaContrast().set(paperGammaContrast)
-        preferences.paperBlackPoint().set(paperBlackPoint)
-        preferences.sharpening().set(sharpening)
-        preferences.denoise().set(denoise)
-        preferences.binarization().set(binarization)
+        // Dither remains global across series.
+        preferences.colorDither().set(dither)
     }
 
     companion object {
@@ -166,6 +270,10 @@ enum class ReaderVisualPreset(
             sharpening: Int,
             denoise: Int,
             binarization: Int,
+            vibrance: Int = 0,
+            warmth: Int = 0,
+            protect: Boolean = true,
+            deband: Int = 0,
         ): ReaderVisualPreset? {
             return entries.firstOrNull { preset ->
                 preset.colorFilter == colorFilter &&
@@ -183,7 +291,11 @@ enum class ReaderVisualPreset(
                     preset.paperBlackPoint == paperBlackPoint &&
                     preset.sharpening == sharpening &&
                     preset.denoise == denoise &&
-                    preset.binarization == binarization
+                    preset.deband == deband &&
+                    preset.binarization == binarization &&
+                    preset.vibrance == vibrance &&
+                    preset.warmth == warmth &&
+                    preset.protect == protect
             }
         }
     }

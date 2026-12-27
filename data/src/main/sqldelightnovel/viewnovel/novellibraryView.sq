@@ -7,13 +7,24 @@ SELECT
     coalesce(C.fetchedAt, 0) AS chapterFetchedAt,
     coalesce(C.lastRead, 0) AS lastRead,
     coalesce(C.bookmarkCount, 0) AS bookmarkCount,
-    coalesce(NC.category_id, 0) AS category
+    coalesce(NC.category_id, 0) AS category,
+    CAST(coalesce(C.inProgressCount, 0) AS INTEGER) AS inProgressCount,
+    LH.chapterId AS lastReadChapterId,
+    LH.chapterNumber AS lastReadChapterNumber,
+    CAST(coalesce(LH.chapterRead, 0) AS INTEGER) AS lastReadChapterRead,
+    CAST(coalesce(LH.chapterLastPage, 0) AS INTEGER) AS lastReadChapterLastPage,
+    CAST(CASE WHEN coalesce(NB.enabled, 0) != 0 THEN 1 ELSE 0 END AS INTEGER) AS bookEnabled,
+    CAST(coalesce(NB.char_offset, 0) AS INTEGER) AS bookCharOffset,
+    CAST(coalesce(NB.total_chars, 0) AS INTEGER) AS bookTotalChars,
+    NB.last_chapter_id AS bookChapterId,
+    NBC.chapter_number AS bookChapterNumber
 FROM novels N
 LEFT JOIN(
     SELECT
         novel_chapters.novel_id,
         count(*) AS total,
         sum(read) AS readCount,
+        sum(CASE WHEN novel_chapters.read = 0 AND novel_chapters.last_page_read > 0 THEN 1 ELSE 0 END) AS inProgressCount,
         coalesce(max(novel_chapters.date_upload), 0) AS latestUpload,
         coalesce(max(novel_history.last_read), 0) AS lastRead,
         coalesce(max(novel_chapters.date_fetch), 0) AS fetchedAt,
@@ -29,6 +40,41 @@ LEFT JOIN(
     GROUP BY novel_chapters.novel_id
 ) AS C
 ON N._id = C.novel_id
+LEFT JOIN(
+    SELECT
+        novelId,
+        chapterId,
+        chapterNumber,
+        chapterRead,
+        chapterLastPage
+    FROM (
+        SELECT
+            novel_chapters.novel_id AS novelId,
+            novel_chapters._id AS chapterId,
+            novel_chapters.chapter_number AS chapterNumber,
+            novel_chapters.read AS chapterRead,
+            novel_chapters.last_page_read AS chapterLastPage,
+            ROW_NUMBER() OVER (
+                PARTITION BY novel_chapters.novel_id
+                ORDER BY novel_history.last_read DESC, novel_history._id DESC
+            ) AS rn
+        FROM novel_chapters
+        INNER JOIN novel_history
+        ON novel_chapters._id = novel_history.chapter_id
+        LEFT JOIN novel_excluded_scanlators
+        ON novel_chapters.novel_id = novel_excluded_scanlators.novel_id
+        AND novel_chapters.scanlator = novel_excluded_scanlators.scanlator
+        WHERE novel_history.last_read > 0
+        AND novel_excluded_scanlators.scanlator IS NULL
+        AND novel_chapters.novel_id IN (SELECT _id FROM novels WHERE favorite = 1)
+    )
+    WHERE rn = 1
+) AS LH
+ON N._id = LH.novelId
+LEFT JOIN novel_books AS NB
+ON N._id = NB.novel_id
+LEFT JOIN novel_chapters AS NBC
+ON NB.enabled = 1 AND NBC._id = NB.last_chapter_id
 LEFT JOIN(
     -- Categories are many-to-many: a plain join would return one row per category of a novel and
     -- the library would list that novel multiple times, which crashes the LazyColumn (duplicate

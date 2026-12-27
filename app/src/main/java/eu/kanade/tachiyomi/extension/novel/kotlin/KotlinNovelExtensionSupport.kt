@@ -18,6 +18,7 @@ import dalvik.system.PathClassLoader
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.extension.novel.interactor.TrustNovelExtension
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.crash.ExtensionCrashGuard
 import eu.kanade.tachiyomi.extension.InstallStep
 import eu.kanade.tachiyomi.extension.canReplacePrivateExtension
 import eu.kanade.tachiyomi.extension.installer.ApkExtensionKind
@@ -32,6 +33,7 @@ import eu.kanade.tachiyomi.extension.installer.UnifiedApkExtensionInstaller
 import eu.kanade.tachiyomi.extension.installer.toApkInstallBackend
 import eu.kanade.tachiyomi.extension.novel.NovelExtensionManager
 import eu.kanade.tachiyomi.extension.novel.runtime.NovelPluginIdentitySource
+import eu.kanade.tachiyomi.extension.util.InstalledPackagesCache
 import eu.kanade.tachiyomi.extension.util.OkHttpExtensionApkDownloader
 import eu.kanade.tachiyomi.novelsource.ConfigurableNovelSource
 import eu.kanade.tachiyomi.novelsource.NovelCatalogueSource
@@ -58,6 +60,7 @@ import eu.kanade.tachiyomi.util.storage.copyAndSetReadOnlyTo
 import eu.kanade.tachiyomi.util.storage.getUriCompat
 import eu.kanade.tachiyomi.util.system.ChildFirstPathClassLoader
 import eu.kanade.tachiyomi.util.system.isPackageInstalled
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -465,6 +468,7 @@ object KotlinNovelExtensionLoader {
                     )
                 }
             }
+            InstalledPackagesCache.invalidate()
             PrivateExtensionInstallResult.Success
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to install private Kotlin novel extension file for $pkgName." }
@@ -479,6 +483,7 @@ object KotlinNovelExtensionLoader {
 
     fun uninstallPrivateExtension(context: Context, pkgName: String) {
         File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION").delete()
+        InstalledPackagesCache.invalidate()
     }
 
     /** Whether the private store holds a copy of [pkgName] (no system package needed). */
@@ -488,33 +493,37 @@ object KotlinNovelExtensionLoader {
 
     fun loadExtensions(context: Context): List<KotlinNovelExtensionLoadResult> {
         val pkgManager = context.packageManager
-        val installedPkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pkgManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()))
-        } else {
-            pkgManager.getInstalledPackages(PACKAGE_FLAGS)
-        }
+        val loaderDispatcher = Dispatchers.IO.limitedParallelism(8)
+        val installedPkgs = InstalledPackagesCache.getInstalledPackages(context, PACKAGE_FLAGS)
 
         val sharedExtPkgs = installedPkgs
             .asSequence()
             .filter { isPackageAnExtension(it) }
             .map { ExtensionInfo(packageInfo = it, isShared = true) }
+            .toList()
 
-        val privateExtPkgs = getPrivateExtensionDir(context)
+        val privateExtFiles = getPrivateExtensionDir(context)
             .listFiles()
-            ?.asSequence()
             ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
-            ?.mapNotNull {
-                if (it.canWrite()) it.setReadOnly()
-                val path = it.absolutePath
-                pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
-                    ?.apply { applicationInfo!!.fixBasePaths(path) }
-            }
-            ?.filter { isPackageAnExtension(it) }
-            ?.map { ExtensionInfo(packageInfo = it, isShared = false) }
-            ?.toList()
             .orEmpty()
+        val privateExtPkgs = if (privateExtFiles.isEmpty()) {
+            emptyList()
+        } else {
+            runBlocking(loaderDispatcher) {
+                privateExtFiles.map { file ->
+                    async(loaderDispatcher) {
+                        if (file.canWrite()) file.setReadOnly()
+                        val path = file.absolutePath
+                        pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
+                            ?.apply { applicationInfo?.fixBasePaths(path) }
+                            ?.takeIf { isPackageAnExtension(it) }
+                            ?.let { ExtensionInfo(packageInfo = it, isShared = false) }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        }
 
-        val extPkgs = (sharedExtPkgs.toList() + privateExtPkgs)
+        val extPkgs = (sharedExtPkgs + privateExtPkgs)
             .distinctBy { it.packageInfo.packageName }
             .mapNotNull { sharedPkg ->
                 val privatePkg = privateExtPkgs.singleOrNull {
@@ -524,13 +533,13 @@ object KotlinNovelExtensionLoader {
                 selectExtensionPackage(sharedPkg, privatePkg)
             }
 
-        val trustedFingerprints = runBlocking {
+        val trustedFingerprints = runBlocking(loaderDispatcher) {
             trustExtension.getTrustedFingerprints()
         }
 
-        return runBlocking {
+        return runBlocking(loaderDispatcher) {
             extPkgs.map { extensionInfo ->
-                async { loadExtension(context, extensionInfo, trustedFingerprints) }
+                async(loaderDispatcher) { loadExtension(context, extensionInfo, trustedFingerprints) }
             }.awaitAll().filterNotNull()
         }
     }
@@ -606,7 +615,9 @@ object KotlinNovelExtensionLoader {
         }
 
         val classLoader = try {
-            ChildFirstPathClassLoader(appInfo.sourceDir, null, context.classLoader)
+            ChildFirstPathClassLoader(appInfo.sourceDir, null, context.classLoader).also {
+                ExtensionCrashGuard.registerClassLoader(it, pkgName)
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Kotlin novel extension classloader error: $extName ($pkgName)" }
             return null
@@ -626,7 +637,7 @@ object KotlinNovelExtensionLoader {
                 }
             }
             .flatMap { className ->
-                instantiateSources(classLoader, appInfo.sourceDir, className, extName)
+                instantiateSources(classLoader, appInfo.sourceDir, className, extName, pkgName)
                     ?: return null
             }
             .mapNotNull { it.asNovelSource(pkgName) }
@@ -695,15 +706,20 @@ object KotlinNovelExtensionLoader {
         sourceDir: String,
         className: String,
         extName: String,
+        pkgName: String,
     ): List<Any>? {
         return try {
             instantiateSourceWith(classLoader, className)
         } catch (e: LinkageError) {
             runCatching {
-                instantiateSourceWith(
-                    PathClassLoader(sourceDir, null, KotlinNovelExtensionLoader::class.java.classLoader),
-                    className,
-                )
+                val fallBackClassLoader = PathClassLoader(
+                    sourceDir,
+                    null,
+                    KotlinNovelExtensionLoader::class.java.classLoader,
+                ).also {
+                    ExtensionCrashGuard.registerClassLoader(it, pkgName)
+                }
+                instantiateSourceWith(fallBackClassLoader, className)
             }.getOrElse { error ->
                 logcat(LogPriority.ERROR, error) { "Kotlin novel extension fallback load error: $extName ($className)" }
                 null
@@ -967,18 +983,37 @@ private open class KotlinMangaNovelSourceAdapter(
     }
 
     override suspend fun getChapterText(chapter: SNovelChapter): String {
-        val pages = runCatching { source.getPageList(chapter.toChapter()) }.getOrNull()
+        val pages = try {
+            source.getPageList(chapter.toChapter())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
         if (pages.isNullOrEmpty()) {
             val fallbackPage = Page(0, chapter.url)
             return source.fetchPageText(fallbackPage)
         }
+        if (pages.size == 1) {
+            return source.fetchPageText(pages.first())
+        }
+        var firstError: Exception? = null
         val textBlocks = pages.map { page ->
-            runCatching { source.fetchPageText(page) }.getOrDefault("")
+            try {
+                source.fetchPageText(page)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (firstError == null) {
+                    firstError = e
+                }
+                ""
+            }
         }.filter { it.isNotBlank() }
         return if (textBlocks.isNotEmpty()) {
             textBlocks.joinToString("\n\n")
         } else {
-            source.fetchPageText(pages.first())
+            firstError?.let { throw it } ?: ""
         }
     }
 }

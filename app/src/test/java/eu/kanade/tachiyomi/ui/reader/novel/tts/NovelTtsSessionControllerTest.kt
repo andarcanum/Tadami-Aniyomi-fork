@@ -371,6 +371,39 @@ class NovelTtsSessionControllerTest {
     }
 
     @Test
+    fun `autoAdvance from translated to untranslated chapter plays original and preserves word progress`() {
+        runBlocking {
+            val speaker = FakeSpeaker()
+            val chapter6 = chapter(chapterId = 6L, nextChapterId = 38L)
+            val chapter38 = chapter(chapterId = 38L, translatedModel = null)
+            val controller = NovelTtsSessionController(
+                chapterSource = FakeChapterSource(listOf(chapter6, chapter38)),
+                speaker = speaker,
+                sessionStore = InMemoryNovelTtsSessionStore(),
+            )
+
+            controller.startFromCurrentPosition(
+                chapterId = 6L,
+                utteranceId = chapter6.translatedModel!!.utterances.last().id,
+                preferTranslatedText = true,
+                autoAdvanceChapter = true,
+            )
+            controller.onUtteranceCompleted(chapter6.translatedModel!!.utterances.last().id)
+
+            controller.state.value.session.shouldNotBeNull().chapterId shouldBe 38L
+            controller.state.value.session.shouldNotBeNull().textSource shouldBe NovelTtsTextSource.ORIGINAL
+
+            controller.updateWordProgress(1)
+            controller.pause()
+            controller.resume()
+
+            speaker.spokenStartWordIndexes.last() shouldBe 1
+            controller.state.value.session.shouldNotBeNull().textSource shouldBe NovelTtsTextSource.ORIGINAL
+            controller.state.value.playbackState shouldBe NovelTtsPlaybackState.PLAYING
+        }
+    }
+
+    @Test
     fun `stale utterance completion is ignored after skipping to another utterance`() {
         runBlocking {
             val speaker = FakeSpeaker()
@@ -690,6 +723,135 @@ class NovelTtsSessionControllerTest {
             controller.state.value.playbackState shouldBe NovelTtsPlaybackState.IDLE
             controller.state.value.pendingChapterHandoffId shouldBe null
             speaker.spokenUtteranceIds shouldContainExactly listOf("chapter-1-utterance-1")
+        }
+    }
+
+    @Test
+    fun `pause during next chapter load preserves latest spoken chapter handoff target`() {
+        runBlocking<Unit> {
+            val loadEntered = CompletableDeferred<Unit>()
+            val loadRelease = CompletableDeferred<Unit>()
+            val store = InMemoryNovelTtsSessionStore()
+            val controller = NovelTtsSessionController(
+                chapterSource = GatedChapterSource(
+                    chapters = listOf(
+                        chapter(chapterId = 1L, nextChapterId = 2L),
+                        chapter(chapterId = 2L, nextChapterId = 3L),
+                        chapter(chapterId = 3L),
+                    ),
+                    gatedChapterId = 3L,
+                    loadEntered = loadEntered,
+                    loadGate = loadRelease,
+                ),
+                speaker = FakeSpeaker(),
+                sessionStore = store,
+            )
+
+            controller.startFromCurrentPosition(
+                chapterId = 1L,
+                utteranceId = "chapter-1-utterance-1",
+                preferTranslatedText = false,
+                autoAdvanceChapter = true,
+            )
+            controller.onUtteranceCompleted("chapter-1-utterance-1")
+            controller.onUtteranceCompleted("chapter-2-utterance-0")
+            controller.state.value.session?.chapterId shouldBe 2L
+            controller.state.value.pendingChapterHandoffId shouldBe 2L
+
+            val pendingLoad = launch { controller.onUtteranceCompleted("chapter-2-utterance-1") }
+            loadEntered.await()
+            controller.pause()
+            loadRelease.complete(Unit)
+            pendingLoad.join()
+
+            controller.state.value.playbackState shouldBe NovelTtsPlaybackState.PAUSED
+            controller.state.value.session?.chapterId shouldBe 2L
+            controller.state.value.pendingChapterHandoffId shouldBe 2L
+            store.loadCheckpoint()?.paused shouldBe true
+        }
+    }
+
+    @Test
+    fun `acknowledgeChapterHandoff clears only matching chapter`() {
+        runBlocking<Unit> {
+            val controller = NovelTtsSessionController(
+                chapterSource = FakeChapterSource(
+                    listOf(
+                        chapter(chapterId = 1L, nextChapterId = 2L),
+                        chapter(chapterId = 2L),
+                    ),
+                ),
+                speaker = FakeSpeaker(),
+                sessionStore = InMemoryNovelTtsSessionStore(),
+            )
+
+            controller.startFromCurrentPosition(
+                chapterId = 1L,
+                utteranceId = "chapter-1-utterance-1",
+                preferTranslatedText = false,
+                autoAdvanceChapter = true,
+            )
+            controller.onUtteranceCompleted("chapter-1-utterance-1")
+            controller.state.value.pendingChapterHandoffId shouldBe 2L
+
+            controller.acknowledgeChapterHandoff(1L)
+            controller.state.value.pendingChapterHandoffId shouldBe 2L
+
+            controller.acknowledgeChapterHandoff(2L)
+            controller.state.value.pendingChapterHandoffId shouldBe null
+        }
+    }
+
+    @Test
+    fun `setAutoAdvanceChapter while paused preserves paused flag in checkpoint`() {
+        runBlocking<Unit> {
+            val store = InMemoryNovelTtsSessionStore()
+            val controller = NovelTtsSessionController(
+                chapterSource = FakeChapterSource(listOf(chapter(chapterId = 1L, nextChapterId = 2L))),
+                speaker = FakeSpeaker(),
+                sessionStore = store,
+            )
+
+            controller.startFromCurrentPosition(
+                chapterId = 1L,
+                utteranceId = "chapter-1-utterance-0",
+                preferTranslatedText = false,
+                autoAdvanceChapter = true,
+            )
+            controller.pause()
+            controller.setAutoAdvanceChapter(false)
+
+            val checkpoint = store.loadCheckpoint()
+            checkpoint?.paused shouldBe true
+            checkpoint?.autoAdvanceChapter shouldBe false
+        }
+    }
+
+    @Test
+    fun `stopSyncWithoutSpeaker clears checkpoint and resets state to idle synchronously`() {
+        runBlocking<Unit> {
+            val speaker = FakeSpeaker()
+            val store = InMemoryNovelTtsSessionStore()
+            val controller = NovelTtsSessionController(
+                chapterSource = FakeChapterSource(listOf(chapter(chapterId = 1L))),
+                speaker = speaker,
+                sessionStore = store,
+            )
+
+            controller.startFromCurrentPosition(
+                chapterId = 1L,
+                utteranceId = "chapter-1-utterance-0",
+                preferTranslatedText = false,
+                autoAdvanceChapter = true,
+            )
+            val stopsBefore = speaker.stopCalls
+
+            controller.stopSyncWithoutSpeaker()
+
+            speaker.stopCalls shouldBe stopsBefore
+            controller.state.value.playbackState shouldBe NovelTtsPlaybackState.IDLE
+            controller.state.value.session shouldBe null
+            store.loadCheckpoint() shouldBe null
         }
     }
 

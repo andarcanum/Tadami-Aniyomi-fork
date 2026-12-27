@@ -54,6 +54,9 @@ import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.components.rememberAuroraCoverPlaceholderPainter
 import eu.kanade.presentation.components.rememberCoverReloadTick
 import eu.kanade.presentation.entries.components.aurora.rememberAuroraPosterColorFilter
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterPullToRefreshChime
+import eu.kanade.presentation.seasonal.winter.isWinterChimeActive
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
@@ -78,6 +81,7 @@ fun AnimeUpdatesAuroraContent(
     contentPadding: PaddingValues,
 ) {
     val colors = AuroraTheme.colors
+    val winterState = LocalWinterSeasonState.current
     val context = LocalContext.current
     val auroraAdaptiveSpec = rememberAuroraAdaptiveSpec()
     val scope = rememberCoroutineScope()
@@ -109,6 +113,17 @@ fun AnimeUpdatesAuroraContent(
             },
             enabled = true,
             indicatorPadding = contentPadding,
+            indicator = if (isWinterChimeActive(winterState, colors.isEInk)) {
+                { state, refreshing ->
+                    WinterPullToRefreshChime(
+                        state = state,
+                        isRefreshing = refreshing,
+                        indicatorPadding = contentPadding,
+                    )
+                }
+            } else {
+                null
+            },
         ) {
             LazyColumn(
                 state = listState,

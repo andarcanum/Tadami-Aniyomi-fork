@@ -95,6 +95,10 @@ internal fun NovelBookContentHost(
     onShortTap: (Float, Float, Float, Float) -> Unit,
     onSurfaceChanged: (NovelBookScrollSurface?) -> Unit,
     readerCss: String,
+    customCss: String = "",
+    customJs: String = "",
+    customJsRunNonce: Int = 0,
+    onCustomJsStatus: (Boolean, String?) -> Unit = { _, _ -> },
     resolveResource: (String) -> WebResourceResponse?,
     textColor: Color,
     textBackground: Color,
@@ -464,6 +468,11 @@ internal fun NovelBookContentHost(
                     onSurfaceChanged(surface)
                 },
                 readerCss = readerCss,
+                customCss = customCss,
+                customJs = customJs,
+                customJsRunNonce = customJsRunNonce,
+                isDarkTheme = isDarkTheme,
+                onCustomJsStatus = onCustomJsStatus,
                 resolveResource = resolveResource,
                 modifier = Modifier.fillMaxSize(),
             )

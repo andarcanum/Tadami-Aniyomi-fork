@@ -7,6 +7,7 @@ import eu.kanade.tachiyomi.data.backup.BackupDecoder
 import eu.kanade.tachiyomi.data.backup.BackupDiagnosticLog
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
+import eu.kanade.tachiyomi.data.backup.create.BackupPayloadEmitter
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.restore.BackupRestorer
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
@@ -17,14 +18,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.protobuf.ProtoBuf
 import logcat.LogPriority
-import okio.buffer
-import okio.gzip
-import okio.sink
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.BufferedOutputStream
 import java.util.Date
 import java.util.UUID
+import java.util.zip.GZIPOutputStream
 
 /**
  * Manager class for handling synchronization tasks between local database and sync services.
@@ -37,11 +37,6 @@ class SyncManager(
     private val protoBuf: ProtoBuf = Injekt.get()
     private val backupCreator: BackupCreator = BackupCreator(context, isAutoBackup = false)
     private val backupDecoder: BackupDecoder = BackupDecoder(context)
-    private val backupRestorer: BackupRestorer = BackupRestorer(
-        context = context,
-        notifier = BackupNotifier(context),
-        isSync = true,
-    )
 
     enum class SyncService(val value: Int) {
         NONE(0),
@@ -199,11 +194,14 @@ class SyncManager(
     private suspend fun restoreMergedBackup(backup: Backup) {
         val backupFile = context.createFileInCacheDir("cloud_sync_merged_${UUID.randomUUID()}.tachibk")
         try {
-            val backupBytes = protoBuf.encodeToByteArray(Backup.serializer(), backup)
-            backupFile.sink().gzip().buffer().use { sink ->
-                sink.write(backupBytes)
+            GZIPOutputStream(BufferedOutputStream(backupFile.outputStream())).use { gzipOut ->
+                BackupPayloadEmitter.emitNative(backup, protoBuf, gzipOut)
             }
-            backupRestorer.restore(backupFile.toUri(), RestoreOptions())
+            BackupRestorer(
+                context = context,
+                notifier = BackupNotifier(context),
+                isSync = true,
+            ).restore(backupFile.toUri(), RestoreOptions())
         } finally {
             backupFile.delete()
         }

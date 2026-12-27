@@ -8,6 +8,9 @@ import eu.kanade.tachiyomi.data.backup.BackupDiagnosticLog
 import eu.kanade.tachiyomi.data.backup.BackupImportPolicy
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.DecodedBackup
+import eu.kanade.tachiyomi.data.backup.StreamingBackupMetadata
+import eu.kanade.tachiyomi.data.backup.StreamingBackupReader
+import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupAnime
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupCustomButtons
@@ -102,9 +105,7 @@ class BackupRestorer(
     private val extensionsRestorer: ExtensionsRestorer = ExtensionsRestorer(context),
     private val achievementRestorer: AchievementRestorer = AchievementRestorer(),
     private val translationConfigurationRestorer: TranslationConfigurationRestorer = TranslationConfigurationRestorer(),
-    private val decodeBackup: (Uri, BackupImportPolicy) -> DecodedBackup = { uri, policy ->
-        BackupDecoder(context).decodeDetailed(uri, policy)
-    },
+    private val decodeBackup: ((Uri, BackupImportPolicy) -> DecodedBackup)? = null,
     private val afterRestoreDiscovery: suspend (Set<DiscoveryMediaType>) -> Unit = { media ->
         settleRestoredDiscovery(context, media)
     },
@@ -122,6 +123,16 @@ class BackupRestorer(
     private val failedByType = ConcurrentHashMap<String, AtomicInteger>()
 
     private fun advanceProgress(): Int = restoreProgress.incrementAndGet()
+
+    private fun notifyRestoreProgressSafely(content: String, progress: Int, maxAmount: Int) {
+        try {
+            notifier.showRestoreProgress(content, progress, maxAmount, isSync)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Notification failures must not abort an in-progress restore.
+        }
+    }
 
     private fun expect(type: String, amount: Int) {
         if (amount <= 0) return
@@ -186,7 +197,33 @@ class BackupRestorer(
     }
 
     internal suspend fun restoreFromFile(uri: Uri, options: RestoreOptions) {
-        val decoded = decodeBackup(uri, options.importPolicy())
+        restoreAmount = 0
+        restoreProgress.set(0)
+        errors.clear()
+        expectedByType.clear()
+        restoredByType.clear()
+        failedByType.clear()
+
+        val customDecoder = decodeBackup
+        if (customDecoder != null) {
+            restoreDecodedBackup(customDecoder(uri, options.importPolicy()), options)
+            return
+        }
+
+        val openStream = {
+            context.contentResolver.openInputStream(uri)
+                ?: throw IllegalStateException("Cannot open backup stream for $uri")
+        }
+        val streamingReader = StreamingBackupReader()
+        val metadata = streamingReader.readMetadata(openStream, options.importPolicy())
+        if (metadata == null) {
+            restoreDecodedBackup(BackupDecoder(context).decodeDetailed(uri, options.importPolicy()), options)
+            return
+        }
+        restoreStreaming(openStream, streamingReader, metadata, options)
+    }
+
+    private suspend fun restoreDecodedBackup(decoded: DecodedBackup, options: RestoreOptions) {
         val backup = decoded.backup
 
         BackupDiagnosticLog.log(
@@ -197,38 +234,224 @@ class BackupRestorer(
                 "anime=${backup.backupAnime.size} novel=${backup.backupNovel.size}",
         )
 
-        // Store source mapping for error messages
-        val backupAnimeMaps = backup.backupAnimeSources
-        animeSourceMapping = backupAnimeMaps.associate { it.sourceId to it.name }
-        val backupMangaMaps = backup.backupSources
-        mangaSourceMapping = backupMangaMaps.associate { it.sourceId to it.name }
-        val backupNovelMaps = backup.backupNovelSources
-        novelSourceMapping = backupNovelMaps.associate { it.sourceId to it.name }
+        val shouldRestoreManga = options.libraryEntries && options.restoreManga
+        val shouldRestoreAnime = options.libraryEntries && options.restoreAnime
+        val shouldRestoreNovel = options.libraryEntries && options.restoreNovel
+
+        initRestoreCountsAndMappings(
+            backup = backup,
+            options = options,
+            mangaCount = backup.backupManga.size,
+            animeCount = backup.backupAnime.size,
+            novelCount = backup.backupNovel.size,
+        )
+
+        coroutineScope {
+            restorePreLibrarySections(backup, options)
+            if (options.libraryEntries) {
+                if (shouldRestoreAnime) {
+                    restoreAnime(
+                        backup.backupAnime,
+                        if (options.categories && options.restoreAnime) backup.backupAnimeCategories else emptyList(),
+                    )
+                }
+                if (shouldRestoreManga) {
+                    restoreManga(
+                        backup.backupManga,
+                        if (options.categories && options.restoreManga) backup.backupCategories else emptyList(),
+                    )
+                }
+                if (shouldRestoreNovel) {
+                    restoreNovel(
+                        backup.backupNovel,
+                        if (options.categories && options.restoreNovel) backup.backupNovelCategories else emptyList(),
+                    )
+                }
+                restoreSeriesSections(backup, options)
+            }
+            if (options.extensions) {
+                restoreExtensions(backup.backupExtensions)
+            }
+            restorePostLibrarySections(backup, options)
+        }
+        if (options.appSettings) {
+            restoreTranslationConfiguration(backup.backupTranslationConfiguration, options)
+        }
+        kotlin.coroutines.coroutineContext.ensureActive()
+        settleDiscoveryAfterRestore(
+            backup = backup,
+            options = options,
+            shouldRestoreAnime = shouldRestoreAnime,
+            shouldRestoreManga = shouldRestoreManga,
+            shouldRestoreNovel = shouldRestoreNovel,
+            hasAnime = backup.backupAnime.isNotEmpty(),
+            hasManga = backup.backupManga.isNotEmpty(),
+            hasNovel = backup.backupNovel.isNotEmpty(),
+            hasExtensions = backup.backupExtensions.isNotEmpty(),
+        )
+    }
+
+    private suspend fun restoreStreaming(
+        openStream: () -> java.io.InputStream,
+        streamingReader: StreamingBackupReader,
+        metadata: StreamingBackupMetadata,
+        options: RestoreOptions,
+    ) {
+        val backup = metadata.lightweightBackup
+
+        BackupDiagnosticLog.log(
+            context,
+            "restore_source",
+            "origin=${metadata.origin} legacySisterFallback=${options.legacySisterFallback} " +
+                "ambiguous=${metadata.ambiguousSourceIds} manga=${metadata.mangaCount} " +
+                "anime=${metadata.animeCount} novel=${metadata.novelCount}",
+        )
 
         val shouldRestoreManga = options.libraryEntries && options.restoreManga
         val shouldRestoreAnime = options.libraryEntries && options.restoreAnime
         val shouldRestoreNovel = options.libraryEntries && options.restoreNovel
-        val includeAllCategories = !options.libraryEntries
-        val shouldRestoreMangaCategories = options.categories && (includeAllCategories || options.restoreManga)
-        val shouldRestoreAnimeCategories = options.categories && (includeAllCategories || options.restoreAnime)
-        val shouldRestoreNovelCategories = options.categories && (includeAllCategories || options.restoreNovel)
 
-        // Stores are written to both the store fields and the legacy repo fields so an older build
-        // can still read them; replaying both would insert every store twice.
-        val animeExtensionStoreBackups = if (options.restoreAnime) backup.backupAnimeExtensionStore else emptyList()
-        val mangaExtensionStoreBackups = if (options.restoreManga) backup.backupMangaExtensionStore else emptyList()
-        val novelExtensionStoreBackups = if (options.restoreNovel) backup.backupNovelExtensionStore else emptyList()
-        val animeExtensionRepoBackups = if (options.restoreAnime) {
+        initRestoreCountsAndMappings(
+            backup = backup,
+            options = options,
+            mangaCount = metadata.mangaCount,
+            animeCount = metadata.animeCount,
+            novelCount = metadata.novelCount,
+        )
+
+        val animeCategories = if (options.categories &&
+            options.restoreAnime
+        ) {
+            backup.backupAnimeCategories
+        } else {
+            emptyList()
+        }
+        val mangaCategories = if (options.categories && options.restoreManga) backup.backupCategories else emptyList()
+        val novelCategories = if (options.categories &&
+            options.restoreNovel
+        ) {
+            backup.backupNovelCategories
+        } else {
+            emptyList()
+        }
+
+        coroutineScope {
+            restorePreLibrarySections(backup, options)
+
+            if (shouldRestoreManga || shouldRestoreAnime || shouldRestoreNovel || options.extensions) {
+                val restoredIdByBackupId = mutableMapOf<Long, Long>()
+                val deferredChildAnimes = mutableListOf<BackupAnime>()
+
+                streamingReader.streamEntries(
+                    openStream = openStream,
+                    metadata = metadata,
+                    restoreManga = shouldRestoreManga,
+                    restoreAnime = shouldRestoreAnime,
+                    restoreNovel = shouldRestoreNovel,
+                    restoreExtensions = options.extensions,
+                    onManga = { item ->
+                        restoreSingleManga(item, mangaCategories)
+                    },
+                    onAnime = { item ->
+                        val parentId = item.parentId
+                        if (parentId != null && parentId !in restoredIdByBackupId) {
+                            deferredChildAnimes += item
+                        } else {
+                            val resolvedParentId = parentId?.let(restoredIdByBackupId::get)
+                            restoreSingleAnime(
+                                item = item,
+                                backupAnimeCategories = animeCategories,
+                                seasons = emptyList(),
+                                resolvedParentId = resolvedParentId,
+                                restoredIdByBackupId = restoredIdByBackupId,
+                            )
+                        }
+                    },
+                    onNovel = { item ->
+                        restoreSingleNovel(item, novelCategories)
+                    },
+                    onExtension = { ext ->
+                        extensionsRestorer.restoreExtensions(listOf(ext))
+                    },
+                )
+
+                deferredChildAnimes.forEach { child ->
+                    kotlin.coroutines.coroutineContext.ensureActive()
+                    val resolvedParentId = child.parentId?.let(restoredIdByBackupId::get)
+                    restoreSingleAnime(
+                        item = child,
+                        backupAnimeCategories = animeCategories,
+                        seasons = emptyList(),
+                        resolvedParentId = resolvedParentId,
+                        restoredIdByBackupId = restoredIdByBackupId,
+                    )
+                }
+
+                if (options.extensions) {
+                    notifyRestoreProgressSafely(
+                        context.stringResource(MR.strings.source_settings),
+                        advanceProgress(),
+                        restoreAmount,
+                    )
+                }
+            }
+
+            if (options.libraryEntries) {
+                restoreSeriesSections(backup, options)
+            }
+            restorePostLibrarySections(backup, options)
+        }
+
+        if (options.appSettings) {
+            restoreTranslationConfiguration(backup.backupTranslationConfiguration, options)
+        }
+        kotlin.coroutines.coroutineContext.ensureActive()
+        settleDiscoveryAfterRestore(
+            backup = backup,
+            options = options,
+            shouldRestoreAnime = shouldRestoreAnime,
+            shouldRestoreManga = shouldRestoreManga,
+            shouldRestoreNovel = shouldRestoreNovel,
+            hasAnime = metadata.animeCount > 0,
+            hasManga = metadata.mangaCount > 0,
+            hasNovel = metadata.novelCount > 0,
+            hasExtensions = metadata.extensionsCount > 0,
+        )
+    }
+
+    private fun initRestoreCountsAndMappings(
+        backup: Backup,
+        options: RestoreOptions,
+        mangaCount: Int,
+        animeCount: Int,
+        novelCount: Int,
+    ) {
+        animeSourceMapping = backup.backupAnimeSources.associate { it.sourceId to it.name }
+        mangaSourceMapping = backup.backupSources.associate { it.sourceId to it.name }
+        novelSourceMapping = backup.backupNovelSources.associate { it.sourceId to it.name }
+
+        val includeAllMediaTypes = !options.libraryEntries
+        val shouldRestoreMangaCategories = options.categories && (includeAllMediaTypes || options.restoreManga)
+        val shouldRestoreAnimeCategories = options.categories && (includeAllMediaTypes || options.restoreAnime)
+        val shouldRestoreNovelCategories = options.categories && (includeAllMediaTypes || options.restoreNovel)
+
+        val animeExtensionStoreBackups =
+            if (includeAllMediaTypes || options.restoreAnime) backup.backupAnimeExtensionStore else emptyList()
+        val mangaExtensionStoreBackups =
+            if (includeAllMediaTypes || options.restoreManga) backup.backupMangaExtensionStore else emptyList()
+        val novelExtensionStoreBackups =
+            if (includeAllMediaTypes || options.restoreNovel) backup.backupNovelExtensionStore else emptyList()
+        val animeExtensionRepoBackups = if (includeAllMediaTypes || options.restoreAnime) {
             legacyExtensionRepoBackupsToRestore(backup.backupAnimeExtensionRepo, animeExtensionStoreBackups)
         } else {
             emptyList()
         }
-        val mangaExtensionRepoBackups = if (options.restoreManga) {
+        val mangaExtensionRepoBackups = if (includeAllMediaTypes || options.restoreManga) {
             legacyExtensionRepoBackupsToRestore(backup.backupMangaExtensionRepo, mangaExtensionStoreBackups)
         } else {
             emptyList()
         }
-        val novelExtensionRepoBackups = if (options.restoreNovel) {
+        val novelExtensionRepoBackups = if (includeAllMediaTypes || options.restoreNovel) {
             legacyExtensionRepoBackupsToRestore(backup.backupNovelExtensionRepo, novelExtensionStoreBackups)
         } else {
             emptyList()
@@ -236,16 +459,16 @@ class BackupRestorer(
 
         if (options.libraryEntries) {
             if (options.restoreManga) {
-                restoreAmount += backup.backupManga.size
-                expect(TYPE_MANGA, backup.backupManga.size)
+                restoreAmount += mangaCount
+                expect(TYPE_MANGA, mangaCount)
             }
             if (options.restoreAnime) {
-                restoreAmount += backup.backupAnime.size
-                expect(TYPE_ANIME, backup.backupAnime.size)
+                restoreAmount += animeCount
+                expect(TYPE_ANIME, animeCount)
             }
             if (options.restoreNovel) {
-                restoreAmount += backup.backupNovel.size
-                expect(TYPE_NOVEL, backup.backupNovel.size)
+                restoreAmount += novelCount
+                expect(TYPE_NOVEL, novelCount)
             }
             if (options.restoreAnime) restoreAmount += backup.backupAnimeSeries.size
             if (options.restoreManga) restoreAmount += backup.backupMangaSeries.size
@@ -274,146 +497,161 @@ class BackupRestorer(
         if (options.extensions) {
             restoreAmount += 1
         }
+    }
 
-        coroutineScope {
-            if (options.categories) {
-                restoreCategories(
-                    backupAnimeCategories = if (shouldRestoreAnimeCategories) {
-                        backup.backupAnimeCategories
-                    } else {
-                        emptyList()
-                    },
-                    backupMangaCategories = if (shouldRestoreMangaCategories) backup.backupCategories else emptyList(),
-                    backupNovelCategories = if (shouldRestoreNovelCategories) {
-                        backup.backupNovelCategories
-                    } else {
-                        emptyList()
-                    },
-                    restoreAnimeCategories = shouldRestoreAnimeCategories,
-                    restoreMangaCategories = shouldRestoreMangaCategories,
-                    restoreNovelCategories = shouldRestoreNovelCategories,
-                )
-            }
-            if (options.appSettings) {
-                restoreAppPreferences(
-                    preferences = backup.backupPreferences,
-                    mangaCategories = backup.backupCategories.takeIf { shouldRestoreMangaCategories },
-                    animeCategories = backup.backupAnimeCategories.takeIf { shouldRestoreAnimeCategories },
-                    novelCategories = backup.backupNovelCategories.takeIf { shouldRestoreNovelCategories },
-                )
-            }
-            if (options.sourceSettings) {
-                restoreSourcePreferences(backup.backupSourcePreferences)
-            }
-            if (options.libraryEntries) {
-                val libraryRestoreJobs = mutableListOf<kotlinx.coroutines.Job>()
-                if (shouldRestoreAnime) {
-                    libraryRestoreJobs += restoreAnime(
-                        backup.backupAnime,
-                        if (shouldRestoreAnimeCategories) backup.backupAnimeCategories else emptyList(),
-                    )
-                }
-                if (shouldRestoreManga) {
-                    libraryRestoreJobs += restoreManga(
-                        backup.backupManga,
-                        if (shouldRestoreMangaCategories) backup.backupCategories else emptyList(),
-                    )
-                }
-                if (shouldRestoreNovel) {
-                    libraryRestoreJobs += restoreNovel(
-                        backup.backupNovel,
-                        if (shouldRestoreNovelCategories) backup.backupNovelCategories else emptyList(),
-                    )
-                }
-                libraryRestoreJobs.joinAll()
-                if (shouldRestoreAnime) {
-                    restoreAnimeSeries(backup.backupAnimeSeries)
-                }
-                if (shouldRestoreManga) {
-                    restoreMangaSeries(backup.backupMangaSeries)
-                }
-                if (shouldRestoreNovel) {
-                    restoreNovelSeries(backup.backupNovelSeries)
-                }
-            }
-            if (options.extensionRepoSettings) {
-                restoreExtensionStores(
-                    animeExtensionStoreBackups,
-                    mangaExtensionStoreBackups,
-                    novelExtensionStoreBackups,
-                )
-                restoreExtensionRepos(
-                    animeExtensionRepoBackups,
-                    mangaExtensionRepoBackups,
-                    novelExtensionRepoBackups,
-                )
-            }
-            if (options.customButtons) {
-                restoreCustomButtons(backup.backupCustomButton)
-            }
-            if (options.extensions) {
-                restoreExtensions(backup.backupExtensions)
-            }
+    private suspend fun CoroutineScope.restorePreLibrarySections(backup: Backup, options: RestoreOptions) {
+        val includeAllMediaTypes = !options.libraryEntries
+        val shouldRestoreMangaCategories = options.categories && (includeAllMediaTypes || options.restoreManga)
+        val shouldRestoreAnimeCategories = options.categories && (includeAllMediaTypes || options.restoreAnime)
+        val shouldRestoreNovelCategories = options.categories && (includeAllMediaTypes || options.restoreNovel)
 
-            // Restore feeds (always if present in backup)
-            if (backup.backupFeeds.isNotEmpty()) {
-                feedRestorer.restoreFeeds(backup.backupFeeds)
-            }
-
-            // Restore reels favorites + creator follows when the user kept the options enabled
-            if (options.reelsFavorites && backup.backupReelsFavorites.isNotEmpty()) {
-                reelsFavoritesRestorer.restoreReelsFavorites(backup.backupReelsFavorites)
-            }
-            if (options.reelsFollows && backup.backupReelsFollows.isNotEmpty()) {
-                reelsFollowsRestorer.restoreReelsFollows(backup.backupReelsFollows)
-            }
-
-            // Restore discovery «Для тебя» (hidden titles + tag blacklist + taste signals), idempotent merge
-            if (
-                options.discoveryData &&
-                (
-                    backup.backupDiscoveryHidden.isNotEmpty() ||
-                        backup.backupDiscoveryBlacklistTags.isNotEmpty() ||
-                        backup.backupDiscoverySignals.isNotEmpty() ||
-                        backup.backupDiscoveryTitleMemory.isNotEmpty() ||
-                        backup.backupDiscoveryTasteResetEpochs.isNotEmpty()
-                    )
-            ) {
-                discoveryRestorer.restoreDiscovery(
-                    hidden = backup.backupDiscoveryHidden,
-                    tags = backup.backupDiscoveryBlacklistTags,
-                    signals = backup.backupDiscoverySignals,
-                    titleMemory = backup.backupDiscoveryTitleMemory,
-                    tasteResetEpochs = backup.backupDiscoveryTasteResetEpochs,
-                )
-            }
-
-            // Restore achievements if option enabled
-            if (options.achievements || options.stats) {
-                restoreAchievements(
-                    achievements = if (options.achievements) backup.backupAchievements else emptyList(),
-                    userProfile = backup.backupUserProfile.takeIf { options.achievements },
-                    activityLog = if (options.achievements) backup.backupActivityLog else emptyList(),
-                    stats = backup.backupStats.takeIf { options.stats },
-                    memorial = backup.backupCrystalMemorial.takeIf { options.achievements },
-                )
-            }
-
-            // TODO: optionally trigger online library + tracker update
+        if (options.categories) {
+            restoreCategories(
+                backupAnimeCategories = if (shouldRestoreAnimeCategories) {
+                    backup.backupAnimeCategories
+                } else {
+                    emptyList()
+                },
+                backupMangaCategories = if (shouldRestoreMangaCategories) backup.backupCategories else emptyList(),
+                backupNovelCategories = if (shouldRestoreNovelCategories) {
+                    backup.backupNovelCategories
+                } else {
+                    emptyList()
+                },
+                restoreAnimeCategories = shouldRestoreAnimeCategories,
+                restoreMangaCategories = shouldRestoreMangaCategories,
+                restoreNovelCategories = shouldRestoreNovelCategories,
+            )
         }
-        // Await the entire scope first: restored preferences and stable novel identities must exist.
         if (options.appSettings) {
-            restoreTranslationConfiguration(backup.backupTranslationConfiguration, options)
+            restoreAppPreferences(
+                preferences = backup.backupPreferences,
+                mangaCategories = backup.backupCategories.takeIf { shouldRestoreMangaCategories },
+                animeCategories = backup.backupAnimeCategories.takeIf { shouldRestoreAnimeCategories },
+                novelCategories = backup.backupNovelCategories.takeIf { shouldRestoreNovelCategories },
+            )
         }
-        kotlin.coroutines.coroutineContext.ensureActive()
+        if (options.sourceSettings) {
+            restoreSourcePreferences(backup.backupSourcePreferences)
+        }
+    }
+
+    private suspend fun restoreSeriesSections(backup: Backup, options: RestoreOptions) {
+        if (options.restoreAnime) {
+            restoreAnimeSeries(backup.backupAnimeSeries)
+        }
+        if (options.restoreManga) {
+            restoreMangaSeries(backup.backupMangaSeries)
+        }
+        if (options.restoreNovel) {
+            restoreNovelSeries(backup.backupNovelSeries)
+        }
+    }
+
+    private suspend fun CoroutineScope.restorePostLibrarySections(backup: Backup, options: RestoreOptions) {
+        val includeAllMediaTypes = !options.libraryEntries
+        val animeExtensionStoreBackups =
+            if (includeAllMediaTypes || options.restoreAnime) backup.backupAnimeExtensionStore else emptyList()
+        val mangaExtensionStoreBackups =
+            if (includeAllMediaTypes || options.restoreManga) backup.backupMangaExtensionStore else emptyList()
+        val novelExtensionStoreBackups =
+            if (includeAllMediaTypes || options.restoreNovel) backup.backupNovelExtensionStore else emptyList()
+        val animeExtensionRepoBackups = if (includeAllMediaTypes || options.restoreAnime) {
+            legacyExtensionRepoBackupsToRestore(backup.backupAnimeExtensionRepo, animeExtensionStoreBackups)
+        } else {
+            emptyList()
+        }
+        val mangaExtensionRepoBackups = if (includeAllMediaTypes || options.restoreManga) {
+            legacyExtensionRepoBackupsToRestore(backup.backupMangaExtensionRepo, mangaExtensionStoreBackups)
+        } else {
+            emptyList()
+        }
+        val novelExtensionRepoBackups = if (includeAllMediaTypes || options.restoreNovel) {
+            legacyExtensionRepoBackupsToRestore(backup.backupNovelExtensionRepo, novelExtensionStoreBackups)
+        } else {
+            emptyList()
+        }
+
+        if (options.extensionRepoSettings) {
+            restoreExtensionStores(
+                animeExtensionStoreBackups,
+                mangaExtensionStoreBackups,
+                novelExtensionStoreBackups,
+            )
+            restoreExtensionRepos(
+                animeExtensionRepoBackups,
+                mangaExtensionRepoBackups,
+                novelExtensionRepoBackups,
+            )
+        }
+        if (options.customButtons) {
+            restoreCustomButtons(backup.backupCustomButton)
+        }
+
+        // Restore feeds (always if present in backup)
+        if (backup.backupFeeds.isNotEmpty()) {
+            feedRestorer.restoreFeeds(backup.backupFeeds)
+        }
+
+        // Restore reels favorites + creator follows when the user kept the options enabled
+        if (options.reelsFavorites && backup.backupReelsFavorites.isNotEmpty()) {
+            reelsFavoritesRestorer.restoreReelsFavorites(backup.backupReelsFavorites)
+        }
+        if (options.reelsFollows && backup.backupReelsFollows.isNotEmpty()) {
+            reelsFollowsRestorer.restoreReelsFollows(backup.backupReelsFollows)
+        }
+
+        // Restore discovery «Для тебя» (hidden titles + tag blacklist + taste signals), idempotent merge
+        if (
+            options.discoveryData &&
+            (
+                backup.backupDiscoveryHidden.isNotEmpty() ||
+                    backup.backupDiscoveryBlacklistTags.isNotEmpty() ||
+                    backup.backupDiscoverySignals.isNotEmpty() ||
+                    backup.backupDiscoveryTitleMemory.isNotEmpty() ||
+                    backup.backupDiscoveryTasteResetEpochs.isNotEmpty()
+                )
+        ) {
+            discoveryRestorer.restoreDiscovery(
+                hidden = backup.backupDiscoveryHidden,
+                tags = backup.backupDiscoveryBlacklistTags,
+                signals = backup.backupDiscoverySignals,
+                titleMemory = backup.backupDiscoveryTitleMemory,
+                tasteResetEpochs = backup.backupDiscoveryTasteResetEpochs,
+            )
+        }
+
+        // Restore achievements if option enabled
+        if (options.achievements || options.stats) {
+            restoreAchievements(
+                achievements = if (options.achievements) backup.backupAchievements else emptyList(),
+                userProfile = backup.backupUserProfile.takeIf { options.achievements },
+                activityLog = if (options.achievements) backup.backupActivityLog else emptyList(),
+                stats = backup.backupStats.takeIf { options.stats },
+                memorial = backup.backupCrystalMemorial.takeIf { options.achievements },
+            )
+        }
+    }
+
+    private suspend fun settleDiscoveryAfterRestore(
+        backup: Backup,
+        options: RestoreOptions,
+        shouldRestoreAnime: Boolean,
+        shouldRestoreManga: Boolean,
+        shouldRestoreNovel: Boolean,
+        hasAnime: Boolean,
+        hasManga: Boolean,
+        hasNovel: Boolean,
+        hasExtensions: Boolean,
+    ) {
         val affected = buildSet {
-            if (shouldRestoreAnime && backup.backupAnime.isNotEmpty()) add(DiscoveryMediaType.ANIME)
-            if (shouldRestoreManga && backup.backupManga.isNotEmpty()) add(DiscoveryMediaType.MANGA)
-            if (shouldRestoreNovel && backup.backupNovel.isNotEmpty()) add(DiscoveryMediaType.NOVEL)
+            if (shouldRestoreAnime && hasAnime) add(DiscoveryMediaType.ANIME)
+            if (shouldRestoreManga && hasManga) add(DiscoveryMediaType.MANGA)
+            if (shouldRestoreNovel && hasNovel) add(DiscoveryMediaType.NOVEL)
             if (options.appSettings) {
                 backup.backupPreferences.forEach { preference ->
                     val key = preference.key
-                    if (eu.kanade.domain.discovery.service.DiscoveryPreferences.isRuntimeStateKey(key)) {
+                    if (DiscoveryPreferences.isRuntimeStateKey(key)) {
                         return@forEach
                     }
                     val perMedia = DiscoveryMediaType.entries.firstOrNull { type ->
@@ -432,12 +670,12 @@ class BackupRestorer(
                         }
                         key == "suggestions_use_novelupdates" -> add(DiscoveryMediaType.NOVEL)
                         key == "suggestions_use_shikimori" ||
-                            eu.kanade.domain.discovery.service.DiscoveryPreferences.isGenerationConfigKey(key) ->
+                            DiscoveryPreferences.isGenerationConfigKey(key) ->
                             addAll(DiscoveryMediaType.entries)
                     }
                 }
             }
-            if (options.extensions && backup.backupExtensions.isNotEmpty()) {
+            if (options.extensions && hasExtensions) {
                 addAll(DiscoveryMediaType.entries)
             }
             if (options.discoveryData) {
@@ -474,102 +712,129 @@ class BackupRestorer(
             if (backupAnimeCategories.isNotEmpty()) {
                 animeCategoriesRestorer(backupAnimeCategories)
             }
-            notifier.showRestoreProgress(
+            notifyRestoreProgressSafely(
                 context.stringResource(MR.strings.categories),
                 advanceProgress(),
                 restoreAmount,
-                isSync,
             )
         }
         if (restoreMangaCategories) {
             if (backupMangaCategories.isNotEmpty()) {
                 mangaCategoriesRestorer(backupMangaCategories)
             }
-            notifier.showRestoreProgress(
+            notifyRestoreProgressSafely(
                 context.stringResource(MR.strings.categories),
                 advanceProgress(),
                 restoreAmount,
-                isSync,
             )
         }
         if (restoreNovelCategories) {
             if (backupNovelCategories.isNotEmpty()) {
                 novelCategoriesRestorer(backupNovelCategories)
             }
-            notifier.showRestoreProgress(
+            notifyRestoreProgressSafely(
                 context.stringResource(MR.strings.categories),
                 advanceProgress(),
                 restoreAmount,
-                isSync,
             )
         }
     }
 
-    private fun CoroutineScope.restoreAnime(
+    private suspend fun restoreAnime(
         backupAnimes: List<BackupAnime>,
         backupAnimeCategories: List<BackupCategory>,
-    ) = launch {
-        animeRestorer.sortByNew(backupAnimes)
-            .forEach {
-                ensureActive()
+    ) {
+        val seasonsByParentId = backupAnimes
+            .filter { it.parentId != null }
+            .groupBy { it.parentId!! }
+        val orderedAnimes = animeRestorer.sortByNew(backupAnimes)
+            .sortedBy { it.parentId != null }
+        val restoredIdByBackupId = mutableMapOf<Long, Long>()
 
-                val seasons = backupAnimes.filter { s -> s.parentId == it.id }
-                try {
-                    animeRestorer.restore(it, backupAnimeCategories, seasons)
-                    markRestored(TYPE_ANIME)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    markFailed(TYPE_ANIME)
-                    val sourceName = animeSourceMapping[it.source] ?: it.source.toString()
-                    errors.add(Date() to "${it.title} [$sourceName]: ${e.message}")
-                }
+        orderedAnimes.forEach {
+            kotlin.coroutines.coroutineContext.ensureActive()
 
-                notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
-            }
+            val seasons = it.id?.let(seasonsByParentId::get).orEmpty()
+            val resolvedParentId = it.parentId?.let(restoredIdByBackupId::get)
+            restoreSingleAnime(it, backupAnimeCategories, seasons, resolvedParentId, restoredIdByBackupId)
+        }
     }
 
-    private fun CoroutineScope.restoreManga(
+    private suspend fun restoreSingleAnime(
+        item: BackupAnime,
+        backupAnimeCategories: List<BackupCategory>,
+        seasons: List<BackupAnime>,
+        resolvedParentId: Long?,
+        restoredIdByBackupId: MutableMap<Long, Long>,
+    ) {
+        try {
+            val restoredId = animeRestorer.restore(item, backupAnimeCategories, seasons, resolvedParentId)
+            item.id?.let { oldId -> restoredIdByBackupId[oldId] = restoredId }
+            markRestored(TYPE_ANIME)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            markFailed(TYPE_ANIME)
+            val sourceName = animeSourceMapping[item.source] ?: item.source.toString()
+            errors.add(Date() to "${item.title} [$sourceName]: ${e.message}")
+        }
+
+        notifyRestoreProgressSafely(item.title, advanceProgress(), restoreAmount)
+    }
+
+    private suspend fun restoreManga(
         backupMangas: List<BackupManga>,
         backupMangaCategories: List<BackupCategory>,
-    ) = launch {
+    ) {
         mangaRestorer.sortByNew(backupMangas)
             .forEach {
-                ensureActive()
-
-                try {
-                    mangaRestorer.restore(it, backupMangaCategories)
-                    markRestored(TYPE_MANGA)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    markFailed(TYPE_MANGA)
-                    val sourceName = mangaSourceMapping[it.source] ?: it.source.toString()
-                    errors.add(Date() to "${it.title} [$sourceName]: ${e.message}")
-                }
-
-                notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+                kotlin.coroutines.coroutineContext.ensureActive()
+                restoreSingleManga(it, backupMangaCategories)
             }
     }
 
-    private fun CoroutineScope.restoreNovel(
+    private suspend fun restoreSingleManga(
+        item: BackupManga,
+        backupMangaCategories: List<BackupCategory>,
+    ) {
+        try {
+            mangaRestorer.restore(item, backupMangaCategories)
+            markRestored(TYPE_MANGA)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            markFailed(TYPE_MANGA)
+            val sourceName = mangaSourceMapping[item.source] ?: item.source.toString()
+            errors.add(Date() to "${item.title} [$sourceName]: ${e.message}")
+        }
+
+        notifyRestoreProgressSafely(item.title, advanceProgress(), restoreAmount)
+    }
+
+    private suspend fun restoreNovel(
         backupNovels: List<BackupNovel>,
         backupNovelCategories: List<BackupCategory>,
-    ) = launch {
+    ) {
         novelRestorer.sortByNew(backupNovels)
             .forEach {
-                ensureActive()
-
-                try {
-                    novelRestorer.restore(it, backupNovelCategories)
-                    markRestored(TYPE_NOVEL)
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    markFailed(TYPE_NOVEL)
-                    val sourceName = novelSourceMapping[it.source] ?: it.source.toString()
-                    errors.add(Date() to "${it.title} [$sourceName]: ${e.message}")
-                }
-
-                notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+                kotlin.coroutines.coroutineContext.ensureActive()
+                restoreSingleNovel(it, backupNovelCategories)
             }
+    }
+
+    private suspend fun restoreSingleNovel(
+        item: BackupNovel,
+        backupNovelCategories: List<BackupCategory>,
+    ) {
+        try {
+            novelRestorer.restore(item, backupNovelCategories)
+            markRestored(TYPE_NOVEL)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            markFailed(TYPE_NOVEL)
+            val sourceName = novelSourceMapping[item.source] ?: item.source.toString()
+            errors.add(Date() to "${item.title} [$sourceName]: ${e.message}")
+        }
+
+        notifyRestoreProgressSafely(item.title, advanceProgress(), restoreAmount)
     }
 
     private suspend fun restoreAnimeSeries(
@@ -585,7 +850,7 @@ class BackupRestorer(
                     Date() to "Anime series '${it.title}': ${e.message}",
                 )
             }
-            notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+            notifyRestoreProgressSafely(it.title, advanceProgress(), restoreAmount)
         }
     }
 
@@ -602,7 +867,7 @@ class BackupRestorer(
                     Date() to "Manga series '${it.title}': ${e.message}",
                 )
             }
-            notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+            notifyRestoreProgressSafely(it.title, advanceProgress(), restoreAmount)
         }
     }
 
@@ -619,7 +884,7 @@ class BackupRestorer(
                     Date() to "Novel series '${it.title}': ${e.message}",
                 )
             }
-            notifier.showRestoreProgress(it.title, advanceProgress(), restoreAmount, isSync)
+            notifyRestoreProgressSafely(it.title, advanceProgress(), restoreAmount)
         }
     }
 
@@ -658,11 +923,10 @@ class BackupRestorer(
             errors.add(Date() to "AI translator: configuration could not be restored")
         }
         if (backup != null) {
-            notifier.showRestoreProgress(
+            notifyRestoreProgressSafely(
                 context.stringResource(MR.strings.app_settings),
                 advanceProgress(),
                 restoreAmount,
-                isSync,
             )
         }
     }
@@ -681,11 +945,10 @@ class BackupRestorer(
             backupNovelCategories = novelCategories,
         )
 
-        notifier.showRestoreProgress(
+        notifyRestoreProgressSafely(
             context.stringResource(MR.strings.app_settings),
             advanceProgress(),
             restoreAmount,
-            isSync,
         )
     }
 
@@ -693,11 +956,10 @@ class BackupRestorer(
         ensureActive()
         preferenceRestorer.restoreSource(preferences)
 
-        notifier.showRestoreProgress(
+        notifyRestoreProgressSafely(
             context.stringResource(MR.strings.source_settings),
             advanceProgress(),
             restoreAmount,
-            isSync,
         )
     }
 
@@ -719,11 +981,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
 
@@ -740,11 +1001,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
 
@@ -761,11 +1021,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
     }
@@ -788,11 +1047,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
 
@@ -809,11 +1067,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
 
@@ -830,11 +1087,10 @@ class BackupRestorer(
                     )
                 }
 
-                notifier.showRestoreProgress(
+                notifyRestoreProgressSafely(
                     context.stringResource(MR.strings.extensionRepo_settings),
                     advanceProgress(),
                     restoreAmount,
-                    isSync,
                 )
             }
     }
@@ -843,11 +1099,10 @@ class BackupRestorer(
         ensureActive()
         customButtonRestorer(customButtons)
 
-        notifier.showRestoreProgress(
+        notifyRestoreProgressSafely(
             context.stringResource(AYMR.strings.custom_button_settings),
             advanceProgress(),
             restoreAmount,
-            isSync,
         )
     }
 
@@ -855,11 +1110,10 @@ class BackupRestorer(
         ensureActive()
         extensionsRestorer.restoreExtensions(extensions)
 
-        notifier.showRestoreProgress(
+        notifyRestoreProgressSafely(
             context.stringResource(MR.strings.source_settings),
             advanceProgress(),
             restoreAmount,
-            isSync,
         )
     }
 

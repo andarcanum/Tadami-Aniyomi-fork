@@ -39,7 +39,7 @@ private fun JsonElement.toPlugin(repoUrl: String): NovelPlugin.Available? {
     val customCss = obj["customCSS"]?.stringValue()?.resolveAgainstRepo(repoUrl)
     val hasSettings = obj["hasSettings"]?.jsonPrimitive?.booleanOrNull ?: false
     val sha256 = obj["sha256"]?.stringValue().orEmpty()
-    val versionCode = parseVersion(obj["version"])
+    val versionCode = parseNovelPluginVersion(obj["version"])
     val rawVersion = obj["version"]?.stringValue()
     val versionName = rawVersion?.takeIf { it.isNotBlank() } ?: versionCode.toString()
     val isNsfw = obj["nsfw"].parseNsfwFlag()
@@ -72,7 +72,7 @@ private fun JsonObject.toKotlinExtensionPlugin(repoUrl: String): NovelPlugin.Ava
         .substringAfter("NovelApp: ")
         .ifBlank { rawName }
     val lang = normalizeNovelLang(this["lang"]?.stringValue())
-    val versionCode = parseVersion(this["code"] ?: this["version"])
+    val versionCode = parseNovelPluginVersion(this["code"] ?: this["version"])
     val versionName = this["version"]?.stringValue()?.takeIf { it.isNotBlank() } ?: versionCode.toString()
     val site = this["sources"]
         ?.jsonArray
@@ -136,8 +136,8 @@ private fun String.resolveApkAgainstRepo(repoUrl: String): String? {
     return base.resolve(apkPath)?.takeIf { it.isHttps }?.toString()
 }
 
-private fun parseVersion(element: JsonElement?): Int {
-    val primitive = element?.jsonPrimitive ?: return 0
+internal fun parseNovelPluginVersion(element: JsonElement?): Int {
+    val primitive = element as? JsonPrimitive ?: return 0
     if (!primitive.isString) {
         return primitive.content.toIntOrNull() ?: 0
     }

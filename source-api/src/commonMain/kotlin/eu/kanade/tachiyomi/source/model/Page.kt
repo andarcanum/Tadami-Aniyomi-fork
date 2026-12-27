@@ -7,6 +7,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
+/**
+ * Upstream-pure `source-api` model: do not add custom Tadami-only fields or methods here.
+ * Extensions probe ABI members by name via reflection (`AppSupport.kt`).
+ */
 @Serializable
 open class Page(
     val index: Int,

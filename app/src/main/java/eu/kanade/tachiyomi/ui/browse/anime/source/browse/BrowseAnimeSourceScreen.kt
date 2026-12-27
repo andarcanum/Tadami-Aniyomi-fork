@@ -256,7 +256,7 @@ data class BrowseAnimeSourceScreen(
                             navigator.push(AnimeScreen(anime.id, true))
                         } else {
                             navigator.push(
-                                TitleCarouselScreen(
+                                TitleCarouselScreen.create(
                                     type = TitleCarouselType.Anime,
                                     sourceId = screenModel.source.id,
                                     initialTitleIds = snapshot,

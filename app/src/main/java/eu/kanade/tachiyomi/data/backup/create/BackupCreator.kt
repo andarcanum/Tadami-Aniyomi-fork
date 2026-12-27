@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import com.hippo.unifile.UniFile
 import com.tadami.aurora.BuildConfig
+import eu.kanade.tachiyomi.data.backup.BackupContentSummary
 import eu.kanade.tachiyomi.data.backup.BackupDiagnosticLog
 import eu.kanade.tachiyomi.data.backup.BackupOrigin
 import eu.kanade.tachiyomi.data.backup.contentSummary
@@ -237,7 +238,7 @@ class BackupCreator(
                 }
             }
 
-            val finalBackupManga = if (options.sisterAppCompatible) {
+            val allSisterManga = if (options.sisterAppCompatible) {
                 backupManga + backupNovel.map { it.toBackupManga() }
             } else {
                 backupManga
@@ -251,9 +252,9 @@ class BackupCreator(
             }
 
             val backup = Backup(
-                backupManga = finalBackupManga,
+                backupManga = backupManga,
                 backupCategories = finalCategories,
-                backupSources = backupMangaSources(finalBackupManga),
+                backupSources = backupMangaSources(allSisterManga),
                 backupPreferences = backupAppPreferences(options),
                 backupSourcePreferences = backupSourcePreferences(options),
                 backupMangaExtensionRepo = backupMangaExtensionRepos(
@@ -271,7 +272,7 @@ class BackupCreator(
                     includeAnimeCategories,
                 ),
                 backupAnimeSources = backupAnimeSources(backupAnime),
-                backupNovel = if (options.sisterAppCompatible) emptyList() else backupNovel,
+                backupNovel = backupNovel,
                 backupNovelCategories = if (options.sisterAppCompatible) {
                     emptyList()
                 } else {
@@ -325,11 +326,19 @@ class BackupCreator(
                 },
             )
 
-            // The object above already mirrors the wire: sister mode flattens novels into the
-            // manga section and carries anime at the native numbers, so its in-memory counts are
-            // exactly the counts the staged file will report. Computed before serialization so
-            // nothing re-reads the source graph after the encode starts.
-            val expectedSummary = backup.contentSummary()
+            // Sister mode flattens backupManga + backupNovel into field 1 on the wire while keeping
+            // them separate on Backup so emitSister can tag each entry in TadamiSisterManifest.
+            // Computed before serialization so nothing re-reads the source graph after encode starts.
+            val expectedSummary = if (options.sisterAppCompatible) {
+                BackupContentSummary(
+                    mangaCount = backupManga.size + backupNovel.size,
+                    animeCount = backupAnime.size,
+                    novelCount = 0,
+                    categoriesCount = finalCategories.size + backup.backupAnimeCategories.size,
+                )
+            } else {
+                backup.contentSummary()
+            }
 
             val expectedOrigin = if (options.sisterAppCompatible) {
                 BackupOrigin.TADAMI_SISTER

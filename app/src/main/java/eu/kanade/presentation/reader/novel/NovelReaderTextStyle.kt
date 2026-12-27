@@ -68,7 +68,7 @@ internal fun resolvePageReaderBaseTextStyle(
     baseStyle: TextStyle,
     color: Color,
     backgroundColor: Color,
-    fontSize: Int,
+    fontSize: Float,
     lineHeight: Float,
     fontFamily: androidx.compose.ui.text.font.FontFamily?,
     textAlign: TextAlign?,
@@ -103,7 +103,7 @@ internal fun resolvePageReaderBaseTextStyle(
 internal fun resolvePageReaderBlockTextStyle(
     baseStyle: TextStyle,
     isChapterTitle: Boolean,
-    fontSize: Int,
+    fontSize: Float,
     lineHeight: Float,
     fontFamily: androidx.compose.ui.text.font.FontFamily?,
     chapterTitleFontFamily: androidx.compose.ui.text.font.FontFamily?,

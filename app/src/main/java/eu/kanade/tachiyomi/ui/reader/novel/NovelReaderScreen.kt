@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -45,6 +46,7 @@ import eu.kanade.presentation.reader.novel.NovelReaderPageReaderHandoffTarget
 import eu.kanade.presentation.reader.novel.NovelReaderScreen
 import eu.kanade.presentation.reader.novel.NovelReaderScreenActions
 import eu.kanade.presentation.reader.novel.NovelReaderSystemUiSession
+import eu.kanade.presentation.reader.novel.NovelReaderTtsChapterHandoffPolicy
 import eu.kanade.presentation.reader.novel.SeriesInterstitialOverlay
 import eu.kanade.presentation.reader.novel.SystemUIController
 import eu.kanade.presentation.reader.novel.readNovelReaderCustomBackgroundItems
@@ -81,6 +83,8 @@ import eu.kanade.tachiyomi.ui.reader.novel.tts.NovelTtsPlaybackState
 import eu.kanade.tachiyomi.util.system.isNightMode
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
+import logcat.LogPriority
+import logcat.logcat
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -109,9 +113,10 @@ class NovelReaderScreen(
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
+        var activeChapterId by rememberSaveable { mutableStateOf(chapterId) }
         val screenModel = rememberScreenModel {
             NovelReaderScreenModel(
-                chapterId = chapterId,
+                chapterId = activeChapterId,
                 seriesId = seriesId,
                 autoStartGeminiTranslation = autoStartGeminiTranslation,
                 translationProfiles =
@@ -152,6 +157,9 @@ class NovelReaderScreen(
             onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
         if (currentState is NovelReaderScreenModel.State.Success) {
+            LaunchedEffect(currentState.chapter.id) {
+                activeChapterId = currentState.chapter.id
+            }
             val presenceManager = remember { Injekt.get<DiscordPresenceManager>() }
             val presenceHandle = remember { Any() }
             val presenceStartedAt = remember { System.currentTimeMillis() }
@@ -295,7 +303,7 @@ class NovelReaderScreen(
                         exitReader()
                     }
                 }
-                DisposableEffect(successState.chapter.id, successState.readerSettings.ttsEnabled) {
+                DisposableEffect(screenModel, successState.readerSettings.ttsEnabled) {
                     var isBound = false
                     val connection = object : ServiceConnection {
                         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
@@ -323,7 +331,12 @@ class NovelReaderScreen(
                         }
                     }
                 }
-                DisposableEffect(successState.ttsUiState.playbackState, successState.readerSettings.ttsEnabled) {
+                var hadActiveTtsPlayback by remember(screenModel) { mutableStateOf(false) }
+                DisposableEffect(
+                    screenModel,
+                    successState.ttsUiState.playbackState,
+                    successState.readerSettings.ttsEnabled,
+                ) {
                     val shouldRunService =
                         successState.readerSettings.ttsEnabled &&
                             (
@@ -332,8 +345,18 @@ class NovelReaderScreen(
                                 )
                     val serviceIntent = Intent(context, NovelTtsPlaybackService::class.java)
                     if (shouldRunService) {
-                        ContextCompat.startForegroundService(context, serviceIntent)
-                    } else {
+                        hadActiveTtsPlayback = true
+                        runCatching { ContextCompat.startForegroundService(context, serviceIntent) }
+                            .onFailure { error ->
+                                logcat(LogPriority.WARN) {
+                                    "Failed to start TTS foreground service: $error"
+                                }
+                            }
+                    } else if (
+                        hadActiveTtsPlayback &&
+                        !NovelReaderTtsChapterHandoffPolicy.hasAnyPendingRestore()
+                    ) {
+                        hadActiveTtsPlayback = false
                         context.stopService(serviceIntent)
                         androidx.core.app.NotificationManagerCompat.from(context)
                             .cancel(eu.kanade.tachiyomi.data.notification.Notifications.ID_NOVEL_TTS_PLAYBACK)
@@ -483,6 +506,7 @@ class NovelReaderScreen(
                             onCancelAutoScrollHandoff = screenModel::cancelAutoScrollHandoff,
                             onRequestAutoScrollNextChapterPrefetch = screenModel::requestAutoScrollNextChapterPrefetch,
                             onOpenPreviousChapter = { previousChapterId ->
+                                screenModel.clearPendingTtsChapterHandoff()
                                 // In book mode the whole novel is one continuous document, so moving to
                                 // the previous chapter only seeks within the book instead of replacing
                                 // the reader screen.
@@ -518,6 +542,7 @@ class NovelReaderScreen(
                                 }
                             },
                             onOpenNextChapter = { nextChapterId ->
+                                screenModel.clearPendingTtsChapterHandoff()
                                 // In book mode the whole novel is one continuous document, so moving to
                                 // the next chapter only seeks within the book instead of replacing the
                                 // reader screen.
@@ -550,7 +575,31 @@ class NovelReaderScreen(
                                     )
                                 }
                             },
+                            onSyncTtsChapter = { targetChapterId ->
+                                if (successState.bookMode.isEnabled) {
+                                    return@NovelReaderScreenActions
+                                }
+                                if (screenModel.openChapterInPlaceForTts(targetChapterId)) {
+                                    return@NovelReaderScreenActions
+                                }
+                                NovelReaderTtsChapterHandoffPolicy.markPendingRestore(targetChapterId)
+                                coroutineScope.launch {
+                                    screenModel.persistCurrentChapterExitState()
+                                    NovelReaderSystemUiSession.markInternalChapterReplace()
+                                    NovelReaderChapterHandoffPolicy.markInternalChapterHandoff(
+                                        NovelReaderPageReaderHandoffTarget.START,
+                                    )
+                                    navigator.replace(
+                                        NovelReaderScreen(
+                                            targetChapterId,
+                                            sourceId = successState.novel.source,
+                                            seriesId = seriesId,
+                                        ),
+                                    )
+                                }
+                            },
                             onOpenChapter = { chapterId ->
+                                screenModel.clearPendingTtsChapterHandoff()
                                 // In book mode the whole novel is one continuous document, so jumping to a
                                 // chapter only moves the reading position instead of reloading the screen.
                                 if (successState.bookMode.isEnabled &&

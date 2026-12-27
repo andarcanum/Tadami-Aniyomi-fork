@@ -3,7 +3,6 @@ package eu.kanade.tachiyomi.ui.reels.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
@@ -36,10 +35,10 @@ internal fun Modifier.reelsGlassSurface(
     shape: Shape = CircleShape,
     active: Boolean = false,
     eInk: Boolean = false,
-    eInkColor: Color = Color(0xFF1B1725),
+    eInkColor: Color = AuroraTheme.colors.surface,
     subtle: Boolean = false,
 ): Modifier {
-    val accent = AuroraTheme.colors.accent
+    val cinema = rememberReelsCinemaPalette()
     val eInkBorder = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
     return this
         .clip(shape)
@@ -48,28 +47,27 @@ internal fun Modifier.reelsGlassSurface(
                 eInk ->
                     Modifier
                         .background(eInkColor, shape)
-                        .border(1.dp, eInkBorder, shape)
+                        .border(1.5.dp, eInkBorder, shape)
                 active ->
                     Modifier
-                        .background(accent.copy(alpha = 0.22f), shape)
-                        .border(1.dp, accent.copy(alpha = 0.65f), shape)
+                        .background(cinema.accentSoft, shape)
+                        .border(1.dp, cinema.accentBorder, shape)
                 subtle ->
                     Modifier
                         .background(Color.Black.copy(alpha = 0.36f), shape)
                         .border(1.dp, Color.White.copy(alpha = 0.14f), shape)
                 else ->
                     Modifier
-                        .background(Color(0xFF0E0C13).copy(alpha = 0.62f), shape)
+                        .background(cinema.sheetBg.copy(alpha = 0.78f), shape)
                         .background(ReelsGlassSheen, shape)
-                        .border(1.dp, Color.White.copy(alpha = 0.18f), shape)
+                        .border(1.dp, cinema.rim, shape)
             },
         )
 }
 
 /**
- * Bare video-overlay icon with an optical drop-shadow pass for contrast over bright video frames
- * without wrapping the glyph in a circular box. On e-ink displays the shadow pass is omitted
- * because the caller provides a solid high-contrast backplate.
+ * Crisp chrome icon rendered over the HUD scrim. Relying on the top/bottom/side scrims
+ * avoids double-stroke ghosting on thin vector glyphs while halving icon draw calls.
  */
 @Composable
 internal fun ReelsChromeIcon(
@@ -78,22 +76,13 @@ internal fun ReelsChromeIcon(
     tint: Color,
     size: Dp,
     modifier: Modifier = Modifier,
+    @Suppress("UNUSED_PARAMETER")
     eInk: Boolean = AuroraTheme.colors.isEInk,
 ) {
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
-        if (!eInk) {
-            Icon(
-                imageVector = imageVector,
-                contentDescription = null,
-                tint = Color.Black.copy(alpha = 0.52f),
-                modifier = Modifier
-                    .offset(y = 1.dp)
-                    .size(size),
-            )
-        }
         Icon(
             imageVector = imageVector,
             contentDescription = contentDescription,

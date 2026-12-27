@@ -9,6 +9,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import eu.kanade.domain.ui.model.EInkProfile
@@ -29,7 +30,57 @@ fun Modifier.auroraHeaderIconSurface(
     @Suppress("UNUSED_PARAMETER") hazeState: HazeState? = null,
     scrollProgress: Float = 0f,
     isPosterMode: Boolean = false,
+    isActive: Boolean = false,
 ): Modifier {
+    if (isActive) {
+        if (colors.eInkProfile != EInkProfile.OFF) {
+            return this
+                .clip(shape)
+                .background(colors.textPrimary, shape)
+                .border(width = 1.5.dp, color = colors.textPrimary, shape = shape)
+        }
+
+        if (colors.isDark) {
+            val base = if (isPosterMode) {
+                this.clip(shape).background(Color(0xFF161922).copy(alpha = 0.55f), shape)
+            } else {
+                this.clip(shape)
+            }
+            return base
+                .background(
+                    brush = Brush.linearGradient(
+                        listOf(
+                            colors.accent.copy(alpha = 0.34f),
+                            lerp(colors.accent, Color.Black, 0.45f).copy(alpha = 0.44f),
+                        ),
+                    ),
+                    shape = shape,
+                )
+                .border(
+                    width = 1.dp,
+                    color = colors.accent.copy(alpha = 0.60f),
+                    shape = shape,
+                )
+        }
+
+        return this
+            .clip(shape)
+            .background(
+                brush = Brush.linearGradient(
+                    listOf(
+                        lerp(Color.White, colors.accent, 0.22f),
+                        lerp(Color.White, colors.accent, 0.12f),
+                    ),
+                ),
+                shape = shape,
+            )
+            .border(
+                width = 1.dp,
+                color = colors.accent.copy(alpha = 0.55f),
+                shape = shape,
+            )
+    }
+
     if (colors.eInkProfile != EInkProfile.OFF) {
         return background(resolveAuroraIconSurfaceColor(colors), shape)
     }
@@ -76,5 +127,22 @@ fun Modifier.auroraHeaderIconSurface(
             ),
             shape = shape,
         )
+    }
+}
+
+/**
+ * Resolves the icon tint for an Aurora header button so active states remain
+ * high-contrast across Dark, AMOLED, Light, and E-Ink themes.
+ */
+fun resolveAuroraHeaderIconTint(
+    colors: AuroraColors,
+    isActive: Boolean,
+    inactiveTint: Color = colors.textPrimary,
+): Color {
+    if (!isActive) return inactiveTint
+    return when {
+        colors.eInkProfile != EInkProfile.OFF -> colors.background
+        colors.isDark -> Color.White
+        else -> colors.accent
     }
 }

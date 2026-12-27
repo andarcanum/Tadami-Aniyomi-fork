@@ -225,6 +225,8 @@ class MangaExtensionsScreenModel(
 
         extensionManager.signatureMismatchEvents
             .onEach { event ->
+                signatureResolutionSignal.complete(Unit)
+                signatureResolutionSignal = CompletableDeferred()
                 mutableState.update { state ->
                     state.copy(signatureMismatchEvent = event)
                 }
@@ -266,13 +268,27 @@ class MangaExtensionsScreenModel(
         val candidate = event.candidate
         val installed = extensionManager.installedExtensionsFlow.value
             .firstOrNull { it.pkgName == event.packageName }
-        dismissSignatureMismatch()
-        if (installed == null || candidate == null) return
-        reinstallFromRepo(installed, candidate)
+        val signal = signatureResolutionSignal
+        mutableState.update { state -> state.copy(signatureMismatchEvent = null) }
+        if (installed == null || candidate == null) {
+            signal.complete(Unit)
+            return
+        }
+        dismissRepoPicker()
+        screenModelScope.launchIO {
+            try {
+                extensionManager
+                    .replaceExtensionFromRepo(installed, candidate)
+                    .collectToInstallUpdate(installed)
+            } finally {
+                signal.complete(Unit)
+            }
+        }
     }
 
     fun dismissSignatureMismatch() {
         mutableState.update { state -> state.copy(signatureMismatchEvent = null) }
+        signatureResolutionSignal.complete(Unit)
     }
 
     fun toggleSection(header: MangaExtensionUiModel.Header.Text) {
@@ -331,6 +347,8 @@ class MangaExtensionsScreenModel(
                             resolveQueuedReinstall(extension)
                         } else {
                             updateExtensionNow(extension)
+                            kotlinx.coroutines.yield()
+                            awaitSignatureResolution()
                         }
                     } finally {
                         currentUpdatingExtension = null
@@ -368,12 +386,14 @@ class MangaExtensionsScreenModel(
         }
         queuedReinstallResolution?.complete(null)
         queuedReinstallResolution = null
+        signatureResolutionSignal.complete(Unit)
         mutableState.update {
             it.copy(
                 isUpdatingAll = false,
                 updatingAllProgress = null,
                 queuedReinstallExtension = null,
                 queuedReinstallCandidates = emptyList(),
+                signatureMismatchEvent = null,
             )
         }
         ExtensionUpdateJob.stop(context, ApkExtensionKind.MANGA)
@@ -386,6 +406,15 @@ class MangaExtensionsScreenModel(
     // until another tap; the plain var also had no cross-thread visibility guarantee.
     @Volatile
     private var queuedReinstallResolution: CompletableDeferred<MangaExtension.Available?>? = null
+
+    @Volatile
+    private var signatureResolutionSignal = CompletableDeferred<Unit>().apply { complete(Unit) }
+
+    private suspend fun awaitSignatureResolution() {
+        while (state.value.signatureMismatchEvent != null || !signatureResolutionSignal.isCompleted) {
+            signatureResolutionSignal.await()
+        }
+    }
 
     private suspend fun resolveQueuedReinstall(extension: MangaExtension.Installed) {
         val resolution = CompletableDeferred<MangaExtension.Available?>()

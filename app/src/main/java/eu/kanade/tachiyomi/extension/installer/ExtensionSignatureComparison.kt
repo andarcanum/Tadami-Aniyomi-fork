@@ -3,6 +3,7 @@ package eu.kanade.tachiyomi.extension.installer
 import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import eu.kanade.tachiyomi.util.lang.Hash
 import java.io.File
@@ -46,6 +47,34 @@ object ExtensionSignatureComparison {
         // Same containment semantics as canReplacePrivateExtension: the new build must carry
         // every key the installed copy was signed with.
         return !apkSignatures.containsAll(installedSignatures)
+    }
+
+    /**
+     * Pre-flight signature comparison for a downloaded APK [uri] against an already-installed
+     * [packageName]. Short-circuits without reading [uri] on fresh installs.
+     */
+    fun signaturesDifferForUri(context: Context, uri: Uri, packageName: String): Boolean? {
+        val installed = installedSignatures(context, packageName) ?: return null
+        if (installed.isEmpty()) return null
+        val directFile = uri.takeIf { it.scheme == "file" }?.path?.let(::File)?.takeIf(File::isFile)
+        if (directFile != null) {
+            val apk = apkSignatures(context, directFile) ?: return null
+            if (apk.isEmpty()) return null
+            return !apk.containsAll(installed)
+        }
+        val tempFile = File(context.cacheDir, "sig_preflight_${packageName.hashCode()}_${System.nanoTime()}.apk")
+        return try {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                tempFile.outputStream().use { output -> input.copyTo(output) }
+            } ?: return null
+            val apk = apkSignatures(context, tempFile) ?: return null
+            if (apk.isEmpty()) return null
+            !apk.containsAll(installed)
+        } catch (_: Throwable) {
+            null
+        } finally {
+            tempFile.delete()
+        }
     }
 
     private fun getSignatures(pkgInfo: PackageInfo): List<String>? {

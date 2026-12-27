@@ -223,6 +223,36 @@ class ActivityDataRepositoryImpl(
         )
     }
 
+    override suspend fun mergeActivityData(
+        date: LocalDate,
+        chaptersRead: Int,
+        episodesWatched: Int,
+        appOpens: Int,
+        achievementsUnlocked: Int,
+        durationMs: Long,
+    ) {
+        val dateStr = date.format(dateFormatter)
+        val (type, level) = calculateActivityTypeAndLevel(
+            chaptersRead = chaptersRead,
+            episodesWatched = episodesWatched,
+            appOpens = appOpens,
+            achievementsUnlocked = achievementsUnlocked,
+            durationMs = durationMs,
+        )
+
+        database.activityLogQueries.mergeActivity(
+            date = dateStr,
+            level = level.toLong(),
+            type = type.ordinal.toLong(),
+            chapters_read = chaptersRead.toLong(),
+            episodes_watched = episodesWatched.toLong(),
+            app_opens = appOpens.toLong(),
+            achievements_unlocked = achievementsUnlocked.toLong(),
+            duration_ms = durationMs,
+            last_updated = System.currentTimeMillis(),
+        )
+    }
+
     override suspend fun deleteAllActivityData() {
         database.activityLogQueries.deleteAllActivityLog()
         logcat { "All activity data deleted" }

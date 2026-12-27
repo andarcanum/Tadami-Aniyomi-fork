@@ -1161,7 +1161,7 @@ class DiscoveryTasteRowBuilder(
                             fetch()
                         } else {
                             // A scheduled coroutine may start after the wave's original budget snapshot.
-                            val remaining = budget?.remainingMs() ?: waveTimeoutMs
+                            val remaining = budget.remainingMs()
                             withHardTimeoutOrNull(minOf(waveTimeoutMs, remaining)) {
                                 fetch()
                             } ?: throw IOException("external genre query exceeded its shared budget")
@@ -1376,7 +1376,6 @@ class DiscoverySourceRowBuilder(
                                 val missingCount = candidates.count { it.genres.isEmpty() }
                                 val hydrated = if (
                                     needsGenreHydration &&
-                                    budget != null &&
                                     !budget.isExpired() &&
                                     missingCount > 0
                                 ) {

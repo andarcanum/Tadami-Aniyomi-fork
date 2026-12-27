@@ -30,6 +30,7 @@ enum class AppTheme(
     TOKYONIGHT(MR.strings.theme_tokyonight),
     MONOCHROME(MR.strings.theme_monochrome),
     AURORA(AYMR.strings.theme_aurora),
+    WINTER_HEARTH(AYMR.strings.theme_winter_hearth),
     ONYX_GOLD(AYMR.strings.theme_onyx_gold, isHidden = true),
     SAKURA_NOIR(AYMR.strings.theme_sakura_noir, isHidden = true),
     NEBULA_TIDE(AYMR.strings.theme_nebula_tide, isHidden = true),

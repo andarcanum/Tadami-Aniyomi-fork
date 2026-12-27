@@ -95,6 +95,7 @@ fun MoreScreenAurora(
     visibleEntryIds: List<MoreEntryId> = MoreEntryId.entries.toList(),
     onCustomizeMenuClick: () -> Unit = {},
     onDebugCrystalClick: () -> Unit = {},
+    onDebugWinterEventClick: () -> Unit = {},
 ) {
     val colors = AuroraTheme.colors
     val hostScaffoldContentPadding = LocalHostScaffoldContentPadding.current
@@ -213,6 +214,14 @@ fun MoreScreenAurora(
                 id = MoreEntryId.DEBUG_CRYSTAL,
                 subtitle = stringResource(AYMR.strings.crystal_debug_description),
                 onClick = onDebugCrystalClick,
+            )
+        } else {
+            null
+        },
+        if (BuildConfig.WINTER_LAB_ENABLED) {
+            MoreEntry(
+                id = MoreEntryId.DEBUG_WINTER_EVENT,
+                onClick = onDebugWinterEventClick,
             )
         } else {
             null

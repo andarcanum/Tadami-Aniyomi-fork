@@ -286,7 +286,7 @@ private fun NovelListContent(
 
         items(
             count = novels.itemCount,
-            key = { index -> novelBrowseItemKey(novels[index]?.url, index) },
+            key = { index -> novelBrowseItemKey(novels.peek(index)?.url, index) },
         ) { index ->
             val novel = novels[index] ?: return@items
             val isFavorite = remember(novel.url, favoriteNovelUrls) { novel.url in favoriteNovelUrls }
@@ -362,7 +362,7 @@ private fun NovelComfortableGridContent(
 
         items(
             count = novels.itemCount,
-            key = { index -> novelBrowseItemKey(novels[index]?.url, index) },
+            key = { index -> novelBrowseItemKey(novels.peek(index)?.url, index) },
         ) { index ->
             val novel = novels[index] ?: return@items
             val isFavorite = remember(novel.url, favoriteNovelUrls) { novel.url in favoriteNovelUrls }
@@ -435,7 +435,7 @@ private fun NovelCompactGridContent(
 
         items(
             count = novels.itemCount,
-            key = { index -> novelBrowseItemKey(novels[index]?.url, index) },
+            key = { index -> novelBrowseItemKey(novels.peek(index)?.url, index) },
         ) { index ->
             val novel = novels[index] ?: return@items
             val isFavorite = remember(novel.url, favoriteNovelUrls) { novel.url in favoriteNovelUrls }

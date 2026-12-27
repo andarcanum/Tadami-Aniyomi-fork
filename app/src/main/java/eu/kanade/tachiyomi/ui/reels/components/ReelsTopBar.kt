@@ -2,6 +2,10 @@ package eu.kanade.tachiyomi.ui.reels.components
 
 import android.text.format.Formatter
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -11,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +25,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -29,15 +36,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DataSaverOn
@@ -52,7 +57,10 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.Block
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Collections
 import androidx.compose.material.icons.outlined.DeleteSweep
 import androidx.compose.material.icons.outlined.FavoriteBorder
@@ -64,13 +72,10 @@ import androidx.compose.material.icons.outlined.Subscriptions
 import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Tune
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -81,35 +86,43 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.presentation.browse.components.chromeAccentDetails
+import eu.kanade.presentation.components.AuroraFrostCancel
+import eu.kanade.presentation.components.AuroraFrostConfirm
+import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.theme.AuroraTheme
+import eu.kanade.tachiyomi.animesource.model.AlbumSearchOrder
 import eu.kanade.tachiyomi.animesource.model.SearchSuggestion
 import eu.kanade.tachiyomi.animesource.model.SearchSuggestions
+import eu.kanade.tachiyomi.ui.reels.player.ReelsTracksSnapshot
+import eu.kanade.tachiyomi.ui.reels.player.formatTrackLanguageName
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -127,6 +140,10 @@ fun ReelsTopBar(
     qualityLabel: String? = null,
     onOpenQualityVideo: () -> Unit = {},
     onOpenQualityDefault: () -> Unit = {},
+    tracks: ReelsTracksSnapshot = ReelsTracksSnapshot(),
+    preferredAudioLanguage: String = SourcePreferences.REELS_TRACK_AUTO,
+    preferredSubtitleMode: String = SourcePreferences.REELS_TRACK_AUTO,
+    onOpenTracks: ((ReelsTracksDialogTab) -> Unit)? = null,
     dataSaverEnabled: Boolean,
     preloadEnabled: Boolean,
     preloadWifiOnly: Boolean,
@@ -138,6 +155,10 @@ fun ReelsTopBar(
     // Categorized search hits (contract v20): rendered as tabs under the chips while a
     // query is active; null hides the whole block.
     searchSuggestions: SearchSuggestions? = null,
+    // Inline album search ordering (contract v32, e.g. Hot / New).
+    albumSearchOrders: List<AlbumSearchOrder> = emptyList(),
+    selectedAlbumSearchOrderId: String? = null,
+    onSelectAlbumSearchOrder: (String) -> Unit = {},
     showFilter: Boolean = true,
     isFilterActive: Boolean = false,
     // Favorites keeps a first-class circle (frequent, one-tap local action) — a hub with a
@@ -237,6 +258,9 @@ fun ReelsTopBar(
     onClearSearch: () -> Unit,
     onSuggestionClick: (SearchSuggestion) -> Unit = {},
     onSuggestionsRequest: (String) -> Unit = {},
+    useApertureMinimalBar: Boolean = false,
+    @Suppress("UNUSED_PARAMETER")
+    onOpenDeck: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
@@ -279,49 +303,136 @@ fun ReelsTopBar(
             .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
         // Main Navigation & Actions Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            // Left: Bare Back button + Source Title. Weighted (fill=false) so a long title
-            // ellipsizes instead of stealing width from the action icons.
+        if (useApertureMinimalBar) {
+            AuroraApertureMinimalTopRow(
+                sourceName = sourceName,
+                sourceIcon = sourceIcon,
+                isIncognito = isIncognito,
+                showSourcePicker = showSourcePicker,
+                isOffline = isOffline,
+                showSearch = showSearch,
+                isSearchBarOpen = isSearchBarOpen,
+                showFilter = showFilter,
+                isFilterActive = isFilterActive,
+                nicheAlbumSaved = nicheAlbumSaved,
+                onToggleNicheAlbum = onToggleNicheAlbum,
+                onBackClick = onBackClick,
+                onOpenSourcePicker = {
+                    onOpenSourcePicker()
+                    openHub = HubMenu.NONE
+                },
+                onOpenFilterDialog = {
+                    onOpenFilterDialog()
+                    openHub = HubMenu.NONE
+                },
+                onToggleSearchBar = {
+                    onToggleSearchBar()
+                    openHub = HubMenu.NONE
+                },
+            )
+        } else {
             Row(
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                TopBarChromeIconButton(
-                    icon = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = stringResource(MR.strings.action_bar_up_description),
-                    tint = contentTint,
-                    iconSize = 24.dp,
-                    width = 48.dp,
-                    onClick = onBackClick,
-                )
+                // Left: Bare Back button + Source Title. Weighted (fill=false) so a long title
+                // ellipsizes instead of stealing width from the action icons.
+                Row(
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    TopBarChromeIconButton(
+                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = stringResource(MR.strings.action_bar_up_description),
+                        tint = contentTint,
+                        iconSize = 24.dp,
+                        width = 48.dp,
+                        onClick = onBackClick,
+                    )
 
-                // Source identity: keep a light translucent capsule only when the source is
-                // tappable to switch; static titles sit cleanly over the top edge scrim.
-                if (sourceName.isNotBlank()) {
-                    if (showSourcePicker) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .height(34.dp)
-                                .reelsGlassSurface(
-                                    shape = RoundedCornerShape(17.dp),
-                                    eInk = isEInk,
-                                    eInkColor = auroraColors.cardBackground,
-                                    subtle = true,
-                                )
-                                .clickable {
-                                    onOpenSourcePicker()
-                                    openHub = HubMenu.NONE
+                    // Source identity: keep a light translucent capsule only when the source is
+                    // tappable to switch; static titles sit cleanly over the top edge scrim.
+                    if (sourceName.isNotBlank()) {
+                        if (showSourcePicker) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .height(34.dp)
+                                    .reelsGlassSurface(
+                                        shape = RoundedCornerShape(17.dp),
+                                        eInk = isEInk,
+                                        eInkColor = auroraColors.cardBackground,
+                                        subtle = true,
+                                    )
+                                    .reelsTactileClickable(
+                                        isEInk = isEInk,
+                                        role = Role.Button,
+                                    ) {
+                                        onOpenSourcePicker()
+                                        openHub = HubMenu.NONE
+                                    }
+                                    .padding(horizontal = 10.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (sourceIcon != null) {
+                                        Image(
+                                            bitmap = sourceIcon,
+                                            contentDescription = null,
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(RoundedCornerShape(5.dp)),
+                                        )
+                                    }
+                                    Text(
+                                        text = formatTopBarTitle(sourceName),
+                                        color = contentTint,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false),
+                                    )
+                                    if (isIncognito) {
+                                        // Audit H9: a visible marker that writes are being suppressed.
+                                        Icon(
+                                            imageVector = Icons.Filled.PrivacyTip,
+                                            contentDescription = stringResource(MR.strings.reels_incognito_active),
+                                            tint = auroraColors.accent,
+                                            modifier = Modifier.size(14.dp),
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = Icons.Filled.ArrowDropDown,
+                                        contentDescription = stringResource(MR.strings.reels_switch_source),
+                                        tint = contentTint.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(17.dp),
+                                    )
                                 }
-                                .padding(horizontal = 10.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
+                            }
+                        } else {
                             Row(
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .then(
+                                        if (isEInk) {
+                                            Modifier
+                                                .height(34.dp)
+                                                .reelsGlassSurface(
+                                                    shape = RoundedCornerShape(17.dp),
+                                                    eInk = true,
+                                                    eInkColor = auroraColors.cardBackground,
+                                                )
+                                                .padding(horizontal = 10.dp)
+                                        } else {
+                                            Modifier.padding(horizontal = 4.dp)
+                                        },
+                                    ),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
@@ -336,413 +447,457 @@ fun ReelsTopBar(
                                 }
                                 Text(
                                     text = formatTopBarTitle(sourceName),
-                                    color = contentTint,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    color = contentTint.copy(alpha = 0.96f),
+                                    style = TextStyle(
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        shadow = textShadow,
+                                    ),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false),
                                 )
                                 if (isIncognito) {
-                                    // Audit H9: a visible marker that writes are being suppressed.
-                                    Icon(
+                                    ReelsChromeIcon(
                                         imageVector = Icons.Filled.PrivacyTip,
                                         contentDescription = stringResource(MR.strings.reels_incognito_active),
                                         tint = auroraColors.accent,
-                                        modifier = Modifier.size(14.dp),
+                                        size = 15.dp,
+                                        eInk = isEInk,
                                     )
                                 }
-                                Icon(
-                                    imageVector = Icons.Filled.ArrowDropDown,
-                                    contentDescription = stringResource(MR.strings.reels_switch_source),
-                                    tint = contentTint.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(17.dp),
-                                )
-                            }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .then(
-                                    if (isEInk) {
-                                        Modifier
-                                            .height(34.dp)
-                                            .reelsGlassSurface(
-                                                shape = RoundedCornerShape(17.dp),
-                                                eInk = true,
-                                                eInkColor = auroraColors.cardBackground,
-                                            )
-                                            .padding(horizontal = 10.dp)
-                                    } else {
-                                        Modifier.padding(horizontal = 4.dp)
-                                    },
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (sourceIcon != null) {
-                                Image(
-                                    bitmap = sourceIcon,
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(RoundedCornerShape(5.dp)),
-                                )
-                            }
-                            Text(
-                                text = formatTopBarTitle(sourceName),
-                                color = contentTint.copy(alpha = 0.96f),
-                                style = TextStyle(
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    shadow = textShadow,
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                            if (isIncognito) {
-                                ReelsChromeIcon(
-                                    imageVector = Icons.Filled.PrivacyTip,
-                                    contentDescription = stringResource(MR.strings.reels_incognito_active),
-                                    tint = auroraColors.accent,
-                                    size = 15.dp,
-                                    eInk = isEInk,
-                                )
                             }
                         }
                     }
                 }
-            }
 
-            // Guaranteed air before the right action cluster.
-            Spacer(Modifier.width(6.dp))
+                // Guaranteed air before the right action cluster.
+                Spacer(Modifier.width(6.dp))
 
-            // Right Actions: Search, Filter (online), Account hub, More.
-            // Clean bare 22dp glyphs with optical shadow (e-ink falls back to solid circles).
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(0.dp),
-            ) {
-                if (!isOffline && showSearch) {
-                    TopBarChromeIconButton(
-                        icon = Icons.Filled.Search,
-                        contentDescription = stringResource(MR.strings.action_search),
-                        tint = if (isSearchBarOpen) auroraColors.accent else contentTint,
-                        showActiveDot = isSearchBarOpen,
-                        onClick = {
-                            onToggleSearchBar()
-                            openHub = HubMenu.NONE
-                        },
-                    )
-                }
-
-                // Direct Filter button in GLOBAL, CREATOR, and NICHE modes when supported.
-                if (!isOffline && showFilter) {
-                    TopBarChromeIconButton(
-                        icon = Icons.Filled.FilterList,
-                        contentDescription = stringResource(MR.strings.action_filter),
-                        tint = if (isFilterActive) auroraColors.accent else contentTint,
-                        showActiveDot = isFilterActive,
-                        onClick = {
-                            onOpenFilterDialog()
-                            openHub = HubMenu.NONE
-                        },
-                    )
-                }
-
-                // Account hub (contract v19): login state, custom feeds, login/logout.
-                if (!isOffline && showAccount) {
-                    Box {
+                // Right Actions: Search, Filter (online), Account hub, More.
+                // Clean bare 22dp glyphs with optical shadow (e-ink falls back to solid circles).
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    if (!isOffline && showSearch) {
                         TopBarChromeIconButton(
-                            icon = Icons.Filled.Person,
-                            contentDescription = stringResource(MR.strings.reels_account),
-                            tint = if (isLoggedIn) auroraColors.accent else contentTint,
+                            icon = Icons.Filled.Search,
+                            contentDescription = stringResource(MR.strings.action_search),
+                            tint = if (isSearchBarOpen) auroraColors.accent else contentTint,
+                            showActiveDot = isSearchBarOpen,
                             onClick = {
-                                openHub = if (openHub == HubMenu.ACCOUNT) {
-                                    HubMenu.NONE
-                                } else {
-                                    HubMenu.ACCOUNT
-                                }
+                                onToggleSearchBar()
+                                openHub = HubMenu.NONE
                             },
                         )
-                        if (openHub == HubMenu.ACCOUNT) {
-                            ReelsAccountMenu(
-                                isLoggedIn = isLoggedIn,
-                                loggedInAccount = loggedInAccount,
-                                showCustomFeedsRow = showCustomFeedsAccountRow,
-                                showFollowsRow = showFollowsAccountRow,
-                                showNichesRow = showNichesAccountRow,
-                                showContentPrefsRow = showContentPrefsAccountRow,
-                                showBlockedTagsRow = showBlockedTagsAccountRow,
-                                showLoginRow = showLoginAccountRow,
-                                onLoginRequest = onLoginRequest,
-                                onLogout = { confirmLogout = true },
-                                onOpenCustomFeeds = onOpenCustomFeeds,
-                                onOpenNiches = onOpenNiches,
-                                onOpenContentPrefs = onOpenContentPrefs,
-                                onOpenBlockedTags = onOpenBlockedTags,
-                                onOpenFollows = onOpenFollows,
+                    }
+
+                    // Direct Filter button in GLOBAL, CREATOR, and NICHE modes when supported.
+                    if (!isOffline && showFilter) {
+                        TopBarChromeIconButton(
+                            icon = Icons.Filled.FilterList,
+                            contentDescription = stringResource(MR.strings.action_filter),
+                            tint = if (isFilterActive) auroraColors.accent else contentTint,
+                            showActiveDot = isFilterActive,
+                            onClick = {
+                                onOpenFilterDialog()
+                                openHub = HubMenu.NONE
+                            },
+                        )
+                    }
+
+                    // Account hub (contract v19): login state, custom feeds, login/logout.
+                    if (!isOffline && showAccount) {
+                        Box {
+                            TopBarChromeIconButton(
+                                icon = Icons.Filled.Person,
+                                contentDescription = stringResource(MR.strings.reels_account),
+                                tint = if (isLoggedIn) auroraColors.accent else contentTint,
+                                onClick = {
+                                    openHub = if (openHub == HubMenu.ACCOUNT) {
+                                        HubMenu.NONE
+                                    } else {
+                                        HubMenu.ACCOUNT
+                                    }
+                                },
+                            )
+                            if (openHub == HubMenu.ACCOUNT) {
+                                ReelsAccountMenu(
+                                    isLoggedIn = isLoggedIn,
+                                    loggedInAccount = loggedInAccount,
+                                    showCustomFeedsRow = showCustomFeedsAccountRow,
+                                    showFollowsRow = showFollowsAccountRow,
+                                    showNichesRow = showNichesAccountRow,
+                                    showContentPrefsRow = showContentPrefsAccountRow,
+                                    showBlockedTagsRow = showBlockedTagsAccountRow,
+                                    showLoginRow = showLoginAccountRow,
+                                    onLoginRequest = onLoginRequest,
+                                    onLogout = { confirmLogout = true },
+                                    onOpenCustomFeeds = onOpenCustomFeeds,
+                                    onOpenNiches = onOpenNiches,
+                                    onOpenContentPrefs = onOpenContentPrefs,
+                                    onOpenBlockedTags = onOpenBlockedTags,
+                                    onOpenFollows = onOpenFollows,
+                                    onDismiss = { openHub = HubMenu.NONE },
+                                )
+                            }
+                        }
+                    }
+
+                    // More (feed shortcuts, playback settings, quality & cache)
+                    Box {
+                        TopBarChromeIconButton(
+                            icon = Icons.Filled.MoreVert,
+                            contentDescription = stringResource(MR.strings.reels_more),
+                            tint = if (openHub == HubMenu.MORE) auroraColors.accent else contentTint,
+                            onClick = {
+                                openHub = if (openHub == HubMenu.MORE) HubMenu.NONE else HubMenu.MORE
+                            },
+                        )
+                        if (openHub == HubMenu.MORE) {
+                            ReelsMoreMenu(
+                                isAutoAdvance = isAutoAdvance,
+                                isCropMode = isCropMode,
+                                isHdQuality = isHdQuality,
+                                qualityModeEnabled = qualityModeEnabled,
+                                qualityLabel = qualityLabel,
+                                onOpenQualityVideo = onOpenQualityVideo,
+                                onOpenQualityDefault = onOpenQualityDefault,
+                                tracks = tracks,
+                                preferredAudioLanguage = preferredAudioLanguage,
+                                preferredSubtitleMode = preferredSubtitleMode,
+                                onOpenTracks = onOpenTracks?.let { openTracks ->
+                                    { tab ->
+                                        openTracks(tab)
+                                        openHub = HubMenu.NONE
+                                    }
+                                },
+                                dataSaverEnabled = dataSaverEnabled,
+                                preloadEnabled = preloadEnabled,
+                                preloadWifiOnly = preloadWifiOnly,
+                                isPipEnabled = isPipEnabled,
+                                offlineUsedBytes = offlineUsedBytes,
+                                sleepTimerValue = sleepTimerValue,
+                                isTouchLocked = isTouchLocked,
+                                isReelsIncognito = isReelsIncognito,
+                                isUnseenOnly = isUnseenOnly,
+                                onToggleUnseenOnly = {
+                                    onToggleUnseenOnly()
+                                    openHub = HubMenu.NONE
+                                },
+                                onResetForYouHistory = {
+                                    onResetForYouHistory()
+                                    openHub = HubMenu.NONE
+                                },
+                                onOpenFavorites = {
+                                    onOpenFavorites()
+                                    openHub = HubMenu.NONE
+                                },
+                                onOpenHistory = {
+                                    onOpenHistory()
+                                    openHub = HubMenu.NONE
+                                },
+                                onOpenHidden = {
+                                    onOpenHidden()
+                                    openHub = HubMenu.NONE
+                                },
+                                onOpenHide = onOpenHide?.let { openHide ->
+                                    {
+                                        openHide()
+                                        openHub = HubMenu.NONE
+                                    }
+                                },
+                                onOpenAlbums = {
+                                    onOpenAlbums()
+                                    openHub = HubMenu.NONE
+                                },
+                                nicheAlbumSaved = nicheAlbumSaved,
+                                onToggleNicheAlbum = {
+                                    onToggleNicheAlbum()
+                                    openHub = HubMenu.NONE
+                                },
+                                showNicheFollowRow = showNicheFollowRow,
+                                isNicheFollowed = isNicheFollowed,
+                                onToggleNicheFollow = {
+                                    onToggleNicheFollow()
+                                    openHub = HubMenu.NONE
+                                },
+                                onOpenSleepDialog = {
+                                    sleepDialogOpen = true
+                                    openHub = HubMenu.NONE
+                                },
+                                onToggleTouchLock = {
+                                    onToggleTouchLock()
+                                    openHub = HubMenu.NONE
+                                },
+                                onToggleReelsIncognito = {
+                                    onToggleReelsIncognito()
+                                    openHub = HubMenu.NONE
+                                },
+                                onClearOfflineStorage = {
+                                    onClearOfflineStorage()
+                                    openHub = HubMenu.NONE
+                                },
+                                onToggleAutoAdvance = onToggleAutoAdvance,
+                                onToggleCropMode = onToggleCropMode,
+                                onToggleQuality = onToggleQuality,
+                                onToggleDataSaver = onToggleDataSaver,
+                                onTogglePreload = onTogglePreload,
+                                // Audit H11: setting toggles keep the menu OPEN — flipping several
+                                // switches in a row must not require reopening the popup each time.
+                                onTogglePip = onTogglePip,
+                                onTogglePreloadWifiOnly = onTogglePreloadWifiOnly,
+                                onClearVideoCache = {
+                                    onClearVideoCache()
+                                    openHub = HubMenu.NONE
+                                },
                                 onDismiss = { openHub = HubMenu.NONE },
                             )
                         }
                     }
                 }
-
-                // More (feed shortcuts, playback settings, quality & cache)
-                Box {
-                    TopBarChromeIconButton(
-                        icon = Icons.Filled.MoreVert,
-                        contentDescription = stringResource(MR.strings.reels_more),
-                        tint = if (openHub == HubMenu.MORE) auroraColors.accent else contentTint,
-                        onClick = {
-                            openHub = if (openHub == HubMenu.MORE) HubMenu.NONE else HubMenu.MORE
-                        },
-                    )
-                    if (openHub == HubMenu.MORE) {
-                        ReelsMoreMenu(
-                            isAutoAdvance = isAutoAdvance,
-                            isCropMode = isCropMode,
-                            isHdQuality = isHdQuality,
-                            qualityModeEnabled = qualityModeEnabled,
-                            qualityLabel = qualityLabel,
-                            onOpenQualityVideo = onOpenQualityVideo,
-                            onOpenQualityDefault = onOpenQualityDefault,
-                            dataSaverEnabled = dataSaverEnabled,
-                            preloadEnabled = preloadEnabled,
-                            preloadWifiOnly = preloadWifiOnly,
-                            isPipEnabled = isPipEnabled,
-                            offlineUsedBytes = offlineUsedBytes,
-                            sleepTimerValue = sleepTimerValue,
-                            isTouchLocked = isTouchLocked,
-                            isReelsIncognito = isReelsIncognito,
-                            isUnseenOnly = isUnseenOnly,
-                            onToggleUnseenOnly = {
-                                onToggleUnseenOnly()
-                                openHub = HubMenu.NONE
-                            },
-                            onResetForYouHistory = {
-                                onResetForYouHistory()
-                                openHub = HubMenu.NONE
-                            },
-                            onOpenFavorites = {
-                                onOpenFavorites()
-                                openHub = HubMenu.NONE
-                            },
-                            onOpenHistory = {
-                                onOpenHistory()
-                                openHub = HubMenu.NONE
-                            },
-                            onOpenHidden = {
-                                onOpenHidden()
-                                openHub = HubMenu.NONE
-                            },
-                            onOpenHide = onOpenHide?.let { openHide ->
-                                {
-                                    openHide()
-                                    openHub = HubMenu.NONE
-                                }
-                            },
-                            onOpenAlbums = {
-                                onOpenAlbums()
-                                openHub = HubMenu.NONE
-                            },
-                            nicheAlbumSaved = nicheAlbumSaved,
-                            onToggleNicheAlbum = {
-                                onToggleNicheAlbum()
-                                openHub = HubMenu.NONE
-                            },
-                            showNicheFollowRow = showNicheFollowRow,
-                            isNicheFollowed = isNicheFollowed,
-                            onToggleNicheFollow = {
-                                onToggleNicheFollow()
-                                openHub = HubMenu.NONE
-                            },
-                            onOpenSleepDialog = {
-                                sleepDialogOpen = true
-                                openHub = HubMenu.NONE
-                            },
-                            onToggleTouchLock = {
-                                onToggleTouchLock()
-                                openHub = HubMenu.NONE
-                            },
-                            onToggleReelsIncognito = {
-                                onToggleReelsIncognito()
-                                openHub = HubMenu.NONE
-                            },
-                            onClearOfflineStorage = {
-                                onClearOfflineStorage()
-                                openHub = HubMenu.NONE
-                            },
-                            onToggleAutoAdvance = onToggleAutoAdvance,
-                            onToggleCropMode = onToggleCropMode,
-                            onToggleQuality = onToggleQuality,
-                            onToggleDataSaver = onToggleDataSaver,
-                            onTogglePreload = onTogglePreload,
-                            // Audit H11: setting toggles keep the menu OPEN — flipping several
-                            // switches in a row must not require reopening the popup each time.
-                            onTogglePip = onTogglePip,
-                            onTogglePreloadWifiOnly = onTogglePreloadWifiOnly,
-                            onClearVideoCache = {
-                                onClearVideoCache()
-                                openHub = HubMenu.NONE
-                            },
-                            onDismiss = { openHub = HubMenu.NONE },
-                        )
-                    }
-                }
             }
         }
 
-        // Active Filter / Tag badge (Dedicated sub-row so it never clips)
+        val cinema = rememberReelsCinemaPalette(auroraColors)
+
+        // Active Filter / Tag badge (visible when Search Veil is collapsed) + inline order pills
         AnimatedVisibility(
-            visible = searchQuery.isNotBlank(),
+            visible = searchQuery.isNotBlank() && !isSearchBarOpen,
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically(),
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.Start,
+                    .padding(top = 8.dp)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(
+                val filterPillShape = RoundedCornerShape(999.dp)
+                Row(
                     modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(20.dp))
-                        .border(1.dp, AuroraTheme.colors.accent.copy(alpha = 0.7f), RoundedCornerShape(20.dp))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = "#$searchQuery",
-                            color = Color.White,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
+                        .clip(filterPillShape)
+                        .background(
+                            if (cinema.isEInk) cinema.sheetBg else Color(0xC70C0F16),
+                            filterPillShape,
                         )
+                        .border(
+                            width = if (cinema.isEInk) 1.5.dp else 1.dp,
+                            color = if (cinema.isEInk) cinema.rim else cinema.accentBorder,
+                            shape = filterPillShape,
+                        )
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = if (searchQuery.startsWith("#") || searchQuery.startsWith("@")) {
+                            searchQuery
+                        } else {
+                            "#$searchQuery"
+                        },
+                        color = cinema.textPrimary,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(cinema.accentSoft, CircleShape)
+                            .clickable(role = Role.Button) { onClearSearch() },
+                        contentAlignment = Alignment.Center,
+                    ) {
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = stringResource(MR.strings.action_clear),
-                            tint = AuroraTheme.colors.accent,
-                            modifier = Modifier
-                                .size(16.dp)
-                                .clickable { onClearSearch() },
+                            tint = if (cinema.isMonochromeEInk) cinema.onAccent else cinema.accent,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
+                }
+                if (albumSearchOrders.isNotEmpty()) {
+                    albumSearchOrders.forEach { order ->
+                        ReelsAuroraChip(
+                            label = order.label,
+                            selected = order.id == selectedAlbumSearchOrderId,
+                            onClick = { onSelectAlbumSearchOrder(order.id) },
+                            forceDarkGlass = true,
                         )
                     }
                 }
             }
         }
 
-        // Expandable Search & Popular Tags Bar
+        // Cinema Whisper Search Veil: borderless dark gradient veil (zero white brick over video)
         AnimatedVisibility(
             visible = isSearchBarOpen && showSearch,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
-            Column(
-                modifier = Modifier
+            val veilShape = RoundedCornerShape(18.dp)
+            val veilModifier = if (cinema.isEInk) {
+                Modifier
                     .fillMaxWidth()
-                    .padding(top = 10.dp)
-                    .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(16.dp))
-                    .border(1.dp, Color.White.copy(alpha = 0.15f), RoundedCornerShape(16.dp))
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(top = 8.dp)
+                    .clip(veilShape)
+                    .background(cinema.sheetBg, veilShape)
+                    .border(1.5.dp, cinema.rim, veilShape)
+                    .padding(12.dp)
+            } else {
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .clip(veilShape)
+                    .background(
+                        Brush.verticalGradient(
+                            colorStops = arrayOf(
+                                0.0f to Color(0xF507090E),
+                                0.72f to Color(0xE607090E),
+                                1.0f to Color(0xB807090E),
+                            ),
+                        ),
+                        veilShape,
+                    )
+                    .border(0.75.dp, cinema.sheetBorder, veilShape)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            }
+
+            Column(
+                modifier = veilModifier,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                // Search Input Field
-                TextField(
-                    value = textInput,
-                    onValueChange = { textInput = it },
-                    placeholder = {
-                        Text(
-                            text = stringResource(MR.strings.reels_search_hint),
-                            color = Color.White.copy(alpha = 0.5f),
-                            fontSize = 14.sp,
-                        )
+                ReelsAuroraSearchField(
+                    query = textInput,
+                    onQueryChange = { textInput = it },
+                    placeholder = stringResource(MR.strings.reels_search_hint),
+                    onSubmit = {
+                        focusManager.clearFocus()
+                        onSearch(textInput)
                     },
-                    singleLine = true,
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.White.copy(alpha = 0.08f),
-                        unfocusedContainerColor = Color.White.copy(alpha = 0.05f),
-                        focusedTextColor = Color.White,
-                        unfocusedTextColor = Color.White,
-                        focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
-                    ),
-                    shape = RoundedCornerShape(12.dp),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(
-                        onSearch = {
-                            focusManager.clearFocus()
-                            onSearch(textInput)
-                        },
-                    ),
-                    trailingIcon = {
-                        if (textInput.isNotBlank()) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = stringResource(MR.strings.action_clear),
-                                tint = Color.White.copy(alpha = 0.7f),
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clickable {
-                                        textInput = ""
-                                        onClearSearch()
-                                    },
-                            )
-                        }
+                    onClear = {
+                        textInput = ""
+                        onClearSearch()
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    clearContentDescription = stringResource(MR.strings.action_clear),
+                    forceDarkGlass = true,
                 )
 
-                // Quick Popular Tag Chips Scroll
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    // Source-provided chips only: the static fallback list was removed (the source's own
-                    // hints are authoritative; no chips are shown when it supplies none).
-                    searchHints.forEach { tag ->
-                        val isSelected = searchQuery.equals(tag, ignoreCase = true)
-                        Box(
+                // Adaptive order switcher: 2-3 equal segments without redundant "Order" label,
+                // or horizontal pill strip for 4+ plugin orders (contract v32).
+                if (albumSearchOrders.isNotEmpty()) {
+                    if (albumSearchOrders.size in 2..3) {
+                        val segShape = RoundedCornerShape(11.dp)
+                        Row(
                             modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(segShape)
                                 .background(
-                                    if (isSelected) {
-                                        AuroraTheme.colors.accent.copy(alpha = 0.3f)
+                                    if (cinema.isEInk) cinema.tileBg else Color.White.copy(alpha = 0.07f),
+                                    segShape,
+                                )
+                                .then(
+                                    if (cinema.isEInk) {
+                                        Modifier.border(1.5.dp, cinema.rim, segShape)
                                     } else {
-                                        Color.White.copy(alpha = 0.1f)
+                                        Modifier
                                     },
-                                    RoundedCornerShape(8.dp),
                                 )
-                                .border(
-                                    1.dp,
-                                    if (isSelected) AuroraTheme.colors.accent else Color.White.copy(alpha = 0.2f),
-                                    RoundedCornerShape(8.dp),
+                                .padding(3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            albumSearchOrders.forEach { order ->
+                                val selected = order.id == selectedAlbumSearchOrderId
+                                val btnShape = RoundedCornerShape(8.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 36.dp)
+                                        .clip(btnShape)
+                                        .then(
+                                            if (selected) {
+                                                Modifier
+                                                    .background(cinema.accentSoft, btnShape)
+                                                    .border(
+                                                        width = 1.dp,
+                                                        color = cinema.accentBorder,
+                                                        shape = btnShape,
+                                                    )
+                                            } else {
+                                                Modifier
+                                            },
+                                        )
+                                        .clickable(role = Role.Tab) {
+                                            onSelectAlbumSearchOrder(order.id)
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = order.label,
+                                        color = when {
+                                            selected && cinema.isMonochromeEInk -> cinema.onAccent
+                                            selected -> cinema.accent
+                                            else -> cinema.textSecondary
+                                        },
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            albumSearchOrders.forEach { order ->
+                                ReelsAuroraChip(
+                                    label = order.label,
+                                    selected = order.id == selectedAlbumSearchOrderId,
+                                    onClick = { onSelectAlbumSearchOrder(order.id) },
+                                    forceDarkGlass = true,
                                 )
-                                .clickable {
+                            }
+                        }
+                    }
+                }
+
+                // Quick Popular Tag Chips Scroll
+                if (searchHints.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        searchHints.forEach { tag ->
+                            val isSelected = searchQuery.equals(tag, ignoreCase = true)
+                            ReelsAuroraChip(
+                                label = "#$tag",
+                                selected = isSelected,
+                                onClick = {
                                     textInput = tag
                                     focusManager.clearFocus()
                                     onSearch(tag)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                text = "#$tag",
-                                color = if (isSelected) AuroraTheme.colors.accent else Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                },
+                                forceDarkGlass = true,
                             )
                         }
                     }
                 }
 
-                // Categorized search tabs (contract v20): niches/creators/tags with previews — live
-                // while typing (site parity), not only after submit.
+                // Categorized search tabs (contract v20): live while typing.
                 if (searchSuggestions != null && textInput.isNotBlank()) {
                     SearchSuggestionTabs(
                         suggestions = searchSuggestions,
@@ -757,73 +912,73 @@ fun ReelsTopBar(
     // Audit H11: logout wipes the whole session (tokens + cookies) and reloads the feed —
     // destructive enough to require a confirmation.
     if (confirmLogout) {
-        AlertDialog(
-            onDismissRequest = { confirmLogout = false },
-            confirmButton = {
-                TextButton(
+        AuroraFrostDialog(
+            onDismiss = { confirmLogout = false },
+            title = stringResource(MR.strings.reels_logout),
+            innerScroll = false,
+            footer = {
+                AuroraFrostCancel(
+                    label = stringResource(MR.strings.action_cancel),
+                    onClick = { confirmLogout = false },
+                )
+                AuroraFrostConfirm(
+                    label = stringResource(MR.strings.reels_logout),
                     onClick = {
                         confirmLogout = false
                         onLogout()
                     },
-                ) {
-                    Text(stringResource(MR.strings.reels_logout))
-                }
+                )
             },
-            dismissButton = {
-                TextButton(onClick = { confirmLogout = false }) {
-                    Text(stringResource(MR.strings.action_cancel))
-                }
-            },
-            title = { Text(stringResource(MR.strings.reels_logout)) },
-            text = { Text(stringResource(MR.strings.reels_logout_confirm)) },
-        )
+        ) {
+            Text(
+                text = stringResource(MR.strings.reels_logout_confirm),
+                style = MaterialTheme.typography.bodyMedium,
+                color = auroraColors.textSecondary,
+            )
+        }
     }
 
     // B2 sleep timer picker: countdowns, "after this video" (YouTube pattern) and off.
     if (sleepDialogOpen) {
-        AlertDialog(
-            onDismissRequest = { sleepDialogOpen = false },
-            confirmButton = {},
-            dismissButton = {
-                TextButton(onClick = { sleepDialogOpen = false }) {
-                    Text(stringResource(MR.strings.action_cancel))
-                }
+        AuroraFrostDialog(
+            onDismiss = { sleepDialogOpen = false },
+            title = stringResource(MR.strings.reels_sleep_timer),
+            contentSpacing = 2.dp,
+            footer = {
+                AuroraFrostCancel(
+                    label = stringResource(MR.strings.action_cancel),
+                    onClick = { sleepDialogOpen = false },
+                )
             },
-            title = { Text(stringResource(MR.strings.reels_sleep_timer)) },
-            text = {
-                Column {
-                    TextButton(
-                        onClick = {
+        ) {
+            val sleepOptions = listOf(
+                -1 to stringResource(MR.strings.off),
+                0 to stringResource(MR.strings.reels_sleep_timer_end_video),
+                15 to stringResource(MR.strings.reels_sleep_timer_minutes, 15),
+                30 to stringResource(MR.strings.reels_sleep_timer_minutes, 30),
+                60 to stringResource(MR.strings.reels_sleep_timer_minutes, 60),
+            )
+            sleepOptions.forEach { (minutes, label) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
                             sleepDialogOpen = false
-                            onSetSleepTimerMinutes(-1)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(MR.strings.off))
-                    }
-                    TextButton(
-                        onClick = {
-                            sleepDialogOpen = false
-                            onSetSleepTimerMinutes(0)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(stringResource(MR.strings.reels_sleep_timer_end_video))
-                    }
-                    listOf(15, 30, 60).forEach { minutes ->
-                        TextButton(
-                            onClick = {
-                                sleepDialogOpen = false
-                                onSetSleepTimerMinutes(minutes)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(MR.strings.reels_sleep_timer_minutes, minutes))
+                            onSetSleepTimerMinutes(minutes)
                         }
-                    }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = label,
+                        color = auroraColors.textPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
-            },
-        )
+            }
+        }
     }
 }
 
@@ -963,6 +1118,10 @@ private fun ReelsMoreMenu(
     qualityLabel: String? = null,
     onOpenQualityVideo: () -> Unit = {},
     onOpenQualityDefault: () -> Unit = {},
+    tracks: ReelsTracksSnapshot = ReelsTracksSnapshot(),
+    preferredAudioLanguage: String = SourcePreferences.REELS_TRACK_AUTO,
+    preferredSubtitleMode: String = SourcePreferences.REELS_TRACK_AUTO,
+    onOpenTracks: ((ReelsTracksDialogTab) -> Unit)? = null,
     dataSaverEnabled: Boolean,
     preloadEnabled: Boolean,
     preloadWifiOnly: Boolean,
@@ -998,184 +1157,202 @@ private fun ReelsMoreMenu(
     onClearVideoCache: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val density = LocalDensity.current
-    val iconTint = MaterialTheme.colorScheme.onSurfaceVariant
-    Popup(
-        alignment = Alignment.TopEnd,
-        offset = with(density) { IntOffset(x = 0, y = 52.dp.roundToPx()) },
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true),
+    val iconTint = AuroraTheme.colors.textSecondary
+    AuroraFrostDialog(
+        onDismiss = onDismiss,
+        title = stringResource(MR.strings.reels_more),
+        contentSpacing = 2.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .width(220.dp)
-                // Audit UI (device screenshot): 14 rows overflow the viewport and the popup
-                // clipped its own tail — cap the height to the visible area and scroll.
-                .heightIn(max = (LocalConfiguration.current.screenHeightDp - 96).dp)
-                .clip(RoundedCornerShape(14.dp))
-                .verticalScroll(rememberScrollState())
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                .padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            // Relocated from the top bar (declutter): favorites & local retrospective actions first.
-            MoreMenuSection(stringResource(MR.strings.reels_menu_section_feed))
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Outlined.FavoriteBorder,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_open_favorites),
-                value = null,
-                checked = null,
-                onClick = onOpenFavorites,
-            )
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Outlined.History,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_history_title),
-                value = null,
-                checked = null,
-                onClick = onOpenHistory,
-            )
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Filled.VisibilityOff,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_hidden_manage),
-                value = null,
-                checked = null,
-                onClick = onOpenHidden,
-            )
-            if (onOpenHide != null) {
-                MoreMenuRow(
-                    icon = {
-                        Icon(
-                            Icons.Outlined.Block,
-                            null,
-                            tint = iconTint,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    label = stringResource(MR.strings.reels_hide_dialog_title),
-                    value = null,
-                    checked = null,
-                    onClick = onOpenHide,
+        // Relocated from the top bar (declutter): favorites & local retrospective actions first.
+        MoreMenuSection(stringResource(MR.strings.reels_menu_section_feed))
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Outlined.FavoriteBorder,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
                 )
-            }
+            },
+            label = stringResource(MR.strings.reels_open_favorites),
+            value = null,
+            checked = null,
+            onClick = onOpenFavorites,
+        )
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Outlined.History,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_history_title),
+            value = null,
+            checked = null,
+            onClick = onOpenHistory,
+        )
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Filled.VisibilityOff,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_hidden_manage),
+            value = null,
+            checked = null,
+            onClick = onOpenHidden,
+        )
+        if (onOpenHide != null) {
             MoreMenuRow(
                 icon = {
                     Icon(
-                        Icons.Outlined.Collections,
+                        Icons.Outlined.Block,
                         null,
                         tint = iconTint,
                         modifier = Modifier.size(18.dp),
                     )
                 },
-                label = stringResource(MR.strings.reels_albums),
+                label = stringResource(MR.strings.reels_hide_dialog_title),
                 value = null,
                 checked = null,
-                onClick = onOpenAlbums,
+                onClick = onOpenHide,
             )
-            if (nicheAlbumSaved != null) {
-                MoreMenuRow(
-                    icon = {
-                        Icon(
-                            Icons.AutoMirrored.Outlined.PlaylistAdd,
-                            null,
-                            tint = iconTint,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    label = stringResource(
-                        if (nicheAlbumSaved) {
-                            MR.strings.reels_album_remove_album
-                        } else {
-                            MR.strings.reels_album_save
-                        },
-                    ),
-                    value = null,
-                    checked = null,
-                    onClick = onToggleNicheAlbum,
+        }
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Outlined.Collections,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
                 )
-            }
-            if (showNicheFollowRow) {
-                MoreMenuRow(
-                    icon = {
-                        Icon(
-                            if (isNicheFollowed) Icons.Filled.Person else Icons.Filled.PersonAdd,
-                            null,
-                            tint = iconTint,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    label = stringResource(
-                        if (isNicheFollowed) MR.strings.reels_following_niche else MR.strings.reels_follow_niche,
-                    ),
-                    value = null,
-                    checked = isNicheFollowed,
-                    onClick = onToggleNicheFollow,
-                )
-            }
-            MoreMenuSection(stringResource(MR.strings.reels_menu_section_for_you))
+            },
+            label = stringResource(MR.strings.reels_albums),
+            value = null,
+            checked = null,
+            onClick = onOpenAlbums,
+        )
+        if (nicheAlbumSaved != null) {
             MoreMenuRow(
                 icon = {
                     Icon(
-                        Icons.Filled.Check,
+                        Icons.AutoMirrored.Outlined.PlaylistAdd,
                         null,
                         tint = iconTint,
                         modifier = Modifier.size(18.dp),
                     )
                 },
-                label = stringResource(MR.strings.reels_menu_unseen_only),
-                value = null,
-                checked = isUnseenOnly,
-                onClick = onToggleUnseenOnly,
-            )
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Outlined.DeleteSweep,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_menu_reset_history),
+                label = stringResource(
+                    if (nicheAlbumSaved) {
+                        MR.strings.reels_album_remove_album
+                    } else {
+                        MR.strings.reels_album_save
+                    },
+                ),
                 value = null,
                 checked = null,
-                onClick = onResetForYouHistory,
+                onClick = onToggleNicheAlbum,
             )
-            MoreMenuSection(stringResource(MR.strings.reels_menu_section_playback))
+        }
+        if (showNicheFollowRow) {
             MoreMenuRow(
                 icon = {
                     Icon(
-                        Icons.Filled.Autorenew,
+                        if (isNicheFollowed) Icons.Filled.Person else Icons.Filled.PersonAdd,
                         null,
                         tint = iconTint,
                         modifier = Modifier.size(18.dp),
                     )
                 },
-                label = stringResource(MR.strings.reels_auto_advance),
+                label = stringResource(
+                    if (isNicheFollowed) MR.strings.reels_following_niche else MR.strings.reels_follow_niche,
+                ),
                 value = null,
-                checked = isAutoAdvance,
-                onClick = onToggleAutoAdvance,
+                checked = isNicheFollowed,
+                onClick = onToggleNicheFollow,
+            )
+        }
+        MoreMenuSection(stringResource(MR.strings.reels_menu_section_for_you))
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Filled.Check,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_menu_unseen_only),
+            value = null,
+            checked = isUnseenOnly,
+            onClick = onToggleUnseenOnly,
+        )
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Outlined.DeleteSweep,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_menu_reset_history),
+            value = null,
+            checked = null,
+            onClick = onResetForYouHistory,
+        )
+        MoreMenuSection(stringResource(MR.strings.reels_menu_section_playback))
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Filled.Autorenew,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_auto_advance),
+            value = null,
+            checked = isAutoAdvance,
+            onClick = onToggleAutoAdvance,
+        )
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Outlined.AspectRatio,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_aspect),
+            value = stringResource(if (isCropMode) MR.strings.reels_aspect_fill else MR.strings.reels_aspect_fit),
+            checked = null,
+            onClick = onToggleCropMode,
+        )
+        MoreMenuSection(stringResource(MR.strings.reels_menu_section_quality))
+        if (qualityModeEnabled) {
+            MoreMenuRow(
+                icon = {
+                    Icon(
+                        Icons.Outlined.HighQuality,
+                        null,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                label = stringResource(AYMR.strings.reels_quality_video),
+                value = qualityLabel,
+                checked = null,
+                onClick = {
+                    onOpenQualityVideo()
+                    onDismiss()
+                },
             )
             MoreMenuRow(
                 icon = {
@@ -1186,204 +1363,233 @@ private fun ReelsMoreMenu(
                         modifier = Modifier.size(18.dp),
                     )
                 },
-                label = stringResource(MR.strings.reels_aspect),
-                value = stringResource(if (isCropMode) MR.strings.reels_aspect_fill else MR.strings.reels_aspect_fit),
+                label = stringResource(AYMR.strings.reels_quality_default),
+                value = null,
                 checked = null,
-                onClick = onToggleCropMode,
+                onClick = {
+                    onOpenQualityDefault()
+                    onDismiss()
+                },
             )
-            MoreMenuSection(stringResource(MR.strings.reels_menu_section_quality))
-            if (qualityModeEnabled) {
-                MoreMenuRow(
-                    icon = {
-                        Icon(
-                            Icons.Outlined.HighQuality,
-                            null,
-                            tint = iconTint,
-                            modifier = Modifier.size(18.dp),
-                        )
+        } else {
+            MoreMenuRow(
+                icon = {
+                    Icon(
+                        Icons.Outlined.HighQuality,
+                        null,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                label = stringResource(MR.strings.reels_quality),
+                // Audit H11: show the EFFECTIVE quality — with data saver on, HD silently
+                // downgrades to SD on mobile networks and the menu must not lie about it.
+                value = stringResource(
+                    when {
+                        isHdQuality && dataSaverEnabled -> MR.strings.reels_quality_hd_saver
+                        isHdQuality -> MR.strings.reels_quality_hd
+                        else -> MR.strings.reels_quality_sd
                     },
-                    label = stringResource(AYMR.strings.reels_quality_video),
-                    value = qualityLabel,
-                    checked = null,
-                    onClick = {
-                        onOpenQualityVideo()
-                        onDismiss()
-                    },
-                )
-                MoreMenuRow(
-                    icon = {
-                        Icon(
-                            Icons.Outlined.AspectRatio,
-                            null,
-                            tint = iconTint,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    label = stringResource(AYMR.strings.reels_quality_default),
-                    value = null,
-                    checked = null,
-                    onClick = {
-                        onOpenQualityDefault()
-                        onDismiss()
-                    },
-                )
+                ),
+                checked = null,
+                onClick = onToggleQuality,
+            )
+        }
+        if (onOpenTracks != null &&
+            (tracks.hasMultipleAudio || preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO)
+        ) {
+            val audioValue = tracks.selectedAudio?.let { track ->
+                if (track.isFallbackLabel) {
+                    stringResource(MR.strings.reels_track_fallback, track.label.toIntOrNull() ?: track.fallbackIndex)
+                } else {
+                    track.label
+                }
+            }
+                ?: formatTrackLanguageName(preferredAudioLanguage)
+                    ?.takeIf { preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO }
+                ?: stringResource(MR.strings.reels_cc_auto_short)
+            MoreMenuRow(
+                icon = {
+                    Icon(
+                        Icons.Outlined.Audiotrack,
+                        null,
+                        tint = iconTint,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                label = stringResource(MR.strings.reels_audio_track),
+                value = audioValue,
+                checked = null,
+                onClick = { onOpenTracks(ReelsTracksDialogTab.AUDIO) },
+            )
+        }
+        if (onOpenTracks != null &&
+            (tracks.hasSubtitles || preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO)
+        ) {
+            val subValue = if (preferredSubtitleMode == SourcePreferences.REELS_TRACK_OFF || tracks.isTextDisabled) {
+                stringResource(MR.strings.reels_off_short)
             } else {
-                MoreMenuRow(
-                    icon = {
-                        Icon(
-                            Icons.Outlined.HighQuality,
-                            null,
-                            tint = iconTint,
-                            modifier = Modifier.size(18.dp),
+                tracks.selectedText?.let { track ->
+                    if (track.isFallbackLabel) {
+                        stringResource(
+                            MR.strings.reels_track_fallback,
+                            track.label.toIntOrNull() ?: track.fallbackIndex,
                         )
-                    },
-                    label = stringResource(MR.strings.reels_quality),
-                    // Audit H11: show the EFFECTIVE quality — with data saver on, HD silently
-                    // downgrades to SD on mobile networks and the menu must not lie about it.
-                    value = stringResource(
-                        when {
-                            isHdQuality && dataSaverEnabled -> MR.strings.reels_quality_hd_saver
-                            isHdQuality -> MR.strings.reels_quality_hd
-                            else -> MR.strings.reels_quality_sd
-                        },
-                    ),
-                    checked = null,
-                    onClick = onToggleQuality,
-                )
+                    } else {
+                        track.label
+                    }
+                }
+                    ?: formatTrackLanguageName(preferredSubtitleMode)
+                        ?.takeIf { preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO }
+                    ?: stringResource(MR.strings.reels_cc_auto_short)
             }
             MoreMenuRow(
                 icon = {
                     Icon(
-                        Icons.Filled.Download,
+                        Icons.Outlined.ClosedCaption,
                         null,
                         tint = iconTint,
                         modifier = Modifier.size(18.dp),
                     )
                 },
-                label = stringResource(MR.strings.reels_preload),
-                value = null,
-                checked = preloadEnabled,
-                onClick = onTogglePreload,
-            )
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Filled.Wifi,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_preload_wifi_only),
-                value = null,
-                checked = preloadWifiOnly,
-                onClick = onTogglePreloadWifiOnly,
-            )
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Filled.DataSaverOn,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_data_saver_metered),
-                value = null,
-                checked = dataSaverEnabled,
-                onClick = onToggleDataSaver,
-            )
-            MoreMenuSection(stringResource(MR.strings.reels_menu_section_session))
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Filled.PrivacyTip,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_incognito),
-                value = stringResource(
-                    if (isReelsIncognito) MR.strings.reels_on_short else MR.strings.reels_off_short,
-                ),
+                label = stringResource(MR.strings.reels_subtitles),
+                value = subValue,
                 checked = null,
-                onClick = onToggleReelsIncognito,
-            )
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Outlined.PictureInPictureAlt,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_pip),
-                value = stringResource(if (isPipEnabled) MR.strings.reels_on_short else MR.strings.reels_off_short),
-                checked = null,
-                onClick = onTogglePip,
-            )
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Outlined.Timer,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_sleep_timer),
-                value = sleepTimerValue,
-                checked = null,
-                onClick = onOpenSleepDialog,
-            )
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Filled.Lock,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_touch_lock),
-                value = stringResource(if (isTouchLocked) MR.strings.reels_on_short else MR.strings.reels_off_short),
-                checked = null,
-                onClick = onToggleTouchLock,
-            )
-            MoreMenuSection(stringResource(MR.strings.reels_menu_section_data))
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Filled.Download,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_offline_storage),
-                // Audit H8: the share of the 1 GB quota in plain sight; the cleanup itself is
-                // destructive → the calling screen owns the confirm dialog.
-                value = Formatter.formatFileSize(LocalContext.current, offlineUsedBytes),
-                checked = null,
-                onClick = onClearOfflineStorage,
-            )
-            MoreMenuRow(
-                icon = {
-                    Icon(
-                        Icons.Outlined.DeleteSweep,
-                        null,
-                        tint = iconTint,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                label = stringResource(MR.strings.reels_clear_video_cache),
-                value = null,
-                checked = null,
-                onClick = onClearVideoCache,
+                onClick = { onOpenTracks(ReelsTracksDialogTab.SUBTITLES) },
             )
         }
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Filled.Download,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_preload),
+            value = null,
+            checked = preloadEnabled,
+            onClick = onTogglePreload,
+        )
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Filled.Wifi,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_preload_wifi_only),
+            value = null,
+            checked = preloadWifiOnly,
+            onClick = onTogglePreloadWifiOnly,
+        )
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Filled.DataSaverOn,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_data_saver_metered),
+            value = null,
+            checked = dataSaverEnabled,
+            onClick = onToggleDataSaver,
+        )
+        MoreMenuSection(stringResource(MR.strings.reels_menu_section_session))
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Filled.PrivacyTip,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_incognito),
+            value = stringResource(
+                if (isReelsIncognito) MR.strings.reels_on_short else MR.strings.reels_off_short,
+            ),
+            checked = null,
+            onClick = onToggleReelsIncognito,
+        )
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Outlined.PictureInPictureAlt,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_pip),
+            value = stringResource(if (isPipEnabled) MR.strings.reels_on_short else MR.strings.reels_off_short),
+            checked = null,
+            onClick = onTogglePip,
+        )
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Outlined.Timer,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_sleep_timer),
+            value = sleepTimerValue,
+            checked = null,
+            onClick = onOpenSleepDialog,
+        )
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Filled.Lock,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_touch_lock),
+            value = stringResource(if (isTouchLocked) MR.strings.reels_on_short else MR.strings.reels_off_short),
+            checked = null,
+            onClick = onToggleTouchLock,
+        )
+        MoreMenuSection(stringResource(MR.strings.reels_menu_section_data))
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Filled.Download,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_offline_storage),
+            // Audit H8: the share of the 1 GB quota in plain sight; the cleanup itself is
+            // destructive → the calling screen owns the confirm dialog.
+            value = Formatter.formatFileSize(LocalContext.current, offlineUsedBytes),
+            checked = null,
+            onClick = onClearOfflineStorage,
+        )
+        MoreMenuRow(
+            icon = {
+                Icon(
+                    Icons.Outlined.DeleteSweep,
+                    null,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp),
+                )
+            },
+            label = stringResource(MR.strings.reels_clear_video_cache),
+            value = null,
+            checked = null,
+            onClick = onClearVideoCache,
+        )
     }
 }
 
@@ -1398,17 +1604,17 @@ private fun MoreMenuRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         icon()
         Text(
             text = label,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 13.sp,
+            color = AuroraTheme.colors.textPrimary,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 2,
             modifier = Modifier.weight(1f),
@@ -1419,22 +1625,19 @@ private fun MoreMenuRow(
                     imageVector = Icons.Filled.Check,
                     contentDescription = null,
                     tint = AuroraTheme.colors.accent,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(18.dp),
                 )
             }
-        } else {
-            // Audit UI (device screenshot): an unconstrained value Text ("HD (SD в мобильной
-            // сети)") ate the label's whole weight and crushed it into a one-char-per-line
-            // column. Cap the value's width and let it wrap to two lines, right-aligned.
+        } else if (!value.isNullOrBlank()) {
             Text(
-                text = value.orEmpty(),
+                text = value,
                 color = AuroraTheme.colors.accent,
-                fontSize = 12.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.End,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 100.dp),
+                modifier = Modifier.widthIn(max = 120.dp),
             )
         }
     }
@@ -1455,11 +1658,11 @@ private fun formatTopBarTitle(raw: String): String {
 private fun MoreMenuSection(title: String) {
     Text(
         text = title.uppercase(),
-        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-        fontSize = 10.sp,
+        color = AuroraTheme.colors.textSecondary.copy(alpha = 0.78f),
+        fontSize = 10.5.sp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 0.9.sp,
-        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 2.dp),
+        modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 3.dp),
     )
 }
 
@@ -1491,117 +1694,358 @@ private fun ReelsAccountMenu(
     onOpenFollows: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val density = LocalDensity.current
-    Popup(
-        alignment = Alignment.TopEnd,
-        offset = with(density) { IntOffset(x = 0, y = 52.dp.roundToPx()) },
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true),
+    AuroraFrostDialog(
+        onDismiss = onDismiss,
+        title = stringResource(MR.strings.reels_account),
+        contentSpacing = 2.dp,
     ) {
-        Column(
-            modifier = Modifier
-                .width(220.dp)
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.94f), RoundedCornerShape(14.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                .padding(6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            if (isLoggedIn && loggedInAccount != null) {
-                Text(
-                    text = stringResource(MR.strings.reels_logged_in_as, loggedInAccount),
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                )
-            }
-            if (showCustomFeedsRow) {
-                HubMenuRow(
-                    icon = { HubMenuIcon(Icons.AutoMirrored.Filled.List) },
-                    label = stringResource(MR.strings.reels_custom_feeds),
-                    enabled = isLoggedIn,
-                ) {
-                    if (isLoggedIn) {
-                        onOpenCustomFeeds()
-                    } else {
-                        // Audit H11: a dead disabled tap — route it to the login instead.
-                        onLoginRequest()
-                    }
-                    onDismiss()
-                }
-            }
-            if (showFollowsRow) {
-                HubMenuRow(
-                    icon = { HubMenuIcon(Icons.Outlined.Subscriptions) },
-                    label = stringResource(MR.strings.reels_following_feed),
-                ) {
-                    onOpenFollows()
-                    onDismiss()
-                }
-            }
-            if (showNichesRow) {
-                HubMenuRow(
-                    icon = { HubMenuIcon(Icons.Outlined.GridView) },
-                    label = stringResource(MR.strings.reels_niches),
-                ) {
-                    onOpenNiches()
-                    onDismiss()
-                }
-            }
-            if (showContentPrefsRow) {
-                HubMenuRow(
-                    icon = { HubMenuIcon(Icons.Outlined.Tune) },
-                    label = stringResource(MR.strings.reels_content_prefs),
-                    enabled = isLoggedIn,
-                ) {
-                    if (isLoggedIn) {
-                        onOpenContentPrefs()
-                    } else {
-                        onLoginRequest()
-                    }
-                    onDismiss()
-                }
-            }
-            if (showBlockedTagsRow) {
-                HubMenuRow(
-                    icon = { HubMenuIcon(Icons.Outlined.Block) },
-                    label = stringResource(MR.strings.reels_blocked_tags),
-                    enabled = isLoggedIn,
-                ) {
-                    if (isLoggedIn) {
-                        onOpenBlockedTags()
-                    } else {
-                        onLoginRequest()
-                    }
-                    onDismiss()
-                }
-            }
-            if (showLoginRow || isLoggedIn) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .height(1.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant),
-                )
+        if (isLoggedIn && loggedInAccount != null) {
+            Text(
+                text = stringResource(MR.strings.reels_logged_in_as, loggedInAccount),
+                color = AuroraTheme.colors.textSecondary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+        if (showCustomFeedsRow) {
+            HubMenuRow(
+                icon = { HubMenuIcon(Icons.AutoMirrored.Filled.List) },
+                label = stringResource(MR.strings.reels_custom_feeds),
+                enabled = isLoggedIn,
+            ) {
                 if (isLoggedIn) {
-                    HubMenuRow(
-                        icon = { HubMenuIcon(Icons.Filled.Person) },
-                        label = stringResource(MR.strings.reels_logout),
-                    ) {
-                        onLogout()
-                        onDismiss()
-                    }
+                    onOpenCustomFeeds()
                 } else {
-                    HubMenuRow(
-                        icon = { HubMenuIcon(Icons.Filled.Person) },
-                        label = stringResource(MR.strings.reels_login),
-                    ) {
-                        onLoginRequest()
-                        onDismiss()
+                    // Audit H11: a dead disabled tap — route it to the login instead.
+                    onLoginRequest()
+                }
+                onDismiss()
+            }
+        }
+        if (showFollowsRow) {
+            HubMenuRow(
+                icon = { HubMenuIcon(Icons.Outlined.Subscriptions) },
+                label = stringResource(MR.strings.reels_following_feed),
+            ) {
+                onOpenFollows()
+                onDismiss()
+            }
+        }
+        if (showNichesRow) {
+            HubMenuRow(
+                icon = { HubMenuIcon(Icons.Outlined.GridView) },
+                label = stringResource(MR.strings.reels_niches),
+            ) {
+                onOpenNiches()
+                onDismiss()
+            }
+        }
+        if (showContentPrefsRow) {
+            HubMenuRow(
+                icon = { HubMenuIcon(Icons.Outlined.Tune) },
+                label = stringResource(MR.strings.reels_content_prefs),
+                enabled = isLoggedIn,
+            ) {
+                if (isLoggedIn) {
+                    onOpenContentPrefs()
+                } else {
+                    onLoginRequest()
+                }
+                onDismiss()
+            }
+        }
+        if (showBlockedTagsRow) {
+            HubMenuRow(
+                icon = { HubMenuIcon(Icons.Outlined.Block) },
+                label = stringResource(MR.strings.reels_blocked_tags),
+                enabled = isLoggedIn,
+            ) {
+                if (isLoggedIn) {
+                    onOpenBlockedTags()
+                } else {
+                    onLoginRequest()
+                }
+                onDismiss()
+            }
+        }
+        if (showLoginRow || isLoggedIn) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .height(1.dp)
+                    .background(MaterialTheme.colorScheme.outlineVariant),
+            )
+            if (isLoggedIn) {
+                HubMenuRow(
+                    icon = { HubMenuIcon(Icons.Filled.Person) },
+                    label = stringResource(MR.strings.reels_logout),
+                ) {
+                    onLogout()
+                    onDismiss()
+                }
+            } else {
+                HubMenuRow(
+                    icon = { HubMenuIcon(Icons.Filled.Person) },
+                    label = stringResource(MR.strings.reels_login),
+                ) {
+                    onLoginRequest()
+                    onDismiss()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuroraApertureMinimalTopRow(
+    sourceName: String,
+    sourceIcon: ImageBitmap?,
+    isIncognito: Boolean,
+    showSourcePicker: Boolean,
+    isOffline: Boolean,
+    showSearch: Boolean,
+    isSearchBarOpen: Boolean,
+    showFilter: Boolean,
+    isFilterActive: Boolean,
+    nicheAlbumSaved: Boolean?,
+    onToggleNicheAlbum: () -> Unit,
+    onBackClick: () -> Unit,
+    onOpenSourcePicker: () -> Unit,
+    onOpenFilterDialog: () -> Unit,
+    onToggleSearchBar: () -> Unit,
+) {
+    val auroraColors = AuroraTheme.colors
+    val cinema = rememberReelsCinemaPalette(auroraColors)
+    val isEInk = cinema.isEInk
+    val contentTint = if (cinema.isMonochromeEInk) cinema.textPrimary else Color.White
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        // Left: Back lens + Source glass island (weighted so long titles ellipsize cleanly)
+        Row(
+            modifier = Modifier.weight(1f, fill = false),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            SpatialTopLensButton(
+                icon = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(MR.strings.action_bar_up_description),
+                active = false,
+                onClick = onBackClick,
+            )
+
+            if (sourceName.isNotBlank()) {
+                val islandShape = RoundedCornerShape(999.dp)
+                val islandBg = cinema.hudLensBg
+                Row(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .height(40.dp)
+                        .spatialOpticalSurface(
+                            cinema = cinema,
+                            shape = islandShape,
+                            baseColor = islandBg,
+                            topHighlightAlpha = 0.14f,
+                            rimTopAlpha = 0.28f,
+                            rimBottomAlpha = 0.05f,
+                            elevation = 6.dp,
+                        )
+                        .then(
+                            if (showSourcePicker) {
+                                Modifier.reelsTactileClickable(
+                                    isEInk = isEInk,
+                                    role = Role.Button,
+                                    onClick = onOpenSourcePicker,
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(start = 8.dp, end = if (showSourcePicker) 10.dp else 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (sourceIcon != null) {
+                        Image(
+                            bitmap = sourceIcon,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(RoundedCornerShape(6.dp)),
+                        )
+                    }
+                    Text(
+                        text = formatTopBarTitle(sourceName),
+                        color = contentTint,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isIncognito) {
+                        Icon(
+                            imageVector = Icons.Filled.PrivacyTip,
+                            contentDescription = stringResource(MR.strings.reels_incognito_active),
+                            tint = cinema.accent,
+                            modifier = Modifier.size(14.dp),
+                        )
+                    }
+                    if (showSourcePicker) {
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = stringResource(MR.strings.reels_switch_source),
+                            tint = contentTint.copy(alpha = 0.75f),
+                            modifier = Modifier.size(16.dp),
+                        )
                     }
                 }
             }
+        }
+
+        // Right: Optical Lenses — Save Album (in Niche/Creator) or Search (in Global) + ALWAYS-VISIBLE Filter
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(start = 6.dp),
+        ) {
+            if (!isOffline && nicheAlbumSaved != null) {
+                SpatialTopLensButton(
+                    icon = if (nicheAlbumSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    contentDescription = stringResource(
+                        if (nicheAlbumSaved) MR.strings.reels_album_remove else MR.strings.reels_album_save,
+                    ),
+                    active = nicheAlbumSaved,
+                    onClick = onToggleNicheAlbum,
+                )
+            } else if (!isOffline && showSearch) {
+                SpatialTopLensButton(
+                    icon = Icons.Filled.Search,
+                    contentDescription = stringResource(MR.strings.action_search),
+                    active = isSearchBarOpen,
+                    showDot = isSearchBarOpen,
+                    onClick = onToggleSearchBar,
+                )
+            }
+
+            if (!isOffline && showFilter) {
+                SpatialTopLensButton(
+                    icon = Icons.Filled.FilterList,
+                    contentDescription = stringResource(MR.strings.action_filter),
+                    active = isFilterActive,
+                    showDot = isFilterActive,
+                    onClick = onOpenFilterDialog,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpatialTopLensButton(
+    icon: ImageVector,
+    contentDescription: String?,
+    active: Boolean,
+    onClick: () -> Unit,
+    showDot: Boolean = false,
+) {
+    ReelsSpatialIconButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        active = active,
+        touchSize = 44.dp,
+        visualSize = 40.dp,
+        iconSize = 20.dp,
+        showDot = showDot,
+        dotAlignment = Alignment.TopEnd,
+    )
+}
+
+@Composable
+private fun ApertureMinimalIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 22.dp,
+    showActiveDot: Boolean = false,
+) {
+    val auroraColors = AuroraTheme.colors
+    val isEInk = auroraColors.isEInk
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .reelsTactileClickable(
+                isEInk = isEInk,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (isEInk) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(auroraColors.surface, CircleShape)
+                    .border(1.5.dp, auroraColors.textPrimary, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = contentDescription,
+                    tint = auroraColors.textPrimary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        } else {
+            // Soft feathered contrast halo + 1dp optical drop-shadow glyph for legibility without a saucer.
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(
+                        brush = Brush.radialGradient(
+                            colors = listOf(Color.Black.copy(alpha = 0.24f), Color.Transparent),
+                        ),
+                        shape = CircleShape,
+                    ),
+            )
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.Black.copy(alpha = 0.48f),
+                modifier = Modifier
+                    .offset(y = 1.dp)
+                    .size(iconSize),
+            )
+            ReelsChromeIcon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint,
+                size = iconSize,
+                eInk = false,
+            )
+        }
+        if (showActiveDot) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 6.dp)
+                    .size(4.dp)
+                    .clip(CircleShape)
+                    .background(if (isEInk) auroraColors.textPrimary else auroraColors.accent),
+            )
         }
     }
 }
@@ -1623,7 +2067,11 @@ private fun TopBarChromeIconButton(
             .width(width)
             .height(48.dp)
             .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .reelsTactileClickable(
+                isEInk = isEInk,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
         if (isEInk) {
@@ -1671,7 +2119,7 @@ private fun HubMenuIcon(imageVector: ImageVector) {
     Icon(
         imageVector = imageVector,
         contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        tint = AuroraTheme.colors.textSecondary,
         modifier = Modifier.size(18.dp),
     )
 }
@@ -1687,19 +2135,55 @@ private fun HubMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .alpha(if (enabled) 1f else 0.45f)
-            .clip(RoundedCornerShape(9.dp))
+            .clip(RoundedCornerShape(12.dp))
             .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         icon()
         Text(
             text = label,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontSize = 13.sp,
+            color = AuroraTheme.colors.textPrimary,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
         )
     }
+}
+
+private fun Modifier.reelsTactileClickable(
+    isEInk: Boolean,
+    enabled: Boolean = true,
+    role: Role? = null,
+    onClick: () -> Unit,
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed && enabled && !isEInk) 0.968f else 1f,
+        animationSpec = if (isEInk) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+        },
+        label = "reels_topbar_tactile_scale",
+    )
+    this
+        .graphicsLayer {
+            if (!isEInk) {
+                scaleX = scale
+                scaleY = scale
+            }
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            role = role,
+            onClick = onClick,
+        )
 }

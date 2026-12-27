@@ -3,6 +3,8 @@ package eu.kanade.tachiyomi.ui.reader.novel.replace
 import eu.kanade.tachiyomi.data.book.novel.NovelBookNativeBlock
 import eu.kanade.tachiyomi.data.book.novel.NovelBookNativeBlockKind
 import eu.kanade.tachiyomi.data.book.novel.NovelBookNativeSegment
+import eu.kanade.tachiyomi.data.book.novel.NovelBookNativeTableCell
+import eu.kanade.tachiyomi.data.book.novel.NovelBookNativeTableRow
 import eu.kanade.tachiyomi.ui.reader.novel.NovelBookAnchoredNativeBlock
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -122,5 +124,64 @@ class NovelTextReplaceNativeBlocksTest {
         val blocks = listOf(anchored("Гл. 12"))
         applyReplaceRulesToNativeBlocks(blocks, emptyList()) shouldBe blocks
         applyReplaceRulesToNativeBlocks(emptyList(), listOf(contentRule)) shouldBe emptyList()
+    }
+
+    @Test
+    fun `content rules transform callout titles image captions and table cells and captions`() {
+        val blocks = listOf(
+            NovelBookAnchoredNativeBlock(
+                block = NovelBookNativeBlock(
+                    chapterId = 1L,
+                    charStart = 0,
+                    charLength = 10,
+                    kind = NovelBookNativeBlockKind.CALLOUT,
+                    calloutTitle = "Note 12",
+                    segments = listOf(NovelBookNativeSegment(t = "Body 12", b = true)),
+                ),
+                blockIndex = 0,
+            ),
+            NovelBookAnchoredNativeBlock(
+                block = NovelBookNativeBlock(
+                    chapterId = 1L,
+                    charStart = 10,
+                    charLength = 10,
+                    kind = NovelBookNativeBlockKind.IMAGE,
+                    imageUrl = "https://cdn.example.org/img-12.png",
+                    captionSegments = listOf(NovelBookNativeSegment(t = "Fig 12", i = true)),
+                ),
+                blockIndex = 1,
+            ),
+            NovelBookAnchoredNativeBlock(
+                block = NovelBookNativeBlock(
+                    chapterId = 1L,
+                    charStart = 20,
+                    charLength = 20,
+                    kind = NovelBookNativeBlockKind.TABLE,
+                    tableCaption = "Stats 12",
+                    tableRows = listOf(
+                        NovelBookNativeTableRow(
+                            cells = listOf(
+                                NovelBookNativeTableCell(
+                                    segments = listOf(NovelBookNativeSegment(t = "Lv 12", b = true)),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                blockIndex = 2,
+            ),
+        )
+
+        val replaced = applyReplaceRulesToNativeBlocks(blocks, listOf(contentRule))
+
+        replaced[0].block.calloutTitle shouldBe "Note XII"
+        replaced[0].block.segments[0].t shouldBe "Body XII"
+        replaced[0].block.segments[0].b shouldBe true
+        replaced[1].block.imageUrl shouldBe "https://cdn.example.org/img-12.png"
+        replaced[1].block.captionSegments[0].t shouldBe "Fig XII"
+        replaced[1].block.captionSegments[0].i shouldBe true
+        replaced[2].block.tableCaption shouldBe "Stats XII"
+        replaced[2].block.tableRows[0].cells[0].segments[0].t shouldBe "Lv XII"
+        replaced[2].block.tableRows[0].cells[0].segments[0].b shouldBe true
     }
 }

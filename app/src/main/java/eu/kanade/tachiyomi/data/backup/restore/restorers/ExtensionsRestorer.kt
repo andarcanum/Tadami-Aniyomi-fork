@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import eu.kanade.tachiyomi.data.backup.models.BackupExtension
 import eu.kanade.tachiyomi.util.storage.getUriCompat
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.api.get
 import java.io.File
 
@@ -25,7 +27,11 @@ class ExtensionsRestorer(
                     .setFlags(
                         Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION,
                     )
-                context.startActivity(intent)
+                try {
+                    context.startActivity(intent)
+                } catch (e: Exception) {
+                    logcat(LogPriority.WARN, e) { "Failed to launch extension installer for ${it.pkgName}" }
+                }
             }
         }
     }

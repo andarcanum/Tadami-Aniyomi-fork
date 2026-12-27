@@ -67,7 +67,7 @@ fun BrowseMangaSourceList(
 
         items(
             count = mangaList.itemCount,
-            key = { index -> mangaBrowseItemKey(mangaList[index]?.url, index) },
+            key = { index -> mangaBrowseItemKey(mangaList.peek(index)?.url, index) },
         ) { index ->
             val manga = mangaList[index] ?: return@items
             val isFavorite = androidx.compose.runtime.remember(manga.url, favoriteMangaUrls) {

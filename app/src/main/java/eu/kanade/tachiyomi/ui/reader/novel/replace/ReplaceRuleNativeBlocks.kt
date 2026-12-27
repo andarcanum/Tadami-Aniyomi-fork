@@ -30,12 +30,48 @@ fun applyReplaceRulesToNativeBlocks(
             if (elementRules.isEmpty()) {
                 anchored
             } else {
+                val block = anchored.block
+                val updatedSegments = block.segments.map { segment ->
+                    val replaced = applyReplaceRulesToText(segment.t, elementRules)
+                    if (replaced == segment.t) segment else segment.copy(t = replaced)
+                }
+                val updatedCaptionSegments = if (block.captionSegments.isEmpty()) {
+                    block.captionSegments
+                } else {
+                    block.captionSegments.map { segment ->
+                        val replaced = applyReplaceRulesToText(segment.t, elementRules)
+                        if (replaced == segment.t) segment else segment.copy(t = replaced)
+                    }
+                }
+                val updatedTitle = block.calloutTitle?.let { title ->
+                    applyReplaceRulesToText(title, elementRules)
+                }
+                val updatedTableRows = if (block.tableRows.isEmpty()) {
+                    block.tableRows
+                } else {
+                    block.tableRows.map { row ->
+                        row.copy(
+                            cells = row.cells.map { cell ->
+                                cell.copy(
+                                    segments = cell.segments.map { segment ->
+                                        val replaced = applyReplaceRulesToText(segment.t, elementRules)
+                                        if (replaced == segment.t) segment else segment.copy(t = replaced)
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+                val updatedTableCaption = block.tableCaption?.let { caption ->
+                    applyReplaceRulesToText(caption, elementRules)
+                }
                 anchored.copy(
-                    block = anchored.block.copy(
-                        segments = anchored.block.segments.map { segment ->
-                            val replaced = applyReplaceRulesToText(segment.t, elementRules)
-                            if (replaced == segment.t) segment else segment.copy(t = replaced)
-                        },
+                    block = block.copy(
+                        segments = updatedSegments,
+                        captionSegments = updatedCaptionSegments,
+                        calloutTitle = updatedTitle,
+                        tableRows = updatedTableRows,
+                        tableCaption = updatedTableCaption,
                     ),
                 )
             }

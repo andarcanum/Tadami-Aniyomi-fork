@@ -58,8 +58,9 @@ import kotlin.math.roundToInt
 
 /**
  * Side zones for landscape-only vertical edge gestures in Reels.
- * Left edge (0%..16%) adjusts window brightness; right edge (84%..100%) adjusts media volume.
- * Center (16%..84%) stays untouched so VerticalPager swipes work effortlessly.
+ * Left edge (28dp..18%) adjusts window brightness; right edge (82%..width-28dp) adjusts media volume.
+ * Outer 28dp edges are reserved for Android Predictive Back; center (18%..82%) stays untouched
+ * so VerticalPager swipes work effortlessly.
  */
 enum class ReelsLandscapeEdgeZone {
     Brightness,
@@ -72,13 +73,14 @@ data class ReelsEdgeGestureHudState(
     val isDragging: Boolean = false,
 )
 
-internal const val LANDSCAPE_EDGE_ZONE_FRACTION = 0.16f
+internal const val LANDSCAPE_EDGE_ZONE_FRACTION = 0.18f
+internal const val LANDSCAPE_BACK_EXCLUSION_DP = 28f
 internal const val LANDSCAPE_MIN_BRIGHTNESS = 0.01f
 internal const val LANDSCAPE_EDGE_HUD_HOLD_MS = 550L
 
 /**
  * Classifies a landscape touch start into [ReelsLandscapeEdgeZone.Brightness],
- * [ReelsLandscapeEdgeZone.Volume], or `null` (center lane / top-bottom chrome exclusion / disabled).
+ * [ReelsLandscapeEdgeZone.Volume], or `null` (center lane / predictive-back edge / top-bottom chrome exclusion / disabled).
  */
 internal fun resolveLandscapeEdgeZone(
     xPx: Float,
@@ -89,9 +91,13 @@ internal fun resolveLandscapeEdgeZone(
     bottomExclusionPx: Float,
     brightnessEnabled: Boolean,
     volumeEnabled: Boolean,
+    sideBackExclusionPx: Float = 0f,
 ): ReelsLandscapeEdgeZone? {
     if (widthPx <= 0f || heightPx <= 0f) return null
     if (yPx < topExclusionPx || yPx > heightPx - bottomExclusionPx) return null
+    if (sideBackExclusionPx > 0f && (xPx < sideBackExclusionPx || xPx > widthPx - sideBackExclusionPx)) {
+        return null
+    }
     val normX = (xPx / widthPx).coerceIn(0f, 1f)
     return when {
         normX <= LANDSCAPE_EDGE_ZONE_FRACTION ->

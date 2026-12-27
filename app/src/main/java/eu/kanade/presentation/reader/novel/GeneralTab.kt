@@ -63,6 +63,8 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderBackgroundSource
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderColorTheme
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderOverride
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderPreferences
+import eu.kanade.tachiyomi.ui.reader.novel.setting.formatNovelFontSize
+import eu.kanade.tachiyomi.ui.reader.novel.setting.snapNovelFontSize
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
@@ -232,7 +234,7 @@ fun GeneralTab(
                         color = aurora.textPrimary,
                     )
                     Text(
-                        text = "${settings.fontSize} sp",
+                        text = "${formatNovelFontSize(settings.fontSize)} sp",
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Bold,
                         color = aurora.accent,
@@ -246,10 +248,10 @@ fun GeneralTab(
                 ) {
                     IconButton(
                         onClick = {
-                            val newSize = (settings.fontSize - 1).coerceIn(12, 28)
+                            val newSize = snapNovelFontSize(settings.fontSize - 0.5f)
                             update(newSize, { o, v -> o.copy(fontSize = v) }, { preferences.fontSize().set(it) })
                         },
-                        enabled = settings.fontSize > 12,
+                        enabled = settings.fontSize > 12f,
                         modifier = Modifier.size(36.dp),
                     ) {
                         Text(
@@ -257,7 +259,7 @@ fun GeneralTab(
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (settings.fontSize >
-                                12
+                                12f
                             ) {
                                 aurora.textPrimary
                             } else {
@@ -266,22 +268,22 @@ fun GeneralTab(
                         )
                     }
 
-                    var draftFontSize by rememberSaveable { mutableFloatStateOf(settings.fontSize.toFloat()) }
+                    var draftFontSize by rememberSaveable { mutableFloatStateOf(settings.fontSize) }
                     LaunchedEffect(settings.fontSize) {
-                        draftFontSize = settings.fontSize.toFloat()
+                        draftFontSize = settings.fontSize
                     }
 
                     Slider(
                         value = draftFontSize,
                         onValueChange = { draftFontSize = it },
                         onValueChangeFinished = {
-                            val committed = draftFontSize.roundToInt().coerceIn(12, 28)
+                            val committed = snapNovelFontSize(draftFontSize)
                             if (committed != settings.fontSize) {
                                 update(committed, { o, v -> o.copy(fontSize = v) }, { preferences.fontSize().set(it) })
                             }
                         },
                         valueRange = 12f..28f,
-                        steps = 15,
+                        steps = 31,
                         modifier = Modifier.weight(1f),
                         colors = SliderDefaults.colors(
                             thumbColor = aurora.accent,
@@ -300,10 +302,10 @@ fun GeneralTab(
 
                     IconButton(
                         onClick = {
-                            val newSize = (settings.fontSize + 1).coerceIn(12, 28)
+                            val newSize = snapNovelFontSize(settings.fontSize + 0.5f)
                             update(newSize, { o, v -> o.copy(fontSize = v) }, { preferences.fontSize().set(it) })
                         },
-                        enabled = settings.fontSize < 28,
+                        enabled = settings.fontSize < 28f,
                         modifier = Modifier.size(36.dp),
                     ) {
                         Text(
@@ -311,7 +313,7 @@ fun GeneralTab(
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (settings.fontSize <
-                                28
+                                28f
                             ) {
                                 aurora.textPrimary
                             } else {

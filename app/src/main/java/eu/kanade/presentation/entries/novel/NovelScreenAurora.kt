@@ -122,7 +122,9 @@ import eu.kanade.presentation.theme.aurora.adaptive.AuroraDeviceClass
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.presentation.util.formatChapterNumber
+import eu.kanade.presentation.util.formatRecognizedChapterNumberOrNull
 import eu.kanade.tachiyomi.novelsource.online.HttpNovelSource
 import eu.kanade.tachiyomi.novelsource.online.NovelHttpSource
 import eu.kanade.tachiyomi.source.model.SManga
@@ -134,6 +136,7 @@ import eu.kanade.tachiyomi.ui.entries.novel.resolveNovelChapterRowIndex
 import eu.kanade.tachiyomi.ui.entries.novel.resolveNovelVisibleChapterRows
 import eu.kanade.tachiyomi.ui.entries.novel.resolveNovelVolumeChapterDisplayData
 import eu.kanade.tachiyomi.ui.entries.novel.shouldGroupNovelChaptersByVolume
+import eu.kanade.tachiyomi.ui.novel.resolveNovelResumeChapter
 import eu.kanade.tachiyomi.util.debugTitleCoverFlow
 import eu.kanade.tachiyomi.util.previewTitleCoverUrl
 import eu.kanade.tachiyomi.util.system.copyToClipboardSilently
@@ -249,21 +252,15 @@ fun NovelScreenAuroraImpl(
     val posterLongPressModifier = onPosterLongClicked?.let { Modifier.auroraPosterLongPress(it) } ?: Modifier
     val chapters = state.processedChapters
     val readChapterCount = remember(state.chapters) { state.chapters.count { it.read } }
-    val nextNovelChapterNum = remember(readChapterCount, state.chapters.size) {
-        if (readChapterCount in
-            1 until state.chapters.size
-        ) {
-            readChapterCount + 1
-        } else if (readChapterCount == state.chapters.size &&
-            state.chapters.isNotEmpty()
-        ) {
-            state.chapters.size
-        } else {
-            null
-        }
+    val continueTargetChapter = remember(state.chapters, state.resumeChapterId, state.bookState) {
+        resolveNovelResumeChapter(
+            chapters = state.chapters,
+            fromChapterId = state.resumeChapterId,
+            bookState = state.bookState,
+        )
     }
     val novelActionResumeText = stringResource(MR.strings.action_resume)
-    val novelHeroTargetChText = nextNovelChapterNum?.takeIf { it > 0 }?.let {
+    val novelHeroTargetChText = formatRecognizedChapterNumberOrNull(continueTargetChapter?.chapterNumber)?.let {
         stringResource(MR.strings.aurora_hero_cta_chapter, it)
     }
     val novelHeroActionLabel = remember(isReading, novelHeroTargetChText, novelActionResumeText) {
@@ -369,6 +366,7 @@ fun NovelScreenAuroraImpl(
     val showFinishedStamp = finishedStampEnabled &&
         novel.displayStatus == SManga.COMPLETED.toLong() &&
         state.chapters.isNotEmpty() &&
+        (!state.chapterPageEnabled || state.chapters.size >= state.chapterPageEstimatedTotal) &&
         readChapterCount >= state.chapters.size
     val finishedStampDate = remember(novel.completedAt) {
         novel.completedAt?.let { DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it)) }
@@ -1212,7 +1210,7 @@ fun NovelScreenAuroraImpl(
                         onClick = onFilterButtonClicked,
                         icon = Icons.Default.FilterList,
                         contentDescription = null,
-                        iconTint = if (state.filterActive) colors.accent else colors.accent.copy(alpha = 0.7f),
+                        isActive = state.filterActive,
                         hazeState = hazeState,
                         scrollProgress = topBarScrollProgress,
                         isPosterMode = isPosterMode,
@@ -2222,7 +2220,7 @@ fun NovelScreenAuroraImpl(
                     onClick = onFilterButtonClicked,
                     icon = Icons.Default.FilterList,
                     contentDescription = null,
-                    iconTint = if (state.filterActive) colors.accent else colors.accent.copy(alpha = 0.7f),
+                    isActive = state.filterActive,
                     hazeState = hazeState,
                     scrollProgress = topBarScrollProgress,
                     isPosterMode = isPosterMode,
@@ -3075,13 +3073,18 @@ private fun AuroraActionButton(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     iconTint: Color? = null,
+    isActive: Boolean = false,
     hazeState: HazeState? = null,
     scrollProgress: Float = 0f,
     isPosterMode: Boolean = false,
 ) {
     val colors = AuroraTheme.colors
     val appHaptics = LocalAppHaptics.current
-    val tint = iconTint ?: colors.accent.copy(alpha = 0.95f)
+    val tint = resolveAuroraHeaderIconTint(
+        colors = colors,
+        isActive = isActive,
+        inactiveTint = iconTint ?: colors.accent.copy(alpha = 0.95f),
+    )
 
     Box(
         modifier = modifier
@@ -3090,6 +3093,7 @@ private fun AuroraActionButton(
                 hazeState = hazeState,
                 scrollProgress = scrollProgress,
                 isPosterMode = isPosterMode,
+                isActive = isActive,
             )
             .size(44.dp)
             .clickable(onClick = {

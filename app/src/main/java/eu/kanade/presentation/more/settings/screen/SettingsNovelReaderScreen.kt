@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.presentation.components.AuroraFrostCancel
 import eu.kanade.presentation.components.AuroraFrostConfirm
 import eu.kanade.presentation.components.AuroraFrostDialog
@@ -113,6 +114,10 @@ import eu.kanade.presentation.reader.novel.resolveNovelPageTurnSpeedSliderValue
 import eu.kanade.presentation.reader.novel.resolveNovelReaderSettingsSurfaceStrategy
 import eu.kanade.presentation.reader.novel.resolveRendererSettingsAvailability
 import eu.kanade.presentation.reader.novel.shouldShowPageTurnTuningControls
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterEventPhase
+import eu.kanade.presentation.seasonal.winter.WinterRelicKey
+import eu.kanade.presentation.seasonal.winter.addOwnedWinterRelics
 import eu.kanade.tachiyomi.ui.reader.novel.NovelReaderChapterDiskCache
 import eu.kanade.tachiyomi.ui.reader.novel.NovelReaderChapterDiskCacheStore
 import eu.kanade.tachiyomi.ui.reader.novel.dictionary.NovelDictionaryHistory
@@ -129,6 +134,7 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderTheme
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderTypographyPreset
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelTtsHighlightMode
 import eu.kanade.tachiyomi.ui.reader.novel.setting.TextAlign
+import eu.kanade.tachiyomi.ui.reader.novel.setting.formatNovelFontSize
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.collections.immutable.ImmutableMap
@@ -304,25 +310,25 @@ object SettingsNovelReaderScreen : SearchableSettings {
                     title = stringResource(AYMR.strings.novel_reader_typography_scale_preset),
                 ),
                 Preference.PreferenceItem.SliderPreference(
-                    value = fontSize,
+                    value = (fontSize * 2f).roundToInt().coerceIn(24, 56),
                     title = stringResource(AYMR.strings.novel_reader_font_size),
-                    subtitle = "${fontSize}sp",
-                    valueRange = 12..28,
+                    subtitle = "${formatNovelFontSize(fontSize)}sp",
+                    valueRange = 24..56,
                     onValueChanged = {
-                        fontSizePref.set(it)
+                        fontSizePref.set(it / 2f)
                         true
                     },
                 ),
                 Preference.PreferenceItem.SliderPreference(
-                    value = (resolvedLineHeight * 10).toInt(),
+                    value = (resolvedLineHeight * 20f).roundToInt().coerceIn(20, 40),
                     title = stringResource(AYMR.strings.novel_reader_line_height),
                     subtitle = String.format("%.2f", resolvedLineHeight),
-                    valueRange = 12..20,
+                    valueRange = 20..40,
                     onValueChanged = {
                         if (typographyPreset != NovelReaderTypographyPreset.CUSTOM) {
                             typographyPresetPref.set(NovelReaderTypographyPreset.CUSTOM)
                         }
-                        lineHeightPref.set(it / 10f)
+                        lineHeightPref.set(it / 20f)
                         true
                     },
                 ),
@@ -552,6 +558,12 @@ object SettingsNovelReaderScreen : SearchableSettings {
         val customBackgroundId by customBackgroundIdPref.collectAsState()
         val nativeTextureStrengthPref = prefs.nativeTextureStrengthPercent()
         val nativeTextureStrength by nativeTextureStrengthPref.collectAsState()
+        val backgroundTexturePref = prefs.backgroundTexture()
+        val backgroundTexture by backgroundTexturePref.collectAsState()
+        val uiPreferences = remember { Injekt.get<UiPreferences>() }
+        val winterState = LocalWinterSeasonState.current
+        val allowWinterPaper = winterState.isWashiAvailable() ||
+            backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER
         val pageEdgeShadowPref = prefs.pageEdgeShadow()
         val pageEdgeShadow by pageEdgeShadowPref.collectAsState()
         val pageEdgeShadowAlphaPref = prefs.pageEdgeShadowAlpha()
@@ -656,18 +668,41 @@ object SettingsNovelReaderScreen : SearchableSettings {
                     title = stringResource(AYMR.strings.novel_reader_theme),
                 ),
                 Preference.PreferenceItem.ListPreference(
-                    preference = prefs.backgroundTexture(),
-                    entries = persistentMapOf(
-                        NovelReaderBackgroundTexture.NONE to
+                    preference = backgroundTexturePref,
+                    entries = buildMap {
+                        put(
+                            NovelReaderBackgroundTexture.NONE,
                             stringResource(AYMR.strings.novel_reader_background_texture_none),
-                        NovelReaderBackgroundTexture.PAPER_GRAIN to
+                        )
+                        put(
+                            NovelReaderBackgroundTexture.PAPER_GRAIN,
                             stringResource(AYMR.strings.novel_reader_background_texture_paper_grain),
-                        NovelReaderBackgroundTexture.LINEN to
+                        )
+                        put(
+                            NovelReaderBackgroundTexture.LINEN,
                             stringResource(AYMR.strings.novel_reader_background_texture_linen),
-                        NovelReaderBackgroundTexture.PARCHMENT to
+                        )
+                        put(
+                            NovelReaderBackgroundTexture.PARCHMENT,
                             stringResource(AYMR.strings.novel_reader_background_texture_parchment),
-                    ),
+                        )
+                        if (allowWinterPaper) {
+                            put(
+                                NovelReaderBackgroundTexture.WINTER_PAPER,
+                                stringResource(AYMR.strings.novel_reader_background_texture_winter_paper),
+                            )
+                        }
+                    }.toImmutableMap(),
                     title = stringResource(AYMR.strings.novel_reader_background_texture),
+                    onValueChanged = { selected ->
+                        if (
+                            selected == NovelReaderBackgroundTexture.WINTER_PAPER &&
+                            winterState.eventPhase == WinterEventPhase.IN_SEASON
+                        ) {
+                            addOwnedWinterRelics(uiPreferences, WinterRelicKey.WASHI)
+                        }
+                        true
+                    },
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = prefs.oledEdgeGradient(),
@@ -718,6 +753,14 @@ object SettingsNovelReaderScreen : SearchableSettings {
                     validate = ::isValidColorOrBlank,
                 ),
             )
+
+            if (backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER) {
+                items += Preference.PreferenceItem.SwitchPreference(
+                    preference = uiPreferences.winterNovelLampEnabled(),
+                    title = stringResource(AYMR.strings.winter_novel_lamp_label),
+                    subtitle = stringResource(AYMR.strings.winter_novel_lamp_summary),
+                )
+            }
 
             if (currentTheme != null && !isPreset && !isCustom) {
                 items += Preference.PreferenceItem.TextPreference(
@@ -944,11 +987,15 @@ object SettingsNovelReaderScreen : SearchableSettings {
         var pageTurnTuningExpanded by rememberSaveable(pageReader, pageTransitionStyle) {
             mutableStateOf(false)
         }
-        val rendererAvailability = remember(pageReader, bionicReading) {
+        val customCssForAvailability by prefs.customCSS().collectAsState()
+        val customJsForAvailability by prefs.customJS().collectAsState()
+        val hasCustomStylesOrScripts = customCssForAvailability.isNotBlank() || customJsForAvailability.isNotBlank()
+        val rendererAvailability = remember(pageReader, bionicReading, hasCustomStylesOrScripts) {
             resolveRendererSettingsAvailability(
                 pageReaderEnabled = pageReader,
                 showWebView = false,
                 bionicReadingEnabled = bionicReading,
+                hasCustomStylesOrScripts = hasCustomStylesOrScripts,
             )
         }
         val chapterSwipeControlsEnabled = remember(pageReader) {
@@ -1023,6 +1070,8 @@ object SettingsNovelReaderScreen : SearchableSettings {
                 stringResource(AYMR.strings.novel_reader_renderer_disabled_page_mode_summary)
             RendererSettingDisableReason.BIONIC_READING ->
                 stringResource(AYMR.strings.novel_reader_renderer_disabled_bionic_summary)
+            RendererSettingDisableReason.CUSTOM_STYLES ->
+                stringResource(AYMR.strings.novel_reader_renderer_disabled_custom_styles_summary)
             RendererSettingDisableReason.WEBVIEW_ACTIVE,
             null,
             -> stringResource(AYMR.strings.novel_reader_renderer_disabled_webview_summary)
@@ -1796,17 +1845,39 @@ object SettingsNovelReaderScreen : SearchableSettings {
                 entries = dictionaryLanguages,
             ),
         )
-        items += Preference.PreferenceItem.MultiLineEditTextPreference(
-            preference = prefs.customCSS(),
+        val customCss by prefs.customCSS().collectAsState()
+        val customJs by prefs.customJS().collectAsState()
+        val customCssPref = prefs.customCSS()
+        val customJsPref = prefs.customJS()
+        items += Preference.PreferenceItem.CustomPreference(
             title = stringResource(AYMR.strings.novel_reader_custom_css),
-            subtitle = stringResource(AYMR.strings.novel_reader_custom_css_hint),
-            canBeBlank = true,
+            content = {
+                eu.kanade.presentation.reader.novel.NovelCustomCodePreferenceRow(
+                    title = stringResource(AYMR.strings.novel_reader_custom_css),
+                    value = customCss,
+                    kind = eu.kanade.presentation.reader.novel.NovelCustomCodeKind.CSS,
+                    scopeKey = "global:css",
+                    isSourceOverride = false,
+                    isChapterPageModeActive = false,
+                    webViewActive = false,
+                    onSave = { customCssPref.set(it) },
+                )
+            },
         )
-        items += Preference.PreferenceItem.MultiLineEditTextPreference(
-            preference = prefs.customJS(),
+        items += Preference.PreferenceItem.CustomPreference(
             title = stringResource(AYMR.strings.novel_reader_custom_js),
-            subtitle = stringResource(AYMR.strings.novel_reader_custom_js_hint),
-            canBeBlank = true,
+            content = {
+                eu.kanade.presentation.reader.novel.NovelCustomCodePreferenceRow(
+                    title = stringResource(AYMR.strings.novel_reader_custom_js),
+                    value = customJs,
+                    kind = eu.kanade.presentation.reader.novel.NovelCustomCodeKind.JS,
+                    scopeKey = "global:js",
+                    isSourceOverride = false,
+                    isChapterPageModeActive = false,
+                    webViewActive = false,
+                    onSave = { customJsPref.set(it) },
+                )
+            },
         )
 
         val group = Preference.PreferenceGroup(

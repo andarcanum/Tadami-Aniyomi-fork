@@ -39,6 +39,65 @@ class NovelReaderContentModel(
     /** Rich content parse result — cached once. */
     internal var parsedRichContentResult: NovelRichContentParseResult? = null
 
+    /** Cached translated template HTML keyed by provider + translation map snapshot. */
+    private var cachedTranslatedTemplateProvider: String? = null
+    private var cachedTranslatedTemplateMap: Map<Int, String>? = null
+    private var cachedTranslatedTemplateHtml: String? = null
+    private var hasCachedTranslatedTemplate: Boolean = false
+
+    /** Cached translated rich blocks keyed by provider + translation map + CSS + theme polarity. */
+    private var cachedTranslatedRichProvider: String? = null
+    private var cachedTranslatedRichMap: Map<Int, String>? = null
+    private var cachedTranslatedRichCss: String? = null
+    private var cachedTranslatedRichDarkTheme: Boolean = false
+    private var cachedTranslatedRichBlocks: List<NovelRichContentBlock>? = null
+
+    internal fun getOrBuildTranslatedTemplateHtml(
+        provider: String,
+        translatedByIndex: Map<Int, String>,
+    ): String? {
+        if (hasCachedTranslatedTemplate &&
+            cachedTranslatedTemplateProvider == provider &&
+            cachedTranslatedTemplateMap == translatedByIndex
+        ) {
+            return cachedTranslatedTemplateHtml
+        }
+        val built = NovelContentHtmlMapper.buildTranslatedHtmlFromTemplate(
+            templateHtml = canonicalHtml,
+            translatedByIndex = translatedByIndex,
+        )
+        cachedTranslatedTemplateProvider = provider
+        cachedTranslatedTemplateMap = translatedByIndex.toMap()
+        cachedTranslatedTemplateHtml = built
+        hasCachedTranslatedTemplate = true
+        return built
+    }
+
+    internal fun getOrParseTranslatedRichBlocks(
+        provider: String,
+        translatedByIndex: Map<Int, String>,
+        customCss: String?,
+        isDarkTheme: Boolean,
+        parseAndResolve: () -> List<NovelRichContentBlock>,
+    ): List<NovelRichContentBlock> {
+        val cached = cachedTranslatedRichBlocks
+        if (cached != null &&
+            cachedTranslatedRichProvider == provider &&
+            cachedTranslatedRichMap == translatedByIndex &&
+            cachedTranslatedRichCss == customCss &&
+            cachedTranslatedRichDarkTheme == isDarkTheme
+        ) {
+            return cached
+        }
+        val resolved = parseAndResolve()
+        cachedTranslatedRichProvider = provider
+        cachedTranslatedRichMap = translatedByIndex.toMap()
+        cachedTranslatedRichCss = customCss
+        cachedTranslatedRichDarkTheme = isDarkTheme
+        cachedTranslatedRichBlocks = resolved
+        return resolved
+    }
+
     /** Cached normalized HTML by settings key to avoid recalculating */
     private var cachedNormalizedHtml: String? = null
     private var lastSettings: NovelReaderSettings? = null

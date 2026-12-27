@@ -431,6 +431,7 @@ class NovelExtensionsScreenModel(
                         when {
                             updateState.sameRepoUpdate != null -> {
                                 installAwaiting(updateState.sameRepoUpdate)
+                                kotlinx.coroutines.yield()
                                 awaitSignatureResolution()
                             }
                             // Never silently skip a reinstall-needing plugin (B5, parity with manga/anime):
@@ -532,7 +533,9 @@ class NovelExtensionsScreenModel(
     }
 
     private suspend fun awaitSignatureResolution() {
-        signatureResolutionSignal.await()
+        while (state.value.signatureMismatchEvent != null || !signatureResolutionSignal.isCompleted) {
+            signatureResolutionSignal.await()
+        }
     }
 
     fun updateExtension(plugin: NovelPlugin.Installed) {
@@ -646,9 +649,19 @@ class NovelExtensionsScreenModel(
         val event = state.value.signatureMismatchEvent ?: return
         val candidate = event.candidate
         val installed = installedPluginsSnapshot.value.firstOrNull { it.id == event.pluginId }
-        dismissSignatureMismatch()
-        if (installed == null || candidate == null) return
-        screenModelScope.launchIO { reinstallTracked(installed, candidate) }
+        val signal = signatureResolutionSignal
+        mutableState.update { it.copy(signatureMismatchEvent = null) }
+        if (installed == null || candidate == null) {
+            signal.complete(Unit)
+            return
+        }
+        screenModelScope.launchIO {
+            try {
+                reinstallTracked(installed, candidate)
+            } finally {
+                signal.complete(Unit)
+            }
+        }
     }
 
     fun dismissSignatureMismatch() {

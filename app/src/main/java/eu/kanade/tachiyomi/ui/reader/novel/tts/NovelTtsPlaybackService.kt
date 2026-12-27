@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.reader.novel.tts
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
@@ -14,14 +15,18 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.media.session.MediaButtonReceiver.handleIntent
 import com.tadami.aurora.R
+import eu.kanade.presentation.reader.novel.NovelReaderTtsChapterHandoffPolicy
 import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.notificationBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
+import logcat.LogPriority
+import logcat.logcat
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
 
@@ -96,9 +101,13 @@ class NovelTtsPlaybackServiceRuntime(
     }
 }
 
+internal fun isActiveTtsPlaybackState(state: NovelTtsPlaybackState?): Boolean =
+    state == NovelTtsPlaybackState.PLAYING || state == NovelTtsPlaybackState.PAUSED
+
 class NovelTtsPlaybackService : Service() {
     companion object {
         private const val MAX_COMPACT_ACTIONS = 3
+        internal const val PENDING_BIND_WATCHDOG_MS = 3_000L
         private const val ACTION_PREVIOUS = "eu.kanade.tachiyomi.ui.reader.novel.tts.action.PREVIOUS"
         private const val ACTION_PLAY = "eu.kanade.tachiyomi.ui.reader.novel.tts.action.PLAY"
         private const val ACTION_PAUSE = "eu.kanade.tachiyomi.ui.reader.novel.tts.action.PAUSE"
@@ -111,6 +120,8 @@ class NovelTtsPlaybackService : Service() {
     private val serviceScope = CoroutineScope(serviceJob + Dispatchers.Main.immediate)
     private var runtime: NovelTtsPlaybackServiceRuntime? = null
     private var stateCollectionJob: Job? = null
+    private var pendingBindWatchdogJob: Job? = null
+    private var isForegroundActive: Boolean = false
     private lateinit var mediaSession: MediaSessionCompat
 
     override fun onCreate() {
@@ -147,7 +158,7 @@ class NovelTtsPlaybackService : Service() {
 
     override fun onUnbind(intent: Intent?): Boolean {
         val currentState = runtime?.playbackState()?.value?.playbackState
-        if (currentState != NovelTtsPlaybackState.PLAYING) {
+        if (!isActiveTtsPlaybackState(currentState)) {
             stateCollectionJob?.cancel()
             stateCollectionJob = null
             runtime = null
@@ -168,18 +179,22 @@ class NovelTtsPlaybackService : Service() {
         }
         action?.let(::dispatchTransportAction)
         val currentState = runtime?.playbackState()?.value?.playbackState
-        val isActivePlayback = action == NovelTtsTransportAction.PLAY ||
-            currentState == NovelTtsPlaybackState.PLAYING ||
-            currentState == NovelTtsPlaybackState.PAUSED
+        val isActivePlayback = isActiveTtsPlaybackState(currentState) ||
+            (action == NovelTtsTransportAction.PLAY && runtime != null)
         if (isActivePlayback) {
+            pendingBindWatchdogJob?.cancel()
+            pendingBindWatchdogJob = null
             mediaSession.isActive = true
-            startForeground(Notifications.ID_NOVEL_TTS_PLAYBACK, buildNotification())
+            enterForegroundOrNotify(buildNotification())
+        } else if (action == null && runtime == null) {
+            // startForegroundService can arrive before async bindService delivers bindRuntime().
+            // Enter foreground to satisfy API 26+ and wait briefly for the runtime to attach
+            // instead of tearing down immediately.
+            enterForegroundOrNotify(buildNotification())
+            schedulePendingBindWatchdog()
         } else {
-            // Satisfy the API 26+ startForegroundService contract briefly only when a start
-            // command arrives without an action (ContextCompat.startForegroundService), then
-            // immediately tear down and cancel the notification so nothing lingers.
             if (action == null) {
-                startForeground(Notifications.ID_NOVEL_TTS_PLAYBACK, buildNotification())
+                enterForegroundOrNotify(buildNotification())
             }
             stopForegroundPlayback()
         }
@@ -196,17 +211,27 @@ class NovelTtsPlaybackService : Service() {
 
     fun bindRuntime(runtime: NovelTtsPlaybackServiceRuntime) {
         this.runtime = runtime
+        pendingBindWatchdogJob?.cancel()
+        pendingBindWatchdogJob = null
         stateCollectionJob?.cancel()
         stateCollectionJob = serviceScope.launch {
             runtime.playbackState().collectLatest { state ->
-                if (
-                    state.playbackState == NovelTtsPlaybackState.PLAYING ||
-                    state.playbackState == NovelTtsPlaybackState.PAUSED
-                ) {
+                if (isActiveTtsPlaybackState(state.playbackState)) {
+                    pendingBindWatchdogJob?.cancel()
+                    pendingBindWatchdogJob = null
                     mediaSession.isActive = true
                     updateMediaSessionState()
-                    NotificationManagerCompat.from(this@NovelTtsPlaybackService)
-                        .notify(Notifications.ID_NOVEL_TTS_PLAYBACK, buildNotification())
+                    val notification = buildNotification()
+                    if (!isForegroundActive) {
+                        enterForegroundOrNotify(notification)
+                    } else {
+                        NotificationManagerCompat.from(this@NovelTtsPlaybackService)
+                            .notify(Notifications.ID_NOVEL_TTS_PLAYBACK, notification)
+                    }
+                } else if (NovelReaderTtsChapterHandoffPolicy.hasAnyPendingRestore()) {
+                    // During a fallback navigator.replace the incoming ScreenModel binds before
+                    // restoreTtsAfterChapterHandoff finishes; keep the notification briefly alive.
+                    schedulePendingBindWatchdog()
                 } else {
                     stopForegroundPlayback()
                 }
@@ -215,6 +240,9 @@ class NovelTtsPlaybackService : Service() {
     }
 
     override fun onDestroy() {
+        pendingBindWatchdogJob?.cancel()
+        pendingBindWatchdogJob = null
+        isForegroundActive = false
         stateCollectionJob?.cancel()
         stateCollectionJob = null
         runtime = null
@@ -379,7 +407,31 @@ class NovelTtsPlaybackService : Service() {
         NotificationManagerCompat.from(this).cancel(Notifications.ID_NOVEL_TTS_PLAYBACK)
     }
 
+    private fun enterForegroundOrNotify(notification: Notification) {
+        runCatching { startForeground(Notifications.ID_NOVEL_TTS_PLAYBACK, notification) }
+            .onSuccess { isForegroundActive = true }
+            .onFailure { error ->
+                logcat(LogPriority.WARN) { "Failed to start TTS foreground notification: $error" }
+                NotificationManagerCompat.from(this)
+                    .notify(Notifications.ID_NOVEL_TTS_PLAYBACK, notification)
+            }
+    }
+
+    private fun schedulePendingBindWatchdog() {
+        pendingBindWatchdogJob?.cancel()
+        pendingBindWatchdogJob = serviceScope.launch {
+            delay(PENDING_BIND_WATCHDOG_MS)
+            val state = runtime?.playbackState()?.value?.playbackState
+            if (!isActiveTtsPlaybackState(state)) {
+                stopForegroundPlayback()
+            }
+        }
+    }
+
     private fun stopForegroundPlayback() {
+        pendingBindWatchdogJob?.cancel()
+        pendingBindWatchdogJob = null
+        isForegroundActive = false
         clearMediaSessionAndNotification()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()

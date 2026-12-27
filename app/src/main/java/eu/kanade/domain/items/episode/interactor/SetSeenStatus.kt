@@ -9,7 +9,9 @@ import tachiyomi.domain.achievement.model.AchievementEvent
 import tachiyomi.domain.achievement.repository.ActivityDataRepository
 import tachiyomi.domain.download.service.DownloadPreferences
 import tachiyomi.domain.entries.anime.model.Anime
+import tachiyomi.domain.entries.anime.model.AnimeUpdate
 import tachiyomi.domain.entries.anime.repository.AnimeRepository
+import tachiyomi.domain.history.anime.repository.AnimeHistoryRepository
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.domain.items.episode.model.EpisodeUpdate
 import tachiyomi.domain.items.episode.repository.EpisodeRepository
@@ -23,6 +25,7 @@ class SetSeenStatus(
     private val episodeRepository: EpisodeRepository,
     private val eventBus: AchievementEventBus,
     private val activityDataRepository: ActivityDataRepository = Injekt.get(),
+    private val animeHistoryRepository: AnimeHistoryRepository = Injekt.get(),
 ) {
 
     private val mapper = { episode: Episode, read: Boolean ->
@@ -42,6 +45,18 @@ class SetSeenStatus(
         }
         if (episodesToUpdate.isEmpty()) {
             return@withNonCancellableContext Result.NoEpisodes
+        }
+
+        if (!seen) {
+            // Reset history BEFORE updating episodes so subscribers reacting to the episode table
+            // mutation observe the cleared history immediately instead of a stale resumeEpisodeId.
+            episodesToUpdate.groupBy { it.animeId }.forEach { (animeId, clearingEpisodes) ->
+                val clearingIds = clearingEpisodes.mapTo(hashSetOf()) { it.id }
+                val remainingEpisodes = episodeRepository.getEpisodeByAnimeId(animeId)
+                if (remainingEpisodes.none { it.id !in clearingIds && (it.seen || it.lastSecondSeen > 0L) }) {
+                    runCatching { animeHistoryRepository.resetHistoryByAnimeId(animeId) }
+                }
+            }
         }
 
         try {
@@ -84,7 +99,18 @@ class SetSeenStatus(
             // Check for anime completion
             episodesToUpdate.map { it.animeId }.distinct().forEach { animeId ->
                 val allEpisodes = episodeRepository.getEpisodeByAnimeId(animeId)
-                if (allEpisodes.all { it.seen }) {
+                if (allEpisodes.isNotEmpty() && allEpisodes.all { it.seen }) {
+                    val anime = animeRepository.getAnimeById(animeId)
+                    if (anime.completedAt == null) {
+                        runCatching {
+                            animeRepository.updateAnime(
+                                AnimeUpdate(
+                                    id = animeId,
+                                    completedAt = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                    }
                     eventBus.tryEmit(AchievementEvent.AnimeCompleted(animeId))
                 }
             }

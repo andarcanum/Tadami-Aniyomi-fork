@@ -4,6 +4,7 @@ import android.content.Context
 import eu.kanade.tachiyomi.network.AndroidCookieJar
 import io.kotest.matchers.shouldBe
 import io.mockk.every
+import io.mockk.justRun
 import io.mockk.mockk
 import okhttp3.Cookie
 import okhttp3.Interceptor
@@ -74,6 +75,7 @@ class CloudflareGlobalGateTest {
         val requestB = Request.Builder().url("https://b.example.com/chapter").build()
 
         val cookieJar = mockk<AndroidCookieJar>()
+        justRun { cookieJar.invalidate(any()) }
         every { cookieJar.get(requestA.url) } returns emptyList()
         every { cookieJar.get(requestB.url) } returns emptyList()
 

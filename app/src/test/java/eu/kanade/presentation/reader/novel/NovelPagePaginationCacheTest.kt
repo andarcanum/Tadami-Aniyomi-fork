@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.ui.reader.novel.NovelBlockAnchor
 import eu.kanade.tachiyomi.ui.reader.novel.NovelRichBlockTextAlign
 import eu.kanade.tachiyomi.ui.reader.novel.NovelRichContentBlock
+import eu.kanade.tachiyomi.ui.reader.novel.NovelRichListKind
 import eu.kanade.tachiyomi.ui.reader.novel.NovelRichTextSegment
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -16,7 +17,7 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.TextAlign as ReaderTextAlign
 class NovelPagePaginationCacheTest {
 
     private fun layoutKey(
-        fontSize: Int = 18,
+        fontSize: Float = 18f,
         showPageChapterTitle: Boolean = true,
         fontScale: Float = 1f,
     ): PagePaginationLayoutKey {
@@ -87,7 +88,7 @@ class NovelPagePaginationCacheTest {
         cache.getPlain(
             chapterId = 20L,
             chapterName = "Глава 2",
-            layoutKey = layoutKey(fontSize = 20),
+            layoutKey = layoutKey(fontSize = 20f),
             textBlocks = textBlocks,
             imageBlocks = emptyList(),
         ).shouldBeNull()
@@ -259,5 +260,101 @@ class NovelPagePaginationCacheTest {
             RichPageSlice.Text(blockIndex = 3, range = TextPageRange(0, 10)),
         )
         richPageReaderCharacterCount(richPage, richBlocks) shouldBe 10
+    }
+
+    @Test
+    fun `rich page block builder maps nested list items and blockquotes with hanging indents`() {
+        val listBlock = NovelRichContentBlock.ListItem(
+            segments = listOf(NovelRichTextSegment(text = "Nested item text")),
+            kind = NovelRichListKind.ORDERED,
+            depth = 2,
+            marker = "12.",
+        )
+        val builtList = buildRichPageReaderBlockText(listBlock, sourceBlockIndex = 4)
+        builtList.text.text shouldBe "Nested item text"
+        builtList.listMarker shouldBe "12."
+        builtList.firstLineIndentEm shouldBe null
+        builtList.startIndentDp shouldBe (8 + 2 * 16 + 30)
+
+        // Continuation slice on a later page keeps hanging indent but omits repeated marker.
+        val continuationRenderBlocks = buildRichPageRenderBlocks(
+            page = listOf(
+                RichPageSlice.Text(blockIndex = 4, range = TextPageRange(7, 16), spacingBeforePx = 0),
+            ),
+            blockTexts = listOf(builtList),
+            paragraphSpacingPx = 12,
+        )
+        continuationRenderBlocks.single().listMarker shouldBe null
+        continuationRenderBlocks.single().startIndentDp shouldBe builtList.startIndentDp
+
+        val nestedQuote = NovelRichContentBlock.BlockQuote(
+            segments = listOf(NovelRichTextSegment(text = "Nested quote")),
+            depth = 2,
+        )
+        val builtQuote = buildRichPageReaderBlockText(nestedQuote, sourceBlockIndex = 5)
+        builtQuote.isBlockQuote shouldBe true
+        builtQuote.blockQuoteDepth shouldBe 2
+        builtQuote.startIndentDp shouldBe 24
+
+        val callout = NovelRichContentBlock.Callout(
+            title = "[Notice]",
+            segments = listOf(NovelRichTextSegment(text = "Quest accepted")),
+        )
+        val builtCallout = buildRichPageReaderBlockText(callout, sourceBlockIndex = 6)
+        builtCallout.text.text shouldBe "[Notice]\nQuest accepted"
+        builtCallout.startIndentDp shouldBe 14
+
+        val code = NovelRichContentBlock.CodeBlock(
+            code = "x = 1",
+            language = "py",
+        )
+        val builtCode = buildRichPageReaderBlockText(code, sourceBlockIndex = 7)
+        builtCode.text.text shouldBe "[PY]\nx = 1"
+        builtCode.fontSizeMultiplier shouldBe 0.86f
+
+        val table = NovelRichContentBlock.Table(
+            caption = "Stats",
+            rows = listOf(
+                eu.kanade.tachiyomi.ui.reader.novel.NovelRichTableRow(
+                    cells = listOf(
+                        eu.kanade.tachiyomi.ui.reader.novel.NovelRichTableCell(
+                            segments = listOf(NovelRichTextSegment("HP")),
+                        ),
+                        eu.kanade.tachiyomi.ui.reader.novel.NovelRichTableCell(
+                            segments = listOf(NovelRichTextSegment("100")),
+                        ),
+                    ),
+                ),
+            ),
+        )
+        val builtTable = buildRichPageReaderBlockText(table, sourceBlockIndex = 8)
+        builtTable.text.text shouldBe "Stats\nHP: 100"
+        builtTable.fontSizeMultiplier shouldBe 0.90f
+    }
+
+    @Test
+    fun `rich page block builder scales ordered list gutter for large fonts and uses monochrome mark on e-ink`() {
+        val listBlock = NovelRichContentBlock.ListItem(
+            segments = listOf(NovelRichTextSegment(text = "Large font item")),
+            kind = NovelRichListKind.ORDERED,
+            depth = 0,
+            marker = "12.",
+        )
+        val defaultIndent = buildRichPageReaderBlockText(listBlock, fontSizeDp = 18).startIndentDp
+        val largeFontIndent = buildRichPageReaderBlockText(listBlock, fontSizeDp = 36).startIndentDp
+        (largeFontIndent > defaultIndent) shouldBe true
+
+        val markedParagraph = NovelRichContentBlock.Paragraph(
+            segments = listOf(
+                NovelRichTextSegment(
+                    text = "highlighted",
+                    style = eu.kanade.tachiyomi.ui.reader.novel.NovelRichTextStyle(mark = true),
+                ),
+            ),
+        )
+        val eInkBlock = buildRichPageReaderBlockText(markedParagraph, isEInkMode = true)
+        val bg = eInkBlock.text.spanStyles.single().item.background
+        bg.red shouldBe bg.green
+        bg.green shouldBe bg.blue
     }
 }

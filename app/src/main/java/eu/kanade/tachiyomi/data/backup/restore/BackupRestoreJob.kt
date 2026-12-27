@@ -11,6 +11,7 @@ import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import eu.kanade.tachiyomi.data.backup.BackupDiagnosticLog
 import eu.kanade.tachiyomi.data.backup.BackupNotifier
 import eu.kanade.tachiyomi.data.backup.create.BackupCreator
 import eu.kanade.tachiyomi.data.backup.create.BackupOptions
@@ -18,6 +19,7 @@ import eu.kanade.tachiyomi.data.notification.Notifications
 import eu.kanade.tachiyomi.util.system.cancelNotification
 import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.isRunningOrEnqueuedFlow
+import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -44,25 +46,26 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
 
         val isSync = inputData.getBoolean(SYNC_KEY, false)
 
-        try {
-            setForeground(getForegroundInfo())
-        } catch (e: IllegalStateException) {
-            logcat(LogPriority.ERROR, e) { "Not allowed to run on foreground service" }
-        }
+        setForegroundSafely()
 
+        BackupDiagnosticLog.log(context, "restore_start", "isSync=$isSync")
         return try {
             if (!isSync) {
                 createSafetyBackup()
             }
             BackupRestorer(context, notifier, isSync).restore(uri, options)
+            BackupDiagnosticLog.log(context, "restore_done", "isSync=$isSync")
             Result.success()
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             if (e is CancellationException) {
+                BackupDiagnosticLog.log(context, "restore_cancelled", "isSync=$isSync")
                 notifier.showRestoreError(context.stringResource(MR.strings.restoring_backup_canceled))
                 Result.success()
             } else {
                 logcat(LogPriority.ERROR, e)
-                notifier.showRestoreError(e.message)
+                BackupDiagnosticLog.logError(context, "restore_failed", e)
+                val message = if (e is OutOfMemoryError) "Out of memory during restore" else e.message
+                notifier.showRestoreError(message)
                 Result.failure()
             }
         } finally {
@@ -86,7 +89,8 @@ class BackupRestoreJob(private val context: Context, workerParams: WorkerParamet
             BackupCreator(context, isAutoBackup = true).backup(dir.uri, BackupOptions())
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
+            BackupDiagnosticLog.logError(context, "safety_backup_failed", e)
             logcat(LogPriority.WARN, e) { "Failed to create a safety backup before restore" }
         }
     }

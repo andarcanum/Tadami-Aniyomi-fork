@@ -2,6 +2,10 @@ package eu.kanade.presentation.series.anime
 
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.domain.library.anime.LibraryAnime
+import tachiyomi.domain.progress.model.HistoryAnchor
+import tachiyomi.domain.progress.model.ProgressUnit
+import tachiyomi.domain.progress.model.ResolveMediaProgress
+import tachiyomi.domain.progress.model.canonicalReadingOrderComparator
 import tachiyomi.domain.series.anime.model.LibraryAnimeSeries
 
 data class AnimeSeriesWatchingTarget(
@@ -12,7 +16,34 @@ data class AnimeSeriesWatchingTarget(
 fun resolveAnimeSeriesWatchingTarget(
     series: LibraryAnimeSeries,
     episodes: List<Pair<LibraryAnime, List<Episode>>>,
+    resumeEpisodeId: Long? = null,
 ): AnimeSeriesWatchingTarget? {
+    if (resumeEpisodeId != null) {
+        val matchIndex = episodes.indexOfFirst { (anime, animeEpisodes) ->
+            series.entries.any { it.id == anime.id } && animeEpisodes.any { it.id == resumeEpisodeId }
+        }
+        if (matchIndex >= 0) {
+            val (anime, animeEpisodes) = episodes[matchIndex]
+            val sortedVolume = animeEpisodes.sortedWith(animeEpisodeResumeComparator)
+            val resumed = resolveAnimeResumeEpisodeFromSorted(sortedVolume, resumeEpisodeId)
+            if (resumed != null && !resumed.seen) {
+                return AnimeSeriesWatchingTarget(anime, resumed)
+            }
+            val isAtEndOfVolume = sortedVolume.lastOrNull()?.id == resumeEpisodeId
+            if (isAtEndOfVolume) {
+                for ((nextAnime, nextEpisodes) in episodes.drop(matchIndex + 1)) {
+                    if (nextEpisodes.any { !it.seen }) {
+                        val nextEpisode = resolveAnimeResumeEpisode(nextEpisodes) ?: continue
+                        return AnimeSeriesWatchingTarget(nextAnime, nextEpisode)
+                    }
+                }
+            }
+            if (resumed != null) {
+                return AnimeSeriesWatchingTarget(anime, resumed)
+            }
+        }
+    }
+
     val activeAnime = series.activeAnime ?: return null
     val activeEntryIndex = episodes.indexOfFirst { it.first.anime.id == activeAnime.id }
         .takeIf { it >= 0 }
@@ -39,9 +70,11 @@ fun resolveAnimeSeriesWatchingTarget(
 }
 
 internal val animeEpisodeResumeComparator: Comparator<Episode> =
-    compareBy<Episode> { it.episodeNumber }
-        .thenBy { it.sourceOrder }
-        .thenBy { it.id }
+    canonicalReadingOrderComparator(
+        numberSelector = { it.episodeNumber },
+        sourceOrderSelector = { it.sourceOrder },
+        idSelector = { it.id },
+    )
 
 internal fun resolveAnimeResumeEpisode(
     episodes: List<Episode>,
@@ -58,21 +91,27 @@ internal fun resolveAnimeResumeEpisodeFromSorted(
     fromEpisodeId: Long? = null,
 ): Episode? {
     if (sortedEpisodes.isEmpty()) return null
-
-    if (fromEpisodeId != null) {
-        val currentIndex = sortedEpisodes.indexOfFirst { it.id == fromEpisodeId }
-        if (currentIndex >= 0) {
-            return sortedEpisodes[currentIndex]
+    val units = sortedEpisodes.map { ep ->
+        val fraction = when {
+            ep.seen -> 1f
+            ep.lastSecondSeen > 0L && ep.totalSeconds > 0L ->
+                (ep.lastSecondSeen.toFloat() / ep.totalSeconds.toFloat()).coerceIn(0.01f, 0.99f)
+            ep.lastSecondSeen > 0L -> 0.01f
+            else -> null
         }
+        ProgressUnit(
+            id = ep.id,
+            number = ep.episodeNumber,
+            name = ep.name,
+            sourceOrder = ep.sourceOrder,
+            isCompleted = ep.seen,
+            itemFraction = fraction,
+        )
     }
-
-    sortedEpisodes.firstOrNull { it.lastSecondSeen > 0L && !it.seen }?.let { return it }
-
-    val lastSeenIndex = sortedEpisodes.indexOfLast { it.seen || it.lastSecondSeen > 0L }
-    if (lastSeenIndex >= 0) {
-        sortedEpisodes.drop(lastSeenIndex + 1).firstOrNull { !it.seen }?.let { return it }
-        return sortedEpisodes[lastSeenIndex]
-    }
-
-    return sortedEpisodes.firstOrNull { !it.seen } ?: sortedEpisodes.firstOrNull()
+    val summary = ResolveMediaProgress.resolve(
+        sortedUnits = units,
+        lastHistory = fromEpisodeId?.let { HistoryAnchor(itemId = it, readAtMillis = 1L) },
+    )
+    val targetId = summary.activeItem?.itemId ?: return null
+    return sortedEpisodes.firstOrNull { it.id == targetId }
 }

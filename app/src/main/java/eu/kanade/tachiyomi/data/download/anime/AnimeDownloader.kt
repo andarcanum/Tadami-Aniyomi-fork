@@ -18,6 +18,7 @@ import eu.kanade.tachiyomi.animesource.model.Track
 import eu.kanade.tachiyomi.animesource.model.Video
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.download.DownloadNetworkStatus
+import eu.kanade.tachiyomi.data.download.DownloadRetryPolicy
 import eu.kanade.tachiyomi.data.download.anime.model.AnimeDownload
 import eu.kanade.tachiyomi.data.download.engine.DownloadCompletionTracker
 import eu.kanade.tachiyomi.data.download.engine.DownloadSection
@@ -598,17 +599,18 @@ class AnimeDownloader(
                         }
                         false
                     }
-                    attempt >= DOWNLOAD_MAX_RETRIES -> false
                     else -> {
-                        val backoffMs = minOf(
-                            (2L shl attempt.toInt()) * 1000L,
-                            DOWNLOAD_MAX_BACKOFF_MS,
-                        )
-                        logcat(LogPriority.WARN, cause) {
-                            "Download attempt ${attempt + 1} failed, retrying in ${backoffMs}ms"
+                        val retryPolicy = DownloadRetryPolicy.from(preferences)
+                        if (!retryPolicy.shouldRetry(attempt, cause)) {
+                            false
+                        } else {
+                            val backoffMs = retryPolicy.backoffDelayMs(attempt)
+                            logcat(LogPriority.WARN, cause) {
+                                "Download attempt ${attempt + 1} failed, retrying in ${backoffMs}ms"
+                            }
+                            delay(backoffMs)
+                            true
                         }
-                        delay(backoffMs)
-                        true
                     }
                 }
             }
@@ -1133,17 +1135,8 @@ class AnimeDownloader(
         /** How often the progress notification is refreshed while downloading. */
         private const val PROGRESS_NOTIFICATION_INTERVAL_MS = 500L
 
-        /**
-         * Retry attempts for transient failures before an episode is marked as failed. Kept low on
-         * purpose: every retry restarts the episode from 0%.
-         */
-        private const val DOWNLOAD_MAX_RETRIES = 3L
-
         /** ffmpeg's AVERROR_INVALIDDATA: "Invalid data found when processing input". */
         private const val AVERROR_INVALID_DATA = -1094995529
-
-        /** Upper bound for the exponential retry backoff. */
-        private const val DOWNLOAD_MAX_BACKOFF_MS = 60_000L
 
         /** Socket read/write timeout handed to ffmpeg, in microseconds (30s). */
         private const val SOCKET_TIMEOUT_MICROS = 30_000_000L

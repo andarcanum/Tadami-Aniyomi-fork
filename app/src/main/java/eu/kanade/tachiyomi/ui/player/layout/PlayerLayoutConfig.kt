@@ -226,7 +226,7 @@ private fun defaultPortraitLayout(): Map<PlayerLayoutSlot, PlayerLayoutRegion> {
     return mapOf(
         PlayerLayoutSlot.PlaybackSpeed to PlayerLayoutRegion.BottomLeft,
         PlayerLayoutSlot.LockControls to PlayerLayoutRegion.BottomLeft,
-        PlayerLayoutSlot.RotateScreen to PlayerLayoutRegion.BottomLeft,
+        PlayerLayoutSlot.RotateScreen to PlayerLayoutRegion.BottomRight,
         PlayerLayoutSlot.SkipIntro to PlayerLayoutRegion.BottomRight,
         PlayerLayoutSlot.CustomButton to PlayerLayoutRegion.BottomRight,
         PlayerLayoutSlot.PictureInPicture to PlayerLayoutRegion.BottomRight,

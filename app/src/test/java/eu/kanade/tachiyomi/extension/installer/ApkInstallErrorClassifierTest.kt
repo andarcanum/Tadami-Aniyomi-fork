@@ -15,6 +15,24 @@ class ApkInstallErrorClassifierTest {
             ApkInstallFailure.SignatureMismatch,
             classifyInstallError("INSTALL_FAILED_UPDATE_INCOMPATIBLE"),
         )
+        assertEquals(
+            ApkInstallFailure.SignatureMismatch,
+            classifyInstallError("STATUS_FAILURE_INCOMPATIBLE"),
+        )
+        assertEquals(
+            ApkInstallFailure.SignatureMismatch,
+            classifyPackageInstallerError(
+                android.content.pm.PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
+                null,
+            ),
+        )
+        assertEquals(
+            ApkInstallFailure.SignatureMismatch,
+            classifyPackageInstallerError(
+                android.content.pm.PackageInstaller.STATUS_FAILURE_INCOMPATIBLE,
+                "Localized OEM error text",
+            ),
+        )
     }
 
     @Test

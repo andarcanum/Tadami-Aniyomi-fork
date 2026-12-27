@@ -8,7 +8,7 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.TextAlign as ReaderTextAlign
 
 internal data class PagePaginationLayoutKey(
     val showPageChapterTitle: Boolean,
-    val fontSize: Int,
+    val fontSize: Float,
     val lineHeight: Float,
     val margin: Int,
     val textAlign: ReaderTextAlign,
@@ -34,6 +34,9 @@ internal data class PagePaginationLayoutKey(
     val densityScale: Float,
     val fontScale: Float,
     val textSelectable: Boolean,
+    val readerTextColorArgb: Int = 0,
+    val readerBackgroundColorArgb: Int = 0,
+    val isEInkMode: Boolean = false,
 )
 
 internal sealed interface CachedChapterPagePagination {
@@ -148,13 +151,43 @@ private fun richBlockMatchesForPagination(
         is NovelRichContentBlock.BlockQuote -> {
             b is NovelRichContentBlock.BlockQuote &&
                 a.segments == b.segments &&
+                a.textAlign == b.textAlign &&
+                a.depth == b.depth
+        }
+        is NovelRichContentBlock.ListItem -> {
+            b is NovelRichContentBlock.ListItem &&
+                a.segments == b.segments &&
+                a.kind == b.kind &&
+                a.depth == b.depth &&
+                a.marker == b.marker &&
                 a.textAlign == b.textAlign
+        }
+        is NovelRichContentBlock.Callout -> {
+            b is NovelRichContentBlock.Callout &&
+                a.segments == b.segments &&
+                a.title == b.title &&
+                a.borderColorCss == b.borderColorCss &&
+                a.backgroundColorCss == b.backgroundColorCss &&
+                a.textAlign == b.textAlign
+        }
+        is NovelRichContentBlock.CodeBlock -> {
+            b is NovelRichContentBlock.CodeBlock &&
+                a.code == b.code &&
+                a.language == b.language
+        }
+        is NovelRichContentBlock.Table -> {
+            b is NovelRichContentBlock.Table &&
+                a.rows == b.rows &&
+                a.caption == b.caption
         }
         is NovelRichContentBlock.HorizontalRule -> b is NovelRichContentBlock.HorizontalRule
         is NovelRichContentBlock.Image -> {
             b is NovelRichContentBlock.Image &&
                 a.url == b.url &&
-                a.alt == b.alt
+                a.alt == b.alt &&
+                a.caption == b.caption &&
+                a.widthPx == b.widthPx &&
+                a.heightPx == b.heightPx
         }
     }
 }

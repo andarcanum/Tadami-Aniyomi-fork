@@ -117,6 +117,7 @@ data class NovelReaderScreenActions(
     val onSetTtsSleepTimerEndOfChapter: () -> Unit = {},
     val onOpenPreviousChapter: ((Long) -> Unit)? = null,
     val onOpenNextChapter: ((Long) -> Unit)? = null,
+    val onSyncTtsChapter: ((Long) -> Unit)? = onOpenNextChapter,
     val onPrepareAutoScrollHandoff: (targetChapterId: Long, speed: Int) -> Unit = { _, _ -> },
     val onConsumeAutoScrollHandoff: (chapterId: Long) -> NovelAutoScrollHandoffState? = { null },
     val onCancelAutoScrollHandoff: () -> Unit = {},

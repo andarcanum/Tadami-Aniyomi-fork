@@ -136,7 +136,7 @@ class NovelEpubStyleBuilderTest {
     }
 
     private fun defaultSettings(
-        fontSize: Int = 18,
+        fontSize: Float = 18f,
         lineHeight: Float = 1.7f,
         margin: Int = 20,
         textAlign: TextAlign = TextAlign.JUSTIFY,

@@ -62,6 +62,7 @@ internal interface NovelTranslationHost {
     fun translationRefreshBookModeTranslationVariant()
     fun translationIsGeminiTranslating(): Boolean
     fun translationIsGeminiTranslationVisible(): Boolean
+    fun translationSourceLanguage(): String? = null
     fun translationIsBookRuntimeActive(): Boolean
     fun translationHasConfiguredProvider(settings: NovelReaderSettings): Boolean
     fun translationApplyTranslationState(
@@ -430,7 +431,12 @@ internal class NovelTranslationController(
         if (hasTriggeredGeminiAutoStart) return false
         val requestedAutoStart = pendingAutoStartGeminiTranslation
         val englishSourceAutoStart = settings.geminiAutoTranslateEnglishSource &&
-            isGeminiSourceLanguageEnglish(settings.geminiSourceLang)
+            shouldAutoTranslateEnglishChapter(
+                sourceLang = host.translationSourceLanguage(),
+                targetLang = settings.geminiTargetLang,
+                profileSourceLang = settings.geminiSourceLang,
+                sampleTextBlocks = host.translationCurrentParsedTextBlocks(),
+            )
         if (!settings.geminiEnabled || !(requestedAutoStart || englishSourceAutoStart)) return false
         if (!host.translationHasConfiguredProvider(settings)) return false
         // Same book bypass as startGeminiTranslation: over a book the content model belongs to the
@@ -442,6 +448,12 @@ internal class NovelTranslationController(
             return false
         }
         return true
+    }
+
+    fun cancelPendingAutoStart() {
+        pendingAutoStartGeminiTranslation = false
+        autoStartAfterRestoreJob?.cancel()
+        autoStartAfterRestoreJob = null
     }
 
     fun maybeAutoStartGeminiTranslation(settings: NovelReaderSettings) {

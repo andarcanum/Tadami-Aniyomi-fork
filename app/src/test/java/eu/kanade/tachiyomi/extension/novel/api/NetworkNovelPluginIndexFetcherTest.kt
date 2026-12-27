@@ -68,6 +68,45 @@ class NetworkNovelPluginIndexFetcherTest {
     }
 
     @Test
+    fun `remembers last working candidate and tries it first on next fetch`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(MockResponse().setBody("[]"))
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val fetcher = NetworkNovelPluginIndexFetcher(OkHttpClient())
+
+        fetcher.fetch(baseUrl) shouldBe "[]"
+        server.takeRequest().path shouldBe "/plugins.min.json"
+        server.takeRequest().path shouldBe "/plugins.json"
+
+        server.enqueue(MockResponse().setBody("[]"))
+        fetcher.fetch(baseUrl) shouldBe "[]"
+        server.takeRequest().path shouldBe "/plugins.json"
+        server.requestCount shouldBe 3
+    }
+
+    @Test
+    fun `cached candidate failure falls back to later candidates and updates cache`() = runTest {
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(MockResponse().setBody("[]"))
+        val baseUrl = server.url("/").toString().trimEnd('/')
+        val fetcher = NetworkNovelPluginIndexFetcher(OkHttpClient())
+
+        fetcher.fetch(baseUrl) shouldBe "[]"
+        server.takeRequest().path shouldBe "/plugins.min.json"
+        server.takeRequest().path shouldBe "/plugins.json"
+
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(MockResponse().setBody("[]"))
+        fetcher.fetch(baseUrl) shouldBe "[]"
+        server.takeRequest().path shouldBe "/plugins.json"
+        server.takeRequest().path shouldBe "/plugins.min.json"
+
+        server.enqueue(MockResponse().setBody("[]"))
+        fetcher.fetch(baseUrl) shouldBe "[]"
+        server.takeRequest().path shouldBe "/plugins.min.json"
+    }
+
+    @Test
     fun `falls back to tachiyomi index json after novel plugin indexes fail`() = runTest {
         server.enqueue(MockResponse().setResponseCode(404))
         server.enqueue(MockResponse().setResponseCode(404))

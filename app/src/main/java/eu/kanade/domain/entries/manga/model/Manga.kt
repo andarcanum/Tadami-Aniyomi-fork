@@ -42,7 +42,8 @@ fun Manga.toSManga(): SManga = SManga.create().also {
     it.description = description
     it.genre = genre.orEmpty().joinToString()
     it.status = status.toInt()
-    it.rating = rating.normalizeRating()
+    // Do not quantize Float -> Int -> Float or lose votes when handing an SManga to extensions.
+    it.rating = null
     it.thumbnail_url = thumbnailUrl
     it.initialized = initialized
     // Source-owned context: 1.6 extensions read e.g. a rotating slug back out of this.
@@ -71,7 +72,7 @@ fun Manga.copyFrom(other: SManga): Manga {
         genre
     }
     val thumbnailUrl = other.thumbnail_url ?: thumbnailUrl
-    val rating = mergeRatings(current = rating, incoming = other.rating)
+    val rating = mergeRatings(current = rating, incoming = other.rating.toNormalizedFloat())
     return this.copy(
         author = author,
         artist = artist,
@@ -96,7 +97,7 @@ fun SManga.toDomainManga(sourceId: Long): Manga {
         description = description,
         genre = getGenres(),
         status = status.toLong(),
-        rating = rating.normalizeRating(),
+        rating = rating.toNormalizedFloat(),
         thumbnailUrl = thumbnail_url,
         updateStrategy = update_strategy,
         initialized = initialized,
@@ -125,10 +126,19 @@ internal fun mergeRatings(current: Float, incoming: Float): Float {
     }
 }
 
-internal fun resolveIncomingSourceRating(rawRating: Float, description: String?): Float {
-    val normalizedRawRating = rawRating.normalizeRating()
-    if (normalizedRawRating > 0f) {
-        return rawRating
+internal fun SManga.Rating?.toNormalizedFloat(): Float {
+    val rating = this ?: return UNKNOWN_RATING
+    val votes = rating.votes
+    if (votes != null && votes <= 0) return UNKNOWN_RATING
+    if (rating.score !in 0..100) return UNKNOWN_RATING
+    if (rating.score == 0 && votes == null) return UNKNOWN_RATING
+    return rating.score / 100f
+}
+
+internal fun resolveIncomingSourceRating(rawRating: SManga.Rating?, description: String?): Float {
+    val normalizedRawRating = rawRating.toNormalizedFloat()
+    if (normalizedRawRating >= 0f) {
+        return normalizedRawRating
     }
     return SourceMangaRatingParser.parse(description) ?: UNKNOWN_RATING
 }

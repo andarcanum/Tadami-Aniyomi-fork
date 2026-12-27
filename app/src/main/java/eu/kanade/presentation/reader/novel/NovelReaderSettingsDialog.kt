@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,6 +47,8 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import eu.kanade.presentation.components.AdaptiveSheet
 import eu.kanade.presentation.components.TabbedDialog
+import eu.kanade.presentation.more.settings.LocalSettingsUiStyle
+import eu.kanade.presentation.more.settings.SettingsUiStyle
 import eu.kanade.presentation.more.settings.widget.ListPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.presentation.reader.settings.AuroraTabRow
@@ -82,6 +85,9 @@ fun NovelReaderSettingsDialog(
     prepareBookInProgress: Boolean = false,
     preparedChapterCount: Int = 0,
     totalChapterCount: Int = 0,
+    lastCustomJsError: String? = null,
+    onDismissCustomJsError: () -> Unit = {},
+    onReRunCustomJs: () -> Unit = {},
 ) {
     val preferences = remember { Injekt.get<NovelReaderPreferences>() }
     val sourceOverrides = remember { preferences.sourceOverrides() }
@@ -136,135 +142,140 @@ fun NovelReaderSettingsDialog(
         (configuration.screenHeightDp * 0.62f).dp
     }
 
-    MaterialTheme(
-        colorScheme = auroraScheme,
-        shapes = MaterialTheme.shapes,
-        typography = MaterialTheme.typography,
-    ) {
-        AdaptiveSheet(
-            onDismissRequest = onDismissRequest,
-            modifier = Modifier.border(
-                width = 1.dp,
-                color = auroraRimColor(),
-                shape = sheetShape,
-            ),
-            containerColor = sheetContainer,
-            scrimAlpha = if (supportsBlurBehind) 0f else 0.5f,
-            applyStatusBarsPadding = false,
-            onRevealChange = { sheetReveal = it },
+    CompositionLocalProvider(LocalSettingsUiStyle provides SettingsUiStyle.Aurora) {
+        MaterialTheme(
+            colorScheme = auroraScheme,
+            shapes = MaterialTheme.shapes,
+            typography = MaterialTheme.typography,
         ) {
-            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-            val revealState = rememberUpdatedState(sheetReveal)
+            AdaptiveSheet(
+                onDismissRequest = onDismissRequest,
+                modifier = Modifier.border(
+                    width = 1.dp,
+                    color = auroraRimColor(),
+                    shape = sheetShape,
+                ),
+                containerColor = sheetContainer,
+                scrimAlpha = if (supportsBlurBehind) 0f else 0.5f,
+                applyStatusBarsPadding = false,
+                onRevealChange = { sheetReveal = it },
+            ) {
+                val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+                val revealState = rememberUpdatedState(sheetReveal)
 
-            DisposableEffect(window, supportsBlurBehind) {
-                val w = window
-                if (w != null && supportsBlurBehind) {
-                    w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
-                    w.setDimAmount(0f)
-                    w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
-                    w.attributes = w.attributes.apply { blurBehindRadius = 0 }
-                }
-                onDispose {
+                DisposableEffect(window, supportsBlurBehind) {
+                    val w = window
                     if (w != null && supportsBlurBehind) {
-                        w.attributes = w.attributes.apply { blurBehindRadius = 0 }
+                        w.setBackgroundDrawable(ColorDrawable(AndroidColor.TRANSPARENT))
                         w.setDimAmount(0f)
-                        w.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        w.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                        w.attributes = w.attributes.apply { blurBehindRadius = 0 }
                     }
-                }
-            }
-
-            LaunchedEffect(window, supportsBlurBehind) {
-                val w = window ?: return@LaunchedEffect
-                if (!supportsBlurBehind) return@LaunchedEffect
-                snapshotFlow { revealState.value.coerceIn(0f, 1f) }
-                    .map { reveal -> (reveal * 20f).roundToInt().coerceIn(0, 20) }
-                    .distinctUntilChanged()
-                    .collect { step ->
-                        applyNovelSheetWindowFx(
-                            window = w,
-                            reveal = step / 20f,
-                        )
-                    }
-            }
-
-            Column {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 8.dp, bottom = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .width(36.dp)
-                            .height(4.dp)
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(
-                                if (aurora.isDark) {
-                                    Color.White.copy(alpha = 0.22f)
-                                } else {
-                                    Color.Black.copy(alpha = 0.18f)
-                                },
-                            ),
-                    )
-                }
-                AuroraTabRow(
-                    titles = tabTitles,
-                    selectedIndex = pagerState.currentPage,
-                    onSelect = { scope.launch { pagerState.animateScrollToPage(it) } },
-                )
-                // No divider under tabs — glass cards already separate content; a rim line
-                // reads as a flat "belt" between the capsule tabs and the first section.
-                HorizontalPager(
-                    modifier = Modifier.heightIn(max = pageMaxHeight),
-                    state = pagerState,
-                    verticalAlignment = Alignment.Top,
-                    beyondViewportPageCount = 0,
-                ) { page ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = pageMaxHeight)
-                            .padding(vertical = 8.dp)
-                            .verticalScroll(rememberScrollState()),
-                    ) {
-                        when (page) {
-                            0 -> GeneralTab(
-                                settings = settings,
-                                sourceId = sourceId,
-                                overrideEnabled = overrideEnabled,
-                                preferences = preferences,
-                                onDismissRequest = onDismissRequest,
-                                bookModeActive = bookModeActive,
-                            )
-                            1 -> ReadingTab(
-                                settings = settings,
-                                sourceId = sourceId,
-                                overrideEnabled = overrideEnabled,
-                                preferences = preferences,
-                                onDismissRequest = onDismissRequest,
-                                currentWebViewActive = currentWebViewActive,
-                                currentPageReaderActive = currentPageReaderActive,
-                                bookModeActive = bookModeActive,
-                            )
-                            2 -> BehaviorTab(
-                                settings = settings,
-                                sourceId = sourceId,
-                                currentPageReaderActive = currentPageReaderActive,
-                                overrideEnabled = overrideEnabled,
-                                preferences = preferences,
-                                onDismissRequest = onDismissRequest,
-                            )
-                            3 -> ToolsTab(
-                                settings = settings,
-                                sourceId = sourceId,
-                                overrideEnabled = overrideEnabled,
-                                preferences = preferences,
-                            )
+                    onDispose {
+                        if (w != null && supportsBlurBehind) {
+                            w.attributes = w.attributes.apply { blurBehindRadius = 0 }
+                            w.setDimAmount(0f)
+                            w.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                         }
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+
+                LaunchedEffect(window, supportsBlurBehind) {
+                    val w = window ?: return@LaunchedEffect
+                    if (!supportsBlurBehind) return@LaunchedEffect
+                    snapshotFlow { revealState.value.coerceIn(0f, 1f) }
+                        .map { reveal -> (reveal * 20f).roundToInt().coerceIn(0, 20) }
+                        .distinctUntilChanged()
+                        .collect { step ->
+                            applyNovelSheetWindowFx(
+                                window = w,
+                                reveal = step / 20f,
+                            )
+                        }
+                }
+
+                Column {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .width(36.dp)
+                                .height(4.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(
+                                    if (aurora.isDark) {
+                                        Color.White.copy(alpha = 0.22f)
+                                    } else {
+                                        Color.Black.copy(alpha = 0.18f)
+                                    },
+                                ),
+                        )
+                    }
+                    AuroraTabRow(
+                        titles = tabTitles,
+                        selectedIndex = pagerState.currentPage,
+                        onSelect = { scope.launch { pagerState.animateScrollToPage(it) } },
+                    )
+                    // No divider under tabs — glass cards already separate content; a rim line
+                    // reads as a flat "belt" between the capsule tabs and the first section.
+                    HorizontalPager(
+                        modifier = Modifier.heightIn(max = pageMaxHeight),
+                        state = pagerState,
+                        verticalAlignment = Alignment.Top,
+                        beyondViewportPageCount = 0,
+                    ) { page ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = pageMaxHeight)
+                                .padding(vertical = 8.dp)
+                                .verticalScroll(rememberScrollState()),
+                        ) {
+                            when (page) {
+                                0 -> GeneralTab(
+                                    settings = settings,
+                                    sourceId = sourceId,
+                                    overrideEnabled = overrideEnabled,
+                                    preferences = preferences,
+                                    onDismissRequest = onDismissRequest,
+                                    bookModeActive = bookModeActive,
+                                )
+                                1 -> ReadingTab(
+                                    settings = settings,
+                                    sourceId = sourceId,
+                                    overrideEnabled = overrideEnabled,
+                                    preferences = preferences,
+                                    onDismissRequest = onDismissRequest,
+                                    currentWebViewActive = currentWebViewActive,
+                                    currentPageReaderActive = currentPageReaderActive,
+                                    bookModeActive = bookModeActive,
+                                    lastCustomJsError = lastCustomJsError,
+                                    onDismissCustomJsError = onDismissCustomJsError,
+                                    onReRunCustomJs = onReRunCustomJs,
+                                )
+                                2 -> BehaviorTab(
+                                    settings = settings,
+                                    sourceId = sourceId,
+                                    currentPageReaderActive = currentPageReaderActive,
+                                    overrideEnabled = overrideEnabled,
+                                    preferences = preferences,
+                                    onDismissRequest = onDismissRequest,
+                                )
+                                3 -> ToolsTab(
+                                    settings = settings,
+                                    sourceId = sourceId,
+                                    overrideEnabled = overrideEnabled,
+                                    preferences = preferences,
+                                )
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
             }
         }
     }

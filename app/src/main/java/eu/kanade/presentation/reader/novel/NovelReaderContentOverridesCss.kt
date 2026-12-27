@@ -9,17 +9,32 @@ package eu.kanade.presentation.reader.novel
  * when the book is being restored and the user is looking at it. The literal lives here instead and
  * is only re-joined when the base stylesheet changes.
  */
-internal fun withNovelBookReaderContentOverrides(baseCss: String): String =
-    baseCss + NOVEL_BOOK_READER_CONTENT_OVERRIDES_CSS
-
-internal val NOVEL_BOOK_READER_CONTENT_OVERRIDES_CSS = """
-
-#an-book-content {
-  padding-top: var(--an-reader-padding-top) !important;
-  padding-bottom: var(--an-reader-padding-bottom) !important;
-  padding-left: var(--an-reader-padding-left) !important;
-  padding-right: var(--an-reader-padding-right) !important;
-  background: var(--an-reader-bg) !important;
-  color: var(--an-reader-fg) !important;
+internal fun withNovelBookReaderContentOverrides(
+    baseCss: String,
+    useCascadeLayers: Boolean = true,
+): String {
+    val overrides = buildNovelBookReaderContentOverridesCss(useCascadeLayers = useCascadeLayers)
+    return baseCss + "\n" + overrides
 }
-""".trimIndent()
+
+internal fun buildNovelBookReaderContentOverridesCss(
+    useCascadeLayers: Boolean = true,
+): String {
+    val core = """
+        :where(#an-book-content) {
+          padding-top: var(--an-reader-padding-top);
+          padding-bottom: var(--an-reader-padding-bottom);
+          padding-left: var(--an-reader-padding-left);
+          padding-right: var(--an-reader-padding-right);
+          background: var(--an-reader-bg);
+          color: var(--an-reader-fg);
+        }
+    """.trimIndent()
+    return if (useCascadeLayers) {
+        "@layer an-reader {\n$core\n}"
+    } else {
+        core
+    }
+}
+
+internal val NOVEL_BOOK_READER_CONTENT_OVERRIDES_CSS = buildNovelBookReaderContentOverridesCss(useCascadeLayers = true)

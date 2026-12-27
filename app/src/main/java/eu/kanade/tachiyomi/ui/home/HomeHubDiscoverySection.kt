@@ -853,6 +853,7 @@ internal fun DiscoveryPosterCard(
                 val coverResolution = if (suggestion != null) {
                     rememberDiscoveryCoverResolution(suggestion)
                 } else {
+                    @Suppress("DEPRECATION")
                     val legacyModel = discoveryCoverData(coverMediaType, coverProvider, coverUrl)
                     if (legacyModel != null) {
                         DiscoveryCoverResolution.Ready(legacyModel)

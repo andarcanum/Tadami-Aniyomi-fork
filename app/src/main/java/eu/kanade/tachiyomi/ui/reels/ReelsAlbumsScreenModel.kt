@@ -7,12 +7,14 @@ import androidx.core.graphics.drawable.toBitmap
 import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.animesource.AnimeAlbumSearchOrderSource
 import eu.kanade.tachiyomi.animesource.AnimeAlbumSearchSource
 import eu.kanade.tachiyomi.animesource.AnimeFeedBrowseSource
 import eu.kanade.tachiyomi.animesource.AnimeFeedErrorClassifierSource
 import eu.kanade.tachiyomi.animesource.AnimeFeedLoginSource
 import eu.kanade.tachiyomi.animesource.AnimeFeedSource
 import eu.kanade.tachiyomi.animesource.AnimeFeedWebLoginSource
+import eu.kanade.tachiyomi.animesource.model.AlbumSearchOrder
 import eu.kanade.tachiyomi.animesource.model.FeedCategory
 import eu.kanade.tachiyomi.animesource.model.FeedError
 import eu.kanade.tachiyomi.extension.anime.AnimeExtensionManager
@@ -98,6 +100,8 @@ data class RemoteAlbumSourceGroup(
     val pageError: String? = null,
     val pageRateLimitedUntil: Long? = null,
     val activeMode: RemoteSourceKind = RemoteSourceKind.Browse,
+    val searchOrders: ImmutableList<AlbumSearchOrder> = persistentListOf(),
+    val selectedSearchOrderId: String? = null,
 )
 
 @Immutable
@@ -126,6 +130,7 @@ class ReelsRemoteAlbumsCache(
         val sourceId: Long,
         val mode: RemoteSourceKind,
         val query: String,
+        val orderId: String? = null,
     )
 
     data class Entry(
@@ -233,6 +238,22 @@ class ReelsAlbumsScreenModel(
     private val remoteGeneration = AtomicInteger(0)
     private val sourceAppendGenerations = ConcurrentHashMap<Long, AtomicInteger>()
     private val appendInFlightGenerations = ConcurrentHashMap<Long, Long>()
+    private val selectedSearchOrders = ConcurrentHashMap<Long, String>()
+
+    fun setSourceSearchOrder(targetSourceId: Long, orderId: String) {
+        val current = selectedSearchOrders[targetSourceId]
+        if (current == orderId) return
+        selectedSearchOrders[targetSourceId] = orderId
+        retryRemoteSource(targetSourceId)
+    }
+
+    private fun resolveSearchOrders(source: AnimeFeedSource): Pair<ImmutableList<AlbumSearchOrder>, String?> {
+        val orderSource = source as? AnimeAlbumSearchOrderSource ?: return persistentListOf<AlbumSearchOrder>() to null
+        val orders = runCatching { orderSource.albumSearchOrders() }.getOrDefault(emptyList())
+        if (orders.isEmpty()) return persistentListOf<AlbumSearchOrder>() to null
+        val saved = selectedSearchOrders[source.id]?.takeIf { id -> orders.any { it.id == id } }
+        return orders.toImmutableList() to (saved ?: orders.first().id)
+    }
     private val appendTokenSeq = AtomicLong(0L)
     private val savedToggleMutex = Mutex()
     private val cacheResetMutex = Mutex()
@@ -434,19 +455,23 @@ class ReelsAlbumsScreenModel(
         val query = state.value.remoteSearchQuery.trim()
         val page = group.pagination.nextPage
         val cursor = if (group.pagination.cursorMode) group.pagination.nextCursor else null
+        val orderId = group.selectedSearchOrderId
 
         upsertRemoteGroup(group.copy(isPageLoading = true, pageError = null, pageRateLimitedUntil = null))
 
         screenModelScope.launch(boundedIoDispatcher) {
             try {
                 val pageData = remoteConcurrencySemaphore.withPermit {
-                    when (group.activeMode) {
-                        RemoteSourceKind.Search -> {
+                    when {
+                        source is AnimeAlbumSearchOrderSource -> {
+                            source.searchAlbumsWithOrder(query, page, cursor, orderId)
+                        }
+                        group.activeMode == RemoteSourceKind.Search -> {
                             val searchSource = source as? AnimeAlbumSearchSource
                                 ?: throw IllegalStateException("Source does not support album search")
                             searchSource.searchAlbums(query, page, cursor)
                         }
-                        RemoteSourceKind.Browse -> {
+                        else -> {
                             val browseSource = source as? AnimeFeedBrowseSource
                                 ?: throw IllegalStateException("Source does not support album browse")
                             browseSource.getBrowseCategories(page, cursor)
@@ -470,7 +495,7 @@ class ReelsAlbumsScreenModel(
                         group.activeMode == RemoteSourceKind.Search
                     ) {
                         remoteCache.put(
-                            key = ReelsRemoteAlbumsCache.Key(source.id, current.activeMode, query),
+                            key = ReelsRemoteAlbumsCache.Key(source.id, current.activeMode, query, orderId),
                             categories = merged,
                             pagination = step.pagination,
                             nowMs = nowEpochMs(),
@@ -566,10 +591,11 @@ class ReelsAlbumsScreenModel(
 
         val initialGroups = eligibleSources.map { source ->
             val mode = resolveRemoteMode(source, query)
+            val (_, orderId) = resolveSearchOrders(source)
             val cacheKey = if (mode == RemoteSourceKind.Browse && query.isNotEmpty()) {
-                ReelsRemoteAlbumsCache.Key(source.id, RemoteSourceKind.Browse, "")
+                ReelsRemoteAlbumsCache.Key(source.id, RemoteSourceKind.Browse, "", orderId)
             } else {
-                ReelsRemoteAlbumsCache.Key(source.id, mode, query)
+                ReelsRemoteAlbumsCache.Key(source.id, mode, query, orderId)
             }
             val loginRequired = needsLoginPrecheck(source)
             val cached = if (!forceRefresh && !loginRequired && canReadRemoteCache(source)) {
@@ -641,6 +667,7 @@ class ReelsAlbumsScreenModel(
     ): RemoteAlbumSourceGroup {
         val mode = resolveRemoteMode(source, query)
         val base = buildPlaceholderGroup(source, query, RemoteSourceStatus.Ready)
+        val orderId = base.selectedSearchOrderId
 
         if (needsLoginPrecheck(source)) {
             return base.copy(status = RemoteSourceStatus.NeedsAuth, pagination = ReelsPagination(canLoadMore = false))
@@ -648,9 +675,9 @@ class ReelsAlbumsScreenModel(
 
         if (!forceRefresh && canReadRemoteCache(source)) {
             val cacheKey = if (mode == RemoteSourceKind.Browse && query.isNotEmpty()) {
-                ReelsRemoteAlbumsCache.Key(source.id, RemoteSourceKind.Browse, "")
+                ReelsRemoteAlbumsCache.Key(source.id, RemoteSourceKind.Browse, "", orderId)
             } else {
-                ReelsRemoteAlbumsCache.Key(source.id, mode, query)
+                ReelsRemoteAlbumsCache.Key(source.id, mode, query, orderId)
             }
             val cached = remoteCache.getIfFresh(cacheKey, nowEpochMs(), cacheTtlMs)
             if (cached != null) {
@@ -670,12 +697,29 @@ class ReelsAlbumsScreenModel(
 
         return try {
             when {
+                source is AnimeAlbumSearchOrderSource -> {
+                    val pageData = source.searchAlbumsWithOrder(query, 1, null, orderId)
+                    val step = ReelsPagination().advance(pageData.hasNextPage, pageData.nextCursor)
+                    val items = pageData.categories.distinctBy { it.id }.toImmutableList()
+                    val cacheMode = if (query.isNotEmpty()) RemoteSourceKind.Search else RemoteSourceKind.Browse
+                    remoteCache.put(
+                        key = ReelsRemoteAlbumsCache.Key(source.id, cacheMode, query, orderId),
+                        categories = items,
+                        pagination = step.pagination,
+                        nowMs = nowEpochMs(),
+                    )
+                    base.copy(
+                        categories = items,
+                        pagination = step.pagination,
+                        status = RemoteSourceStatus.Ready,
+                    )
+                }
                 query.isNotEmpty() && source is AnimeAlbumSearchSource -> {
                     val pageData = source.searchAlbums(query, 1, null)
                     val step = ReelsPagination().advance(pageData.hasNextPage, pageData.nextCursor)
                     val items = pageData.categories.distinctBy { it.id }.toImmutableList()
                     remoteCache.put(
-                        key = ReelsRemoteAlbumsCache.Key(source.id, RemoteSourceKind.Search, query),
+                        key = ReelsRemoteAlbumsCache.Key(source.id, RemoteSourceKind.Search, query, orderId),
                         categories = items,
                         pagination = step.pagination,
                         nowMs = nowEpochMs(),
@@ -691,7 +735,7 @@ class ReelsAlbumsScreenModel(
                     val step = ReelsPagination().advance(pageData.hasNextPage, pageData.nextCursor)
                     val items = pageData.categories.distinctBy { it.id }.toImmutableList()
                     remoteCache.put(
-                        key = ReelsRemoteAlbumsCache.Key(source.id, RemoteSourceKind.Browse, ""),
+                        key = ReelsRemoteAlbumsCache.Key(source.id, RemoteSourceKind.Browse, "", orderId),
                         categories = items,
                         pagination = step.pagination,
                         nowMs = nowEpochMs(),
@@ -778,6 +822,7 @@ class ReelsAlbumsScreenModel(
         status: RemoteSourceStatus,
     ): RemoteAlbumSourceGroup {
         val mode = resolveRemoteMode(source, query)
+        val (searchOrders, selectedOrderId) = resolveSearchOrders(source)
         return RemoteAlbumSourceGroup(
             sourceId = source.id,
             sourceName = source.name,
@@ -787,6 +832,8 @@ class ReelsAlbumsScreenModel(
             supportsWebLogin = source is AnimeFeedWebLoginSource,
             status = status,
             activeMode = mode,
+            searchOrders = searchOrders,
+            selectedSearchOrderId = selectedOrderId,
         )
     }
 

@@ -116,4 +116,51 @@ class NovelPageReaderTtsPagingTest {
             utteranceAnchors = anchors,
         ) shouldBe "utterance-1"
     }
+
+    @Test
+    fun `plain page tts anchors realign code block with language header and two-column table separators`() {
+        val codeBlockText = "[PY]\nx = 1"
+        val tableBlockText = "Stats\nHP: 100"
+        val model = NovelTtsChapterModel(
+            chapterId = 2L,
+            chapterTitle = "Rich",
+            segments = emptyList(),
+            utterances = listOf(
+                NovelTtsUtterance(
+                    id = "code-0",
+                    segmentId = "seg-0",
+                    text = "x = 1",
+                    sourceBlockIndex = 0,
+                    blockTextStart = 0,
+                    blockTextEndExclusive = 5,
+                    wordRanges = NovelTtsWordTokenizer.tokenize("x = 1"),
+                ),
+                NovelTtsUtterance(
+                    id = "table-0",
+                    segmentId = "seg-1",
+                    text = "Stats HP — 100",
+                    sourceBlockIndex = 1,
+                    blockTextStart = 0,
+                    blockTextEndExclusive = 14,
+                    wordRanges = NovelTtsWordTokenizer.tokenize("Stats HP — 100"),
+                ),
+            ),
+        )
+
+        val anchors = resolvePlainPageReaderTtsAnchors(
+            textBlocks = listOf(codeBlockText, tableBlockText),
+            pages = listOf(
+                listOf(
+                    NovelTtsPageSlice(blockIndex = 0, start = 0, endExclusive = codeBlockText.length),
+                    NovelTtsPageSlice(blockIndex = 1, start = 0, endExclusive = tableBlockText.length),
+                ),
+            ),
+            chapterModel = model,
+        )
+
+        anchors["code-0"]?.blockTextStart shouldBe 5
+        anchors["code-0"]?.blockTextEndExclusive shouldBe 10
+        anchors["table-0"]?.blockTextStart shouldBe 0
+        anchors["table-0"]?.blockTextEndExclusive shouldBe tableBlockText.length
+    }
 }

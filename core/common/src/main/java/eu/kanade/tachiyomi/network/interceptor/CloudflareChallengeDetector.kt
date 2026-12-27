@@ -18,6 +18,7 @@ import java.util.Locale
 object CloudflareChallengeDetector {
 
     private val cloudflareServers = setOf("cloudflare", "cloudflare-nginx")
+    private val ddosGuardServers = setOf("ddos-guard")
 
     /**
      * Интерактивный challenge (Turnstile / managed challenge с виджетом):
@@ -41,6 +42,17 @@ object CloudflareChallengeDetector {
         "cf-browser-verification",
         "cf-challenge-running",
         "just a moment",
+        "один момент",
+        "подождите",
+        "секундочку",
+        "требуется внимание",
+        "подтвердите, что вы человек",
+        "un instant",
+        "einen moment",
+        "un momento",
+        "请稍候",
+        "しばらくお待ちください",
+        "잠시만 기다려",
         "проверки безопасности",
         "проверка безопасности",
         "выполнение проверки",
@@ -54,10 +66,38 @@ object CloudflareChallengeDetector {
         "challenge-error-text",
     )
 
-    private val allMarkers = interactiveMarkers + interstitialMarkers + errorMarkers
+    val ddosGuardMarkers = listOf(
+        "ddos-guard",
+        "__ddg",
+        "check.ddos-guard.net",
+        "ddos protection by",
+    )
+
+    val genericJsChallengeMarkers = listOf(
+        "stormwall",
+        "qrator",
+        "checking your browser",
+        "enable javascript and cookies",
+    )
+
+    private val allMarkers = interactiveMarkers + interstitialMarkers + errorMarkers +
+        ddosGuardMarkers + genericJsChallengeMarkers
 
     fun isCloudflareServer(server: String?): Boolean =
         server != null && server.lowercase(Locale.ROOT) in cloudflareServers
+
+    fun isDdosGuardServer(server: String?): Boolean =
+        server != null && server.lowercase(Locale.ROOT) in ddosGuardServers
+
+    fun hasDdosGuardMarkers(body: String): Boolean {
+        val lower = body.lowercase(Locale.ROOT)
+        return ddosGuardMarkers.any { it in lower }
+    }
+
+    fun hasGenericJsChallengeMarkers(body: String): Boolean {
+        val lower = body.lowercase(Locale.ROOT)
+        return genericJsChallengeMarkers.any { it in lower }
+    }
 
     /** `cf-mitigated: challenge` — авторитетный признак managed challenge. */
     fun isManagedChallenge(cfMitigated: String?): Boolean =
@@ -91,13 +131,39 @@ object CloudflareChallengeDetector {
                     title.indexOf('security verification') !== -1 ||
                     title.indexOf('security check') !== -1 ||
                     title.indexOf('verifying you are human') !== -1 ||
-                    title.indexOf('проверк') !== -1;
+                    title.indexOf('ddos-guard') !== -1 ||
+                    title.indexOf('checking your browser') !== -1 ||
+                    title.indexOf('проверк') !== -1 ||
+                    title.indexOf('один момент') !== -1 ||
+                    title.indexOf('подождите') !== -1 ||
+                    title.indexOf('секундочку') !== -1 ||
+                    title.indexOf('требуется внимание') !== -1 ||
+                    title.indexOf('подтвердите, что вы человек') !== -1 ||
+                    title.indexOf('un instant') !== -1 ||
+                    title.indexOf('einen moment') !== -1 ||
+                    title.indexOf('un momento') !== -1 ||
+                    title.indexOf('请稍候') !== -1 ||
+                    title.indexOf('しばらくお待ちください') !== -1 ||
+                    title.indexOf('잠시만 기다려') !== -1;
+
+                var isErrorPage = (location.href || '').indexOf('chrome-error://') === 0 ||
+                    title.indexOf('webpage not available') !== -1 ||
+                    title.indexOf('веб-страница недоступна') !== -1 ||
+                    document.getElementById('main-frame-error') !== null;
+                if (isErrorPage) {
+                    return false;
+                }
+
+                var hasAuthoritativeChallenge =
+                    (typeof window._cf_chl_opt !== 'undefined' && window._cf_chl_opt !== null) ||
+                    document.querySelector('script[src*="/cdn-cgi/challenge-platform/"]') !== null;
 
                 var textLength = (document.body ? (document.body.innerText || document.body.textContent || '') : '').trim().length;
                 var pCount = document.querySelectorAll('p').length;
 
-                // Если страница уже содержит статьи/главы и заголовок не челлендж - это форма комментариев, а не блокирующий Turnstile
-                if (!isChallengeTitle && (textLength >= 300 || pCount >= 3)) {
+                // Если страница уже содержит статьи/главы и заголовок не челлендж - это форма комментариев, а не блокирующий Turnstile.
+                // Авторитетные сигналы Cloudflare запрещают этот обход.
+                if (!isChallengeTitle && !hasAuthoritativeChallenge && (textLength >= 300 || pCount >= 3)) {
                     return false;
                 }
 
@@ -122,13 +188,30 @@ object CloudflareChallengeDetector {
                     title.indexOf('security verification') !== -1 ||
                     title.indexOf('security check') !== -1 ||
                     title.indexOf('verifying you are human') !== -1 ||
-                    title.indexOf('проверк') !== -1) {
+                    title.indexOf('ddos-guard') !== -1 ||
+                    title.indexOf('checking your browser') !== -1 ||
+                    title.indexOf('проверк') !== -1 ||
+                    title.indexOf('один момент') !== -1 ||
+                    title.indexOf('подождите') !== -1 ||
+                    title.indexOf('секундочку') !== -1 ||
+                    title.indexOf('требуется внимание') !== -1 ||
+                    title.indexOf('подтвердите, что вы человек') !== -1 ||
+                    title.indexOf('un instant') !== -1 ||
+                    title.indexOf('einen moment') !== -1 ||
+                    title.indexOf('un momento') !== -1 ||
+                    title.indexOf('请稍候') !== -1 ||
+                    title.indexOf('しばらくお待ちください') !== -1 ||
+                    title.indexOf('잠시만 기다려') !== -1) {
                     return true;
                 }
-                if (document.getElementById('challenge-running') !== null ||
-                    document.getElementById('challenge-stage') !== null ||
-                    document.getElementById('challenge-form') !== null ||
-                    document.querySelector('.cf-browser-verification') !== null) {
+                if ((typeof window._cf_chl_opt !== 'undefined' && window._cf_chl_opt !== null) ||
+                    document.querySelector('script[src*="/cdn-cgi/challenge-platform/"], #challenge-running, #challenge-stage, #challenge-form, #cf-please-wait, #turnstile-wrapper, #ddg-l10n-title, .cf-browser-verification') !== null) {
+                    return true;
+                }
+                if ((location.href || '').indexOf('chrome-error://') === 0 ||
+                    title.indexOf('webpage not available') !== -1 ||
+                    title.indexOf('веб-страница недоступна') !== -1 ||
+                    document.getElementById('main-frame-error') !== null) {
                     return true;
                 }
                 var textLength = (document.body ? (document.body.innerText || document.body.textContent || '') : '').trim().length;
@@ -139,7 +222,12 @@ object CloudflareChallengeDetector {
                 var html = document.documentElement ? document.documentElement.outerHTML.slice(0, 8192).toLowerCase() : '';
                 var markers = ['cf-turnstile', '_cf_chl_opt', 'cf_chl_opt', '/cdn-cgi/challenge-platform/',
                     'challenge-platform', 'cf-browser-verification', 'cf-challenge-running',
-                    'challenge-error-title', 'challenge-error-text', 'just a moment', 'проверк'];
+                    'challenge-error-title', 'challenge-error-text', 'just a moment', 'проверк',
+                    'один момент', 'подождите', 'секундочку', 'требуется внимание',
+                    'подтвердите, что вы человек', 'un instant', 'einen moment', 'un momento',
+                    '请稍候', 'しばらくお待ちください', '잠시만 기다려',
+                    'ddos-guard', '__ddg', 'check.ddos-guard.net', 'ddos protection by',
+                    'checking your browser', 'stormwall', 'qrator', 'enable javascript and cookies'];
                 for (var i = 0; i < markers.length; i++) {
                     if (html.indexOf(markers[i]) !== -1) return true;
                 }
@@ -154,7 +242,7 @@ object CloudflareChallengeDetector {
      * JS-проба готовности контентной страницы в WebView:
      * - "challenge" если на странице есть активный Cloudflare challenge / Turnstile;
      * - "ready" если документ готов (readyState complete/interactive), body не пустой и нет активного challenge;
-     * - "waiting" если документ ещё рендерится/загружается.
+     * - "waiting" если документ ещё рендерится/загружается или это ошибка Chromium.
      */
     val pageReadyProbeJs: String = """
         (function() {
@@ -166,19 +254,35 @@ object CloudflareChallengeDetector {
                     title.indexOf('security verification') !== -1 ||
                     title.indexOf('security check') !== -1 ||
                     title.indexOf('verifying you are human') !== -1 ||
-                    title.indexOf('проверк') !== -1;
+                    title.indexOf('ddos-guard') !== -1 ||
+                    title.indexOf('checking your browser') !== -1 ||
+                    title.indexOf('проверк') !== -1 ||
+                    title.indexOf('один момент') !== -1 ||
+                    title.indexOf('подождите') !== -1 ||
+                    title.indexOf('секундочку') !== -1 ||
+                    title.indexOf('требуется внимание') !== -1 ||
+                    title.indexOf('подтвердите, что вы человек') !== -1 ||
+                    title.indexOf('un instant') !== -1 ||
+                    title.indexOf('einen moment') !== -1 ||
+                    title.indexOf('un momento') !== -1 ||
+                    title.indexOf('请稍候') !== -1 ||
+                    title.indexOf('しばらくお待ちください') !== -1 ||
+                    title.indexOf('잠시만 기다려') !== -1;
 
                 if (isChallengeTitle) {
                     return 'challenge';
                 }
 
-                var hasActiveChallenge = document.getElementById('challenge-running') !== null ||
-                    document.getElementById('challenge-stage') !== null ||
-                    document.getElementById('challenge-form') !== null ||
-                    document.querySelector('.cf-browser-verification') !== null;
-
-                if (hasActiveChallenge) {
+                if ((typeof window._cf_chl_opt !== 'undefined' && window._cf_chl_opt !== null) ||
+                    document.querySelector('script[src*="/cdn-cgi/challenge-platform/"], #challenge-running, #challenge-stage, #challenge-form, #cf-please-wait, #turnstile-wrapper, #ddg-l10n-title, .cf-browser-verification') !== null) {
                     return 'challenge';
+                }
+
+                if ((location.href || '').indexOf('chrome-error://') === 0 ||
+                    title.indexOf('webpage not available') !== -1 ||
+                    title.indexOf('веб-страница недоступна') !== -1 ||
+                    document.getElementById('main-frame-error') !== null) {
+                    return 'waiting';
                 }
 
                 var isReady = document.readyState === 'complete' || document.readyState === 'interactive';
@@ -223,9 +327,14 @@ object CloudflareChallengeDetector {
         val hasActiveChallengeContainer = lower.contains("id=\"challenge-running\"") ||
             lower.contains("id=\"challenge-stage\"") ||
             lower.contains("id=\"challenge-form\"") ||
+            lower.contains("id=\"ddg-l10n-title\"") ||
             lower.contains("class=\"cf-browser-verification\"") ||
             lower.contains("id=\"challenge-error-title\"") ||
-            lower.contains("id=\"challenge-error-text\"")
+            lower.contains("id=\"challenge-error-text\"") ||
+            lower.contains("_cf_chl_opt") ||
+            lower.contains("/cdn-cgi/challenge-platform/") ||
+            lower.contains("id=\"cf-please-wait\"") ||
+            lower.contains("id=\"turnstile-wrapper\"")
         if (hasActiveChallengeContainer) {
             return true
         }
@@ -272,8 +381,79 @@ object CloudflareChallengeDetector {
             lowerTitle.contains("security verification") ||
             lowerTitle.contains("security check") ||
             lowerTitle.contains("проверк") ||
-            lowerTitle.contains("verifying you are human")
+            lowerTitle.contains("verifying you are human") ||
+            lowerTitle.contains("ddos-guard") ||
+            lowerTitle.contains("checking your browser") ||
+            lowerTitle.contains("один момент") ||
+            lowerTitle.contains("подождите") ||
+            lowerTitle.contains("секундочку") ||
+            lowerTitle.contains("требуется внимание") ||
+            lowerTitle.contains("подтвердите, что вы человек") ||
+            lowerTitle.contains("un instant") ||
+            lowerTitle.contains("einen moment") ||
+            lowerTitle.contains("un momento") ||
+            lowerTitle.contains("请稍候") ||
+            lowerTitle.contains("しばらくお待ちください") ||
+            lowerTitle.contains("잠시만 기다려")
     }
+
+    private fun looksLikeHtmlOrJs(body: String): Boolean {
+        val trimmed = body.trimStart()
+        if (trimmed.startsWith("{") || trimmed.startsWith("[")) return false
+        val lower = body.lowercase(Locale.ROOT)
+        return lower.contains("<html") ||
+            lower.contains("<!doctype") ||
+            lower.contains("<head") ||
+            lower.contains("<body") ||
+            lower.contains("<script") ||
+            lower.contains("<title")
+    }
+
+    private fun isDdosGuardChallenge(code: Int, server: String?, bodyPeek: String): Boolean {
+        if (code !in setOf(403, 429, 503)) return false
+        val hasMarkers = hasDdosGuardMarkers(bodyPeek)
+        if (!isDdosGuardServer(server) && !hasMarkers) return false
+        if (hasMarkers) return true
+        // DDoS-Guard answers JSON API 403s with a short JSON body; only treat short
+        // HTML/JS pages as challenges so legitimate API errors keep flowing to callers.
+        return bodyPeek.length < 16_384 && looksLikeHtmlOrJs(bodyPeek)
+    }
+
+    private fun isGenericJsChallenge(code: Int, bodyPeek: String): Boolean {
+        if (code !in setOf(403, 503)) return false
+        return looksLikeHtmlOrJs(bodyPeek) && hasGenericJsChallengeMarkers(bodyPeek)
+    }
+
+    /**
+     * Classifies which anti-bot provider (if any) produced a response.
+     */
+    fun detectAntiBotProvider(
+        code: Int,
+        server: String?,
+        cfMitigated: String?,
+        bodyPeek: String,
+    ): AntiBotProvider {
+        if (code in ERROR_CODES &&
+            isCloudflareServer(server) &&
+            (isManagedChallenge(cfMitigated) || hasChallengeMarkers(bodyPeek))
+        ) {
+            return AntiBotProvider.CLOUDFLARE
+        }
+        if (isDdosGuardChallenge(code, server, bodyPeek)) {
+            return AntiBotProvider.DDOS_GUARD
+        }
+        if (isGenericJsChallenge(code, bodyPeek)) {
+            return AntiBotProvider.GENERIC_JS
+        }
+        return AntiBotProvider.NONE
+    }
+
+    fun isAntiBotChallengeResponse(
+        code: Int,
+        server: String?,
+        cfMitigated: String?,
+        bodyPeek: String,
+    ): Boolean = detectAntiBotProvider(code, server, cfMitigated, bodyPeek) != AntiBotProvider.NONE
 
     /**
      * Полная классификация ответа. `bodyPeek` — первые килобайты тела
@@ -303,6 +483,13 @@ object CloudflareChallengeDetector {
         }
         return CloudflareChallengeType.NONE
     }
+}
+
+enum class AntiBotProvider {
+    NONE,
+    CLOUDFLARE,
+    DDOS_GUARD,
+    GENERIC_JS,
 }
 
 enum class CloudflareChallengeType {

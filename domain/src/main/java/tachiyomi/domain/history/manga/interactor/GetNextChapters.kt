@@ -5,7 +5,6 @@ import tachiyomi.domain.history.manga.repository.MangaHistoryRepository
 import tachiyomi.domain.items.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.items.chapter.model.Chapter
 import tachiyomi.domain.items.chapter.service.getChapterSort
-import kotlin.math.max
 
 class GetNextChapters(
     private val getChaptersByMangaId: GetChaptersByMangaId,
@@ -31,22 +30,20 @@ class GetNextChapters(
     }
 
     suspend fun await(mangaId: Long, fromChapterId: Long, onlyUnread: Boolean = true): List<Chapter> {
-        val chapters = await(mangaId, onlyUnread)
-        val currChapterIndex = chapters.indexOfFirst { it.id == fromChapterId }
-        val nextChapters = chapters.subList(max(0, currChapterIndex), chapters.size)
-
-        if (onlyUnread) {
-            return nextChapters
+        // Resolve the anchor against the full sorted list first so a read `fromChapterId`
+        // does not drop out and turn `indexOfFirst` into `-1` (rewinding to skipped chapter 1).
+        val allChapters = await(mangaId, onlyUnread = false)
+        val currChapterIndex = allChapters.indexOfFirst { it.id == fromChapterId }
+        if (currChapterIndex < 0) {
+            return if (onlyUnread) allChapters.filterNot { it.read } else allChapters
         }
 
-        // The "next chapter" is either:
-        // - The current chapter if it isn't completely read
-        // - The chapters after the current chapter if the current one is completely read
-        val fromChapter = chapters.getOrNull(currChapterIndex)
-        return if (fromChapter != null && !fromChapter.read) {
-            nextChapters
+        val fromChapter = allChapters[currChapterIndex]
+        val tail = if (!fromChapter.read) {
+            allChapters.subList(currChapterIndex, allChapters.size)
         } else {
-            nextChapters.drop(1)
+            allChapters.subList(currChapterIndex + 1, allChapters.size)
         }
+        return if (onlyUnread) tail.filterNot { it.read } else tail
     }
 }

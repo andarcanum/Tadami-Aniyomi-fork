@@ -82,7 +82,7 @@ class MangaSeriesReadingTargetResolverTest {
     }
 
     @Test
-    fun `history chapter id keeps the exact chapter even when later unread exists`() {
+    fun `read history chapter advances to next unread chapter instead of repeating`() {
         val chapter1 = Chapter.create().copy(
             id = 1L,
             mangaId = 10L,
@@ -117,7 +117,7 @@ class MangaSeriesReadingTargetResolverTest {
             fromChapterId = chapter2.id,
         )
 
-        assertEquals(chapter2.id, target?.id)
+        assertEquals(chapter3.id, target?.id)
     }
 
     @Test

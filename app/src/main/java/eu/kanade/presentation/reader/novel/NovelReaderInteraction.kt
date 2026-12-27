@@ -35,8 +35,40 @@ internal fun buildReaderAtmosphereRadialLayers(
     oledEdgeGradient: Boolean,
     isDarkTheme: Boolean,
     intensityFactor: Float,
+    winterNovelLampEnabled: Boolean = false,
+    isPureBlackBackground: Boolean = false,
 ): List<ReaderAtmosphereRadialLayer> {
     val layers = mutableListOf<ReaderAtmosphereRadialLayer>()
+
+    if (backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER &&
+        winterNovelLampEnabled &&
+        !isPureBlackBackground
+    ) {
+        // Static desk-lamp mood for the winter washi paper: a warm top-center glow and a
+        // soft corner vignette. Never animated and never applied to pure AMOLED black.
+        val lampHighlightAlpha = if (isDarkTheme) 0.16f else 0.09f
+        val vignetteAlpha = if (isDarkTheme) 0.14f else 0.07f
+        // Draw order mirrors CSS stacking (bottom -> top on Canvas): vignette first, glow above it.
+        layers += ReaderAtmosphereRadialLayer(
+            centerXFraction = 0.5f,
+            centerYFraction = 0.48f,
+            colorStops = listOf(
+                0f to Color.Transparent,
+                0.55f to Color.Transparent,
+                1f to Color(0xFF1C1208).copy(alpha = vignetteAlpha),
+            ),
+        )
+        layers += ReaderAtmosphereRadialLayer(
+            centerXFraction = 0.5f,
+            centerYFraction = 0.12f,
+            colorStops = listOf(
+                0f to Color(0xFFFFD9A0).copy(alpha = lampHighlightAlpha),
+                0.35f to Color(0xFFFFD9A0).copy(alpha = lampHighlightAlpha * 0.45f),
+                0.7f to Color.Transparent,
+                1f to Color.Transparent,
+            ),
+        )
+    }
 
     if (backgroundTexture == NovelReaderBackgroundTexture.PARCHMENT) {
         val parchmentDarkAlpha = (0.12f * intensityFactor).coerceIn(0f, 0.48f)
@@ -410,6 +442,7 @@ internal fun shouldStartInWebView(
     contentBlocksCount: Int,
     richContentUnsupportedFeaturesDetected: Boolean,
     bookModeEnabled: Boolean = false,
+    hasCustomStylesOrScripts: Boolean = false,
 ): Boolean {
     // Book mode renders through the book engine (NovelBookReader), which owns its own WebView for
     // both the scrolled and the paged flow, so the legacy reader WebView must stay off. In book
@@ -418,6 +451,7 @@ internal fun shouldStartInWebView(
     if (bookModeEnabled) return false
     if (contentBlocksCount <= 0) return true
     if (pageReaderEnabled) return false
+    if (hasCustomStylesOrScripts) return true
     if (richNativeRendererExperimentalEnabled && richContentUnsupportedFeaturesDetected) return true
     return preferWebViewRenderer
 }
@@ -430,6 +464,7 @@ internal fun syncShowWebViewWithReaderSettings(
     contentBlocksCount: Int,
     richContentUnsupportedFeaturesDetected: Boolean,
     bookModeEnabled: Boolean = false,
+    hasCustomStylesOrScripts: Boolean = false,
 ): Boolean {
     val expectedShowWebView = shouldStartInWebView(
         preferWebViewRenderer = preferWebViewRenderer,
@@ -438,6 +473,7 @@ internal fun syncShowWebViewWithReaderSettings(
         contentBlocksCount = contentBlocksCount,
         richContentUnsupportedFeaturesDetected = richContentUnsupportedFeaturesDetected,
         bookModeEnabled = bookModeEnabled,
+        hasCustomStylesOrScripts = hasCustomStylesOrScripts,
     )
     return if (currentShowWebView == expectedShowWebView) {
         currentShowWebView
@@ -553,9 +589,11 @@ internal fun shouldUseRichNativeScrollRenderer(
     bionicReadingEnabled: Boolean,
     richContentBlocks: List<NovelRichContentBlock>,
     richContentUnsupportedFeaturesDetected: Boolean,
+    hasCustomStylesOrScripts: Boolean = false,
 ): Boolean {
     if (!richNativeRendererExperimentalEnabled) return false
     if (showWebView || usePageReader || bionicReadingEnabled) return false
+    if (hasCustomStylesOrScripts) return false
     if (richContentUnsupportedFeaturesDetected) return false
     return richContentBlocks.isNotEmpty()
 }

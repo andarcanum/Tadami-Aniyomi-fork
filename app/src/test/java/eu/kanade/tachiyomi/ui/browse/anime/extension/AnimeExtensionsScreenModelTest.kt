@@ -274,6 +274,146 @@ class AnimeExtensionsScreenModelTest {
         }
     }
 
+    @Test
+    fun `updateAllExtensions pauses on signature mismatch until dismissed`() {
+        runBlocking {
+            val first = animeInstalled(pkgName = "pkg.first", versionCode = 1)
+            val second = animeInstalled(pkgName = "pkg.second", versionCode = 1)
+            val candidate = animeAvailable(
+                pkgName = "pkg.first",
+                versionCode = 2,
+                repoName = "Main",
+                repoUrl = "https://example.org/repo",
+                source = animeSource(),
+            )
+            val mismatchEvents = kotlinx.coroutines.flow
+                .MutableSharedFlow<AnimeExtensionManager.SignatureMismatchEvent>(
+                    extraBufferCapacity = 4,
+                )
+            val started = mutableListOf<String>()
+            val manager = mockk<AnimeExtensionManager>(relaxed = true)
+            every { manager.signatureMismatchEvents } returns mismatchEvents
+
+            val screenModel = createScreenModel(
+                installed = listOf(first, second),
+                available = listOf(candidate),
+                rawAvailable = listOf(candidate),
+                extensionManager = manager,
+            )
+            every { manager.updateExtension(first) } answers {
+                started += first.pkgName
+                mismatchEvents.tryEmit(
+                    AnimeExtensionManager.SignatureMismatchEvent(
+                        packageName = first.pkgName,
+                        displayName = first.name,
+                        candidate = candidate,
+                    ),
+                )
+                flowOf(InstallStep.Error)
+            }
+            every { manager.updateExtension(second) } answers {
+                started += second.pkgName
+                flowOf(InstallStep.Installed)
+            }
+            waitUntilLoaded(screenModel)
+
+            screenModel.updateAllExtensions()
+
+            withTimeout(1_000) {
+                while (screenModel.state.value.signatureMismatchEvent == null) {
+                    yield()
+                }
+            }
+            // Queue must remain paused on the first extension while the dialog is open.
+            kotlinx.coroutines.delay(50)
+            started shouldBe listOf("pkg.first")
+            screenModel.state.value.isUpdatingAll shouldBe true
+
+            screenModel.dismissSignatureMismatch()
+
+            withTimeout(1_000) {
+                while (screenModel.state.value.isUpdatingAll) {
+                    yield()
+                }
+            }
+            started shouldBe listOf("pkg.first", "pkg.second")
+        }
+    }
+
+    @Test
+    fun `reinstallAfterSignatureMismatch waits for replacement before advancing updateAll queue`() {
+        runBlocking {
+            val first = animeInstalled(pkgName = "pkg.first", versionCode = 1)
+            val second = animeInstalled(pkgName = "pkg.second", versionCode = 1)
+            val candidate = animeAvailable(
+                pkgName = "pkg.first",
+                versionCode = 2,
+                repoName = "Main",
+                repoUrl = "https://example.org/repo",
+                source = animeSource(),
+            )
+            val mismatchEvents = kotlinx.coroutines.flow
+                .MutableSharedFlow<AnimeExtensionManager.SignatureMismatchEvent>(
+                    extraBufferCapacity = 4,
+                )
+            val replaceGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+            val started = mutableListOf<String>()
+            val manager = mockk<AnimeExtensionManager>(relaxed = true)
+            every { manager.signatureMismatchEvents } returns mismatchEvents
+
+            val screenModel = createScreenModel(
+                installed = listOf(first, second),
+                available = listOf(candidate),
+                rawAvailable = listOf(candidate),
+                extensionManager = manager,
+            )
+            every { manager.updateExtension(first) } answers {
+                started += first.pkgName
+                mismatchEvents.tryEmit(
+                    AnimeExtensionManager.SignatureMismatchEvent(
+                        packageName = first.pkgName,
+                        displayName = first.name,
+                        candidate = candidate,
+                    ),
+                )
+                flowOf(InstallStep.Error)
+            }
+            every { manager.replaceExtensionFromRepo(first, candidate) } returns kotlinx.coroutines.flow.flow {
+                emit(InstallStep.Installing)
+                replaceGate.await()
+                emit(InstallStep.Installed)
+            }
+            every { manager.updateExtension(second) } answers {
+                started += second.pkgName
+                flowOf(InstallStep.Installed)
+            }
+            waitUntilLoaded(screenModel)
+
+            screenModel.updateAllExtensions()
+
+            withTimeout(1_000) {
+                while (screenModel.state.value.signatureMismatchEvent == null) {
+                    yield()
+                }
+            }
+
+            screenModel.reinstallAfterSignatureMismatch()
+            kotlinx.coroutines.delay(50)
+            // Dialog closed, replacement in progress — second extension must NOT start yet.
+            screenModel.state.value.signatureMismatchEvent shouldBe null
+            started shouldBe listOf("pkg.first")
+
+            replaceGate.complete(Unit)
+
+            withTimeout(1_000) {
+                while (screenModel.state.value.isUpdatingAll) {
+                    yield()
+                }
+            }
+            started shouldBe listOf("pkg.first", "pkg.second")
+        }
+    }
+
     private fun createScreenModel(
         installed: List<AnimeExtension.Installed>,
         available: List<AnimeExtension.Available>,

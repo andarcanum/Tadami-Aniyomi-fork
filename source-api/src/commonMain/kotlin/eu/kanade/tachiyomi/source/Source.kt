@@ -25,6 +25,15 @@ interface Source {
     val isNovelSource: Boolean
         get() = false
 
+    /**
+     * Whether the source has support for latest updates.
+     *
+     * Declared on [Source] (with a safe default) to match `tachiyomix` 1.6+ ABI while remaining
+     * binary-compatible with legacy implementations that do not inherit [CatalogueSource].
+     */
+    val supportsLatest: Boolean
+        get() = false
+
     @Suppress("DEPRECATION")
     suspend fun getMangaDetails(manga: SManga): SManga {
         return fetchMangaDetails(manga).awaitSingle()

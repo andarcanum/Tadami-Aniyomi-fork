@@ -130,12 +130,15 @@ import eu.kanade.presentation.entries.shouldShowTitleFastScrollFloatingActionBut
 import eu.kanade.presentation.entries.shouldShowTitleFastScrollOverlayChrome
 import eu.kanade.presentation.entries.translation.rememberAuroraEntryTranslation
 import eu.kanade.presentation.library.components.EntryComfortableGridItem
+import eu.kanade.presentation.series.anime.resolveAnimeResumeEpisode
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.AuroraDeviceClass
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.resolveAuroraAdaptiveSpec
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.presentation.util.formatEpisodeNumber
+import eu.kanade.presentation.util.formatRecognizedEpisodeNumberOrNull
 import eu.kanade.tachiyomi.animesource.model.FetchType
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
@@ -652,26 +655,24 @@ fun AnimeScreenAuroraImpl(
         }
     }
 
-    // Check if user already has any watching progress
-    val hasWatchingProgress = remember(episodes) {
-        episodes.any { episodeItem ->
-            val episode = (episodeItem as? EpisodeList.Item)?.episode ?: return@any false
-            episode.seen || episode.lastSecondSeen > 0L
-        }
+    // Check if user already has any watching progress against the full unfiltered episode list
+    // so active filters (e.g. Unseen / Bookmarked) never desync the CTA label from click behavior.
+    val allEpisodeModels = remember(state.episodes) {
+        state.episodes.map { it.episode }
     }
-    val nextEpisodeNum = remember(animeDetailsSnapshot.progress) {
-        val watched = animeDetailsSnapshot.progress?.watchedCount ?: 0
-        val total = animeDetailsSnapshot.progress?.totalEpisodes ?: 0
-        if (watched in 1 until total) {
-            watched + 1
-        } else if (watched == total && total > 0) {
-            total
-        } else {
-            null
-        }
+    val hasWatchingProgress = remember(allEpisodeModels, state.resumeEpisodeId) {
+        allEpisodeModels.any { episode ->
+            episode.seen || episode.lastSecondSeen > 0L
+        } || state.resumeEpisodeId != null
+    }
+    val continueTargetEpisode = remember(allEpisodeModels, state.resumeEpisodeId) {
+        resolveAnimeResumeEpisode(
+            episodes = allEpisodeModels,
+            fromEpisodeId = state.resumeEpisodeId,
+        )
     }
     val animeActionResumeText = stringResource(MR.strings.action_resume)
-    val animeHeroTargetEpText = nextEpisodeNum?.takeIf { it > 0 }?.let {
+    val animeHeroTargetEpText = formatRecognizedEpisodeNumberOrNull(continueTargetEpisode?.episodeNumber)?.let {
         stringResource(AYMR.strings.aurora_hero_cta_episode, it)
     }
     val animeHeroActionLabel = remember(hasWatchingProgress, animeHeroTargetEpText, animeActionResumeText) {
@@ -1917,6 +1918,7 @@ fun AnimeScreenAuroraImpl(
                     onClick = onFilterButtonClicked,
                     icon = Icons.Default.FilterList,
                     contentDescription = null,
+                    isActive = hasFilters,
                     hazeState = hazeState,
                     scrollProgress = topBarScrollProgress,
                     isPosterMode = isPosterMode,
@@ -2395,13 +2397,18 @@ private fun AuroraActionButton(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     iconTint: Color? = null,
+    isActive: Boolean = false,
     hazeState: HazeState? = null,
     scrollProgress: Float = 0f,
     isPosterMode: Boolean = false,
 ) {
     val colors = AuroraTheme.colors
     val appHaptics = LocalAppHaptics.current
-    val tint = iconTint ?: colors.accent.copy(alpha = 0.95f)
+    val tint = resolveAuroraHeaderIconTint(
+        colors = colors,
+        isActive = isActive,
+        inactiveTint = iconTint ?: colors.accent.copy(alpha = 0.95f),
+    )
 
     Box(
         modifier = modifier
@@ -2410,6 +2417,7 @@ private fun AuroraActionButton(
                 hazeState = hazeState,
                 scrollProgress = scrollProgress,
                 isPosterMode = isPosterMode,
+                isActive = isActive,
             )
             .size(44.dp)
             .clickable(onClick = {

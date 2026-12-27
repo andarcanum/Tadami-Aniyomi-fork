@@ -100,10 +100,11 @@ fun AnimeSeriesAuroraContent(
     val colors = AuroraTheme.colors
     val heroAnime = series.selectedCoverAnime ?: series.activeAnime
     val customCoverFile = state.customCoverFile.takeIf { series.series.coverMode == SeriesCoverMode.CUSTOM }
-    val watchingTarget = remember(series, state.episodes) {
+    val watchingTarget = remember(series, state.episodes, state.resumeEpisodeId) {
         resolveAnimeSeriesWatchingTarget(
             series = series,
             episodes = state.episodes,
+            resumeEpisodeId = state.resumeEpisodeId,
         )
     }
 

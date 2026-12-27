@@ -318,34 +318,36 @@ internal fun HeroSection(
             }
             Spacer(Modifier.height(14.dp))
 
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                Box(Modifier.size(6.dp).background(if (isEInkMode) Color.Black else colors.accent, CircleShape))
-                Spacer(Modifier.width(8.dp))
-                if (isEInkMode) {
-                    OutlinedHeroText(
-                        text = stringResource(
-                            actionSpec.progressLabelRes,
-                            formatProgressNumber(section, hero.progressNumber),
-                        ),
-                        baseStyle = TextStyle(
+            val heroProgressText = formatRecognizedProgressNumberOrNull(section, hero.progressNumber)?.let {
+                stringResource(actionSpec.progressLabelRes, it)
+            }
+            if (heroProgressText != null) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+                    Box(Modifier.size(6.dp).background(if (isEInkMode) Color.Black else colors.accent, CircleShape))
+                    Spacer(Modifier.width(8.dp))
+                    if (isEInkMode) {
+                        OutlinedHeroText(
+                            text = heroProgressText,
+                            baseStyle = TextStyle(
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                shadow = visuals.textShadow,
+                            ),
+                            textAlign = TextAlign.Start,
+                            maxLines = 1,
+                            outlineWidth = 2.dp,
+                            fillColor = Color.White,
+                            outlineColor = Color.Black,
+                        )
+                    } else {
+                        Text(
+                            heroProgressText,
+                            color = Color.White.copy(alpha = 0.92f),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            shadow = visuals.textShadow,
-                        ),
-                        textAlign = TextAlign.Start,
-                        maxLines = 1,
-                        outlineWidth = 2.dp,
-                        fillColor = Color.White,
-                        outlineColor = Color.Black,
-                    )
-                } else {
-                    Text(
-                        stringResource(actionSpec.progressLabelRes, formatProgressNumber(section, hero.progressNumber)),
-                        color = Color.White.copy(alpha = 0.92f),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        style = TextStyle(shadow = visuals.textShadow),
-                    )
+                            style = TextStyle(shadow = visuals.textShadow),
+                        )
+                    }
                 }
             }
 

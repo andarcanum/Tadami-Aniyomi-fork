@@ -389,6 +389,27 @@ internal fun achievementTextResourceRefs(achievementId: String): AchievementText
 
         "crystal_memorial_v1" -> text(AYMR.strings.crystal_memorial_title, AYMR.strings.crystal_memorial_description)
 
+        "winter_warm_breath" -> text(
+            AYMR.strings.achievement_winter_warm_breath_title,
+            AYMR.strings.achievement_winter_warm_breath_desc,
+        )
+        "winter_bell_ringer" -> text(
+            AYMR.strings.achievement_winter_bell_ringer_title,
+            AYMR.strings.achievement_winter_bell_ringer_desc,
+        )
+        "winter_night_keeper" -> text(
+            AYMR.strings.achievement_winter_night_keeper_title,
+            AYMR.strings.achievement_winter_night_keeper_desc,
+        )
+        "winter_triptych" -> text(
+            AYMR.strings.achievement_winter_triptych_title,
+            AYMR.strings.achievement_winter_triptych_desc,
+        )
+        "winter_hearth_keeper" -> text(
+            AYMR.strings.achievement_winter_hearth_keeper_title,
+            AYMR.strings.achievement_winter_hearth_keeper_desc,
+        )
+
         "save_5_quotes" -> text(
             AYMR.strings.achievement_save_5_quotes_title,
             AYMR.strings.achievement_save_5_quotes_desc,

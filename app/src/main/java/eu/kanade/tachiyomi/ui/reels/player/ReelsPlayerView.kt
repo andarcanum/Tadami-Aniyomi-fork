@@ -1,10 +1,17 @@
 package eu.kanade.tachiyomi.ui.reels.player
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
+import android.view.PixelCopy
 import android.view.Surface
 import android.view.TextureView
 import androidx.annotation.OptIn
@@ -26,6 +33,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
@@ -37,6 +45,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -46,32 +56,47 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Timeline
+import androidx.media3.common.TrackSelectionParameters
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
+import androidx.media3.common.text.Cue
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
 import androidx.media3.extractor.DefaultExtractorsFactory
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import coil3.request.transformations
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.reels.ReelsHlsDownloader
+import eu.kanade.tachiyomi.ui.reels.components.ReelsSubtitleOverlay
 import eu.kanade.tachiyomi.ui.reels.components.computeScrubThumbnailSize
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
@@ -79,9 +104,12 @@ import okhttp3.OkHttpClient
 import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Vertical-feed video player backed by a pooled [ExoPlayer] and [ReelsDynamicLoadControl].
@@ -161,11 +189,22 @@ fun ReelsPlayerView(
     zoomScale: Float = 1f,
     zoomOffsetX: Float = 0f,
     zoomOffsetY: Float = 0f,
+    zoomScaleProvider: (() -> Float)? = null,
+    zoomOffsetXProvider: (() -> Float)? = null,
+    zoomOffsetYProvider: (() -> Float)? = null,
     headers: Map<String, String> = emptyMap(),
     playbackHeadersProvider: (() -> Map<String, String>)? = null,
     // Item page URL (e.g. https://fikfap.com/post/123): origin used as the Referer fallback
     // when the feed source exposes no headers of its own.
     webUrl: String? = null,
+    isLandscape: Boolean = false,
+    preferredAudioLanguage: String = SourcePreferences.REELS_TRACK_AUTO,
+    preferredSubtitleMode: String = SourcePreferences.REELS_TRACK_AUTO,
+    trackSelectionCommand: ReelsTrackSelectionCommand? = null,
+    onTrackCommandConsumed: (Long) -> Unit = {},
+    onTracksChanged: (ReelsTracksSnapshot) -> Unit = {},
+    subtitleBottomPadding: Dp = 24.dp,
+    subtitleEndPadding: Dp = 16.dp,
     modifier: Modifier = Modifier,
 ) {
     // Per-clip recovery and resume state MUST live above the blank-URL spinner return so
@@ -223,10 +262,18 @@ fun ReelsPlayerView(
     val currentZoomScale by rememberUpdatedState(zoomScale)
     val currentZoomOffsetX by rememberUpdatedState(zoomOffsetX)
     val currentZoomOffsetY by rememberUpdatedState(zoomOffsetY)
+    val currentZoomScaleProvider by rememberUpdatedState(zoomScaleProvider)
+    val currentZoomOffsetXProvider by rememberUpdatedState(zoomOffsetXProvider)
+    val currentZoomOffsetYProvider by rememberUpdatedState(zoomOffsetYProvider)
     val currentPlaybackSpeed by rememberUpdatedState(playbackSpeed)
     val currentPlaybackHeadersProvider by rememberUpdatedState(playbackHeadersProvider)
     val currentInPip by rememberUpdatedState(isInPictureInPicture)
     val currentIsMeteredNetwork by rememberUpdatedState(isMeteredNetwork)
+    val currentVideoUrl by rememberUpdatedState(videoUrl)
+    val currentPreferredAudio by rememberUpdatedState(preferredAudioLanguage)
+    val currentPreferredSub by rememberUpdatedState(preferredSubtitleMode)
+    val currentOnTrackCommandConsumed by rememberUpdatedState(onTrackCommandConsumed)
+    val currentOnTracksChanged by rememberUpdatedState(onTracksChanged)
     val currentOnSeekPositionConsumed by rememberUpdatedState(onSeekPositionConsumed)
     val currentOnRenderedFirstFrame by rememberUpdatedState(onRenderedFirstFrame)
     val currentOnProgressUpdate by rememberUpdatedState(onProgressUpdate)
@@ -245,6 +292,7 @@ fun ReelsPlayerView(
     val currentOnScrubFrameCaptured by rememberUpdatedState(onScrubFrameCaptured)
     var lastScrubCaptureAtMs by remember { mutableLongStateOf(0L) }
     var lastRequestedScrubFraction by remember { mutableFloatStateOf(0f) }
+    val pixelCopyInFlight = remember { AtomicBoolean(false) }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     var isLifecycleStarted by remember(lifecycleOwner) {
@@ -253,6 +301,17 @@ fun ReelsPlayerView(
     val currentLifecycleStarted by rememberUpdatedState(isLifecycleStarted)
     var pooledPlayer by remember { mutableStateOf<PooledReelsPlayer?>(null) }
     var attachedListener by remember { mutableStateOf<Player.Listener?>(null) }
+    var attachedAnalyticsListener by remember { mutableStateOf<AnalyticsListener?>(null) }
+    // Keep failure/recovery delegates unkeyed so long-lived pooled listeners never write to orphaned states on URL change.
+    var lastFailedLoadKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var manifestEvictionRetried by remember { mutableStateOf(false) }
+    var pendingManifestEvictRetry by remember { mutableStateOf<List<String>?>(null) }
+    var hasManualAudioOverrideForMedia by remember { mutableStateOf(false) }
+    var hasManualTextOverrideForMedia by remember { mutableStateOf(false) }
+    var activeCues by remember { mutableStateOf<List<Cue>>(emptyList()) }
+    LaunchedEffect(recoveryScopeKey) {
+        activeCues = emptyList()
+    }
     val player: ExoPlayer? = pooledPlayer?.player
 
     // P01: a real background stop clears the play intent even while BUFFERING, where
@@ -343,10 +402,11 @@ fun ReelsPlayerView(
             val stillZoomMod = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    scaleX = zoomScale
-                    scaleY = zoomScale
-                    translationX = zoomOffsetX
-                    translationY = zoomOffsetY
+                    val resolvedScale = currentZoomScaleProvider?.invoke() ?: currentZoomScale
+                    scaleX = resolvedScale
+                    scaleY = resolvedScale
+                    translationX = currentZoomOffsetXProvider?.invoke() ?: currentZoomOffsetX
+                    translationY = currentZoomOffsetYProvider?.invoke() ?: currentZoomOffsetY
                     clip = true
                 }
             if (posterUrl.isNotBlank()) {
@@ -405,11 +465,11 @@ fun ReelsPlayerView(
     val networkClient = ReelsPlayerPool.sharedNetworkClient
     val blurTransformation = remember { ReelsBlurTransformation() }
 
-    // Per-clip retry budgets; keyed on videoUrl so URL changes reset HTTP retry counts.
-    var autoRetry429Count by remember(videoUrl) { mutableIntStateOf(0) }
-    var pending429Retry by remember(videoUrl) { mutableIntStateOf(0) }
-    var autoRetryIoCount by remember(videoUrl) { mutableIntStateOf(0) }
-    var pendingIoRetry by remember(videoUrl) { mutableIntStateOf(0) }
+    // Per-clip retry budgets; unkeyed so pooled listeners always target live delegates (reset explicitly on URL change).
+    var autoRetry429Count by remember { mutableIntStateOf(0) }
+    var pending429Retry by remember { mutableIntStateOf(0) }
+    var autoRetryIoCount by remember { mutableIntStateOf(0) }
+    var pendingIoRetry by remember { mutableIntStateOf(0) }
     var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
     var currentSurface by remember { mutableStateOf<Surface?>(null) }
 
@@ -424,9 +484,9 @@ fun ReelsPlayerView(
         viewWOverride: Float? = null,
         viewHOverride: Float? = null,
         pixelRatio: Float = videoPixelRatio,
-        userZoom: Float = currentZoomScale,
-        panX: Float = currentZoomOffsetX,
-        panY: Float = currentZoomOffsetY,
+        userZoom: Float = currentZoomScaleProvider?.invoke() ?: currentZoomScale,
+        panX: Float = currentZoomOffsetXProvider?.invoke() ?: currentZoomOffsetX,
+        panY: Float = currentZoomOffsetYProvider?.invoke() ?: currentZoomOffsetY,
     ) {
         if (tv == null) return
         val fallbackSize = pooledPlayer?.player?.videoSize
@@ -516,11 +576,21 @@ fun ReelsPlayerView(
                 } else if (pos > 0L) {
                     restorePositionMs = pos
                 }
-                ReelsPlayerPool.release(entry, attachedListener)
+                ReelsPlayerPool.release(entry, attachedListener, attachedAnalyticsListener)
             }
             dwellClock.reset()
             pooledPlayer = null
             attachedListener = null
+            attachedAnalyticsListener = null
+            pendingManifestEvictRetry = null
+            manifestEvictionRetried = false
+            lastFailedLoadKeys = emptySet()
+            hasManualAudioOverrideForMedia = false
+            hasManualTextOverrideForMedia = false
+            pending429Retry = 0
+            pendingIoRetry = 0
+            activeCues = emptyList()
+            currentOnTracksChanged(ReelsTracksSnapshot())
             createdForUrl = null
             createdForMediaIdentity = null
             isFirstFrameRendered = false
@@ -538,6 +608,11 @@ fun ReelsPlayerView(
             pending429Retry = 0
             autoRetryIoCount = 0
             pendingIoRetry = 0
+            manifestEvictionRetried = false
+            pendingManifestEvictRetry = null
+            lastFailedLoadKeys = emptySet()
+            hasManualAudioOverrideForMedia = false
+            hasManualTextOverrideForMedia = false
 
             val entry = ReelsPlayerPool.acquire(
                 context = context,
@@ -609,6 +684,7 @@ fun ReelsPlayerView(
                             syncDurationAndPendingSeeks()
                         }
                         Player.STATE_ENDED -> {
+                            activeCues = emptyList()
                             val dwellMs = dwellClock.elapsedMs(SystemClock.elapsedRealtime())
                             val hold = reelsEndHold(
                                 durationMs = resolveReelDurationMs(owner.duration, currentKnownDurationSec),
@@ -653,6 +729,10 @@ fun ReelsPlayerView(
                         firstFrameReportedForActive = true
                         if (owner.isPlaying) dwellClock.start(SystemClock.elapsedRealtime())
                         currentOnRenderedFirstFrame()
+                    } else if (currentIsPreload) {
+                        // Hold decoded frame-0 without running an active playback clock during preload.
+                        owner.playWhenReady = false
+                        owner.pause()
                     }
                 }
 
@@ -669,10 +749,44 @@ fun ReelsPlayerView(
                     currentOnPlaybackRunningChanged(playing)
                 }
 
+                override fun onTracksChanged(tracks: Tracks) {
+                    if (pooledPlayer?.player !== owner) return
+                    currentOnTracksChanged(extractReelsTracksSnapshot(tracks, owner.trackSelectionParameters))
+                }
+
+                override fun onTrackSelectionParametersChanged(parameters: TrackSelectionParameters) {
+                    if (pooledPlayer?.player !== owner) return
+                    if (parameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)) {
+                        activeCues = emptyList()
+                    }
+                    currentOnTracksChanged(extractReelsTracksSnapshot(owner.currentTracks, parameters))
+                }
+
+                override fun onCues(cueGroup: CueGroup) {
+                    if (pooledPlayer?.player !== owner) return
+                    val textDisabled = owner.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+                    activeCues = if (currentIsActive && !currentInPip && !textDisabled) cueGroup.cues else emptyList()
+                }
+
                 override fun onPlayerError(error: PlaybackException) {
                     if (pooledPlayer?.player !== owner) return
+                    val activeUrl = currentVideoUrl
                     logcat(LogPriority.ERROR) {
-                        "Reels player error ${error.errorCodeName} on $videoUrl"
+                        "Reels player error ${error.errorCodeName} on $activeUrl"
+                    }
+                    if (isMalformedManifestError(error) && !manifestEvictionRetried) {
+                        manifestEvictionRetried = true
+                        val targets = (
+                            lastFailedLoadKeys +
+                                listOfNotNull(activeUrl.takeIf { it.isNotBlank() })
+                            ).toList()
+                        if (targets.isNotEmpty()) {
+                            val pos = owner.currentPosition.coerceAtLeast(0L)
+                            if (pos > 0L) restorePositionMs = pos
+                            pendingManifestEvictRetry = targets
+                            currentOnBufferingChanged(true)
+                            return
+                        }
                     }
                     val category = classifyPlaybackError(error)
                     if (category == PlaybackErrorCategory.CODEC_ERROR && !codecFallbackAttempted) {
@@ -739,6 +853,25 @@ fun ReelsPlayerView(
                     currentOnPlaybackError(error.localizedMessage ?: error.errorCodeName)
                 }
             }
+            val analyticsListener = object : AnalyticsListener {
+                override fun onLoadError(
+                    eventTime: AnalyticsListener.EventTime,
+                    loadEventInfo: LoadEventInfo,
+                    mediaLoadData: MediaLoadData,
+                    error: IOException,
+                    wasCanceled: Boolean,
+                ) {
+                    if (pooledPlayer?.player !== owner) return
+                    if (mediaLoadData.dataType != C.DATA_TYPE_MANIFEST) return
+                    val specKey = loadEventInfo.dataSpec.key?.takeIf { it.isNotBlank() }
+                        ?: loadEventInfo.dataSpec.uri.toString().takeIf { it.isNotBlank() }
+                    val resolvedUri = loadEventInfo.uri.toString().takeIf { it.isNotBlank() }
+                    val additions = listOfNotNull(specKey, resolvedUri)
+                    if (additions.isNotEmpty()) {
+                        lastFailedLoadKeys = lastFailedLoadKeys + additions
+                    }
+                }
+            }
             exoPlayer.apply {
                 repeatMode = if (currentIsAutoAdvance && !currentIsLastPage) {
                     Player.REPEAT_MODE_OFF
@@ -748,13 +881,18 @@ fun ReelsPlayerView(
                 volume = if (currentIsMuted) 0f else 1f
                 setAudioAttributes(ReelsPlayerPool.reelsAudioAttributes(), /* handleAudioFocus = */ !currentIsMuted)
                 setPlaybackSpeed(currentPlaybackSpeed)
+                trackSelectionParameters = entry.defaultTrackParameters
+                applyReelsAudioPreference(this, currentPreferredAudio, clearOverrides = true)
+                applyReelsTextPreference(this, currentPreferredSub, clearOverrides = true)
                 setMediaSource(buildMediaSource(videoUrl, cacheKey))
                 playWhenReady = false
                 addListener(listener)
+                addAnalyticsListener(analyticsListener)
                 currentSurface?.takeIf { it.isValid }?.let { setVideoSurface(it) }
                 prepare()
             }
             attachedListener = listener
+            attachedAnalyticsListener = analyticsListener
             pooledPlayer = entry
             createdForUrl = videoUrl
             createdForMediaIdentity = mediaIdentity
@@ -769,10 +907,20 @@ fun ReelsPlayerView(
             pending429Retry = 0
             autoRetryIoCount = 0
             pendingIoRetry = 0
+            manifestEvictionRetried = false
+            pendingManifestEvictRetry = null
+            lastFailedLoadKeys = emptySet()
+            hasManualAudioOverrideForMedia = false
+            hasManualTextOverrideForMedia = false
+            activeCues = emptyList()
+            currentOnTracksChanged(ReelsTracksSnapshot())
             val p = existingEntry.player
             val currentPos = p.currentPosition.coerceAtLeast(0L)
             if (currentPos > 0L) restorePositionMs = currentPos
             p.setMediaSource(buildMediaSource(videoUrl, cacheKey))
+            p.trackSelectionParameters = existingEntry.defaultTrackParameters
+            applyReelsAudioPreference(p, currentPreferredAudio, clearOverrides = true)
+            applyReelsTextPreference(p, currentPreferredSub, clearOverrides = true)
             if (restorePositionMs > 0L) p.seekTo(restorePositionMs)
             p.prepare()
             createdForUrl = videoUrl
@@ -853,27 +1001,37 @@ fun ReelsPlayerView(
         }
     }
 
-    // React to crop mode, manual zoom/pan, and video size changes.
+    // React to crop mode, manual zoom/pan (via zero-recomposition providers or fallback values),
+    // and video size changes.
     LaunchedEffect(
-        isCropMode,
+        textureViewRef,
         videoWidth,
         videoHeight,
         videoPixelRatio,
-        textureViewRef,
-        zoomScale,
-        zoomOffsetX,
-        zoomOffsetY,
+        isCropMode,
+        zoomScaleProvider,
+        zoomOffsetXProvider,
+        zoomOffsetYProvider,
     ) {
-        updateMatrix(
-            tv = textureViewRef,
-            vw = videoWidth,
-            vh = videoHeight,
-            crop = isCropMode,
-            pixelRatio = videoPixelRatio,
-            userZoom = zoomScale,
-            panX = zoomOffsetX,
-            panY = zoomOffsetY,
-        )
+        val tv = textureViewRef ?: return@LaunchedEffect
+        snapshotFlow {
+            Triple(
+                zoomScaleProvider?.invoke() ?: currentZoomScale,
+                zoomOffsetXProvider?.invoke() ?: currentZoomOffsetX,
+                zoomOffsetYProvider?.invoke() ?: currentZoomOffsetY,
+            )
+        }.collect { (scale, offsetX, offsetY) ->
+            updateMatrix(
+                tv = tv,
+                vw = videoWidth,
+                vh = videoHeight,
+                crop = isCropMode,
+                pixelRatio = videoPixelRatio,
+                userZoom = scale,
+                panX = offsetX,
+                panY = offsetY,
+            )
+        }
     }
 
     fun captureScrubFrame(tv: TextureView?, force: Boolean = false) {
@@ -885,8 +1043,6 @@ fun ReelsPlayerView(
             videoWidth = videoWidth.takeIf { it > 0 } ?: tv.width,
             videoHeight = videoHeight.takeIf { it > 0 } ?: tv.height,
         )
-        val bitmap = runCatching { tv.getBitmap(targetW, targetH) }.getOrNull() ?: return
-        lastScrubCaptureAtMs = now
         val p = pooledPlayer?.player
         val effectiveDurationMs = p?.let { resolveReelDurationMs(it.duration, currentKnownDurationSec) } ?: 0L
         val capturedFraction = if (p != null && effectiveDurationMs > 0L) {
@@ -894,7 +1050,59 @@ fun ReelsPlayerView(
         } else {
             lastRequestedScrubFraction
         }
-        callback(capturedFraction, bitmap.asImageBitmap())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (!pixelCopyInFlight.compareAndSet(false, true)) return
+            val st = tv.surfaceTexture ?: run {
+                pixelCopyInFlight.set(false)
+                return
+            }
+            val destBitmap = try {
+                Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
+            } catch (_: Throwable) {
+                pixelCopyInFlight.set(false)
+                return
+            }
+            val surface = try {
+                Surface(st)
+            } catch (_: Throwable) {
+                destBitmap.recycle()
+                pixelCopyInFlight.set(false)
+                return
+            }
+            if (!surface.isValid) {
+                runCatching { surface.release() }
+                destBitmap.recycle()
+                pixelCopyInFlight.set(false)
+                return
+            }
+            try {
+                PixelCopy.request(
+                    surface,
+                    destBitmap,
+                    { copyResult ->
+                        runCatching { surface.release() }
+                        pixelCopyInFlight.set(false)
+                        if (copyResult == PixelCopy.SUCCESS) {
+                            pixelCopyMainHandler.post {
+                                currentOnScrubFrameCaptured?.invoke(capturedFraction, destBitmap.asImageBitmap())
+                            }
+                        } else {
+                            destBitmap.recycle()
+                        }
+                    },
+                    pixelCopyHandler,
+                )
+                lastScrubCaptureAtMs = now
+            } catch (_: Throwable) {
+                runCatching { surface.release() }
+                destBitmap.recycle()
+                pixelCopyInFlight.set(false)
+            }
+        } else {
+            val bitmap = runCatching { tv.getBitmap(targetW, targetH) }.getOrNull() ?: return
+            lastScrubCaptureAtMs = now
+            callback(capturedFraction, bitmap.asImageBitmap())
+        }
     }
 
     LaunchedEffect(isScrubbing, textureViewRef) {
@@ -1039,6 +1247,88 @@ fun ReelsPlayerView(
         pendingIoRetry = 0
     }
 
+    // Corrupt/stale manifest recovery: evict poisoned SimpleCache entries off-main-thread, then retry once.
+    LaunchedEffect(pendingManifestEvictRetry, pooledPlayer) {
+        val uris = pendingManifestEvictRetry ?: return@LaunchedEffect
+        val retryPlayer = pooledPlayer?.player ?: return@LaunchedEffect
+        val appContext = context.applicationContext
+        withContext(Dispatchers.IO) {
+            val cache = getReelsVideoCache(appContext)
+            uris.forEach { key -> runCatching { cache.removeResource(key) } }
+            runCatching { networkClient.connectionPool.evictAll() }
+        }
+        if (pooledPlayer?.player !== retryPlayer) return@LaunchedEffect
+        pendingManifestEvictRetry = null
+        if (restorePositionMs > 0L) {
+            retryPlayer.seekTo(restorePositionMs)
+            restorePositionMs = 0L
+        }
+        retryPlayer.prepare()
+        retryPlayer.playWhenReady = reelsShouldRunPlayback(
+            isActive = currentIsActive,
+            isPlaying = currentIsPlaying,
+            lifecycleStarted = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || currentInPip,
+        )
+    }
+
+    // Apply per-source audio and subtitle preferences independently without wiping the sibling track's override.
+    LaunchedEffect(preferredAudioLanguage, pooledPlayer) {
+        val entry = pooledPlayer ?: return@LaunchedEffect
+        applyReelsAudioPreference(
+            player = entry.player,
+            audioPref = preferredAudioLanguage,
+            clearOverrides = false,
+            preserveManualOverrideIfAuto = hasManualAudioOverrideForMedia,
+        )
+    }
+
+    LaunchedEffect(preferredSubtitleMode, pooledPlayer) {
+        val entry = pooledPlayer ?: return@LaunchedEffect
+        if (preferredSubtitleMode == SourcePreferences.REELS_TRACK_OFF) {
+            activeCues = emptyList()
+        }
+        applyReelsTextPreference(
+            player = entry.player,
+            textPref = preferredSubtitleMode,
+            clearOverrides = false,
+            preserveManualOverrideIfAuto = hasManualTextOverrideForMedia,
+        )
+    }
+
+    // Execute explicit track selection overrides issued from track dialogs and consume command immediately.
+    LaunchedEffect(trackSelectionCommand?.version, pooledPlayer, videoUrl) {
+        val command = trackSelectionCommand ?: return@LaunchedEffect
+        val entry = pooledPlayer ?: run {
+            if (videoUrl.isBlank()) {
+                currentOnTrackCommandConsumed(command.version)
+            }
+            return@LaunchedEffect
+        }
+        when (command) {
+            is ReelsTrackSelectionCommand.SelectAudioTrack -> hasManualAudioOverrideForMedia = true
+            is ReelsTrackSelectionCommand.SelectAudioAuto -> hasManualAudioOverrideForMedia = false
+            is ReelsTrackSelectionCommand.SelectTextTrack -> hasManualTextOverrideForMedia = true
+            is ReelsTrackSelectionCommand.SelectTextAuto -> hasManualTextOverrideForMedia = false
+            is ReelsTrackSelectionCommand.DisableText -> {
+                hasManualTextOverrideForMedia = false
+                activeCues = emptyList()
+            }
+        }
+        applyReelsTrackCommand(entry.player, command)
+        currentOnTrackCommandConsumed(command.version)
+    }
+
+    // Hydrate current cues when becoming active/returning from PiP; clear when inactive, in PiP, or text disabled.
+    LaunchedEffect(isActive, isInPictureInPicture, pooledPlayer) {
+        val p = pooledPlayer?.player
+        if (!isActive || isInPictureInPicture) {
+            activeCues = emptyList()
+        } else if (p != null) {
+            val textDisabled = p.trackSelectionParameters.disabledTrackTypes.contains(C.TRACK_TYPE_TEXT)
+            activeCues = if (textDisabled) emptyList() else p.currentCues.cues
+        }
+    }
+
     // React to play / pause / lifecycle changes — ALWAYS gated by lifecycleStarted / PiP!
     LaunchedEffect(isPlaying, isActive, isLifecycleStarted, isInPictureInPicture, player) {
         player?.let { p ->
@@ -1124,10 +1414,18 @@ fun ReelsPlayerView(
                 } else if (pos > 0L) {
                     restorePositionMs = pos
                 }
-                ReelsPlayerPool.release(entry, attachedListener)
+                ReelsPlayerPool.release(entry, attachedListener, attachedAnalyticsListener)
             }
             pooledPlayer = null
             attachedListener = null
+            attachedAnalyticsListener = null
+            pendingManifestEvictRetry = null
+            manifestEvictionRetried = false
+            lastFailedLoadKeys = emptySet()
+            hasManualAudioOverrideForMedia = false
+            hasManualTextOverrideForMedia = false
+            activeCues = emptyList()
+            currentOnTracksChanged(ReelsTracksSnapshot())
         }
     }
 
@@ -1245,9 +1543,9 @@ fun ReelsPlayerView(
                         vh = videoHeight,
                         crop = isCropMode,
                         pixelRatio = videoPixelRatio,
-                        userZoom = zoomScale,
-                        panX = zoomOffsetX,
-                        panY = zoomOffsetY,
+                        userZoom = zoomScaleProvider?.invoke() ?: zoomScale,
+                        panX = zoomOffsetXProvider?.invoke() ?: zoomOffsetX,
+                        panY = zoomOffsetYProvider?.invoke() ?: zoomOffsetY,
                     )
                 },
                 modifier = Modifier
@@ -1278,6 +1576,16 @@ fun ReelsPlayerView(
                 contentDescription = null,
                 contentScale = if (isCropMode) ContentScale.Crop else ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
+            )
+        }
+
+        // 4. Spatial Subtitle Overlay (independent of TextureView crop/zoom transform and HUD animation)
+        if (isActive && !isInPictureInPicture && !isMediaUnplayable && activeCues.isNotEmpty()) {
+            ReelsSubtitleOverlay(
+                cues = activeCues,
+                isLandscape = isLandscape,
+                bottomPadding = subtitleBottomPadding,
+                endPadding = subtitleEndPadding,
             )
         }
     }
@@ -1674,33 +1982,50 @@ private suspend fun prewarmHlsHead(
     isCancelled: () -> Boolean,
 ) {
     if (isCancelled()) return
-    // 1. Warm the master/media manifest URL into SimpleCache (URL-derived key matches ExoPlayer HLS).
-    prewarmUrlBytes(
+    // 1. Warm & validate the master/media manifest via a single non-Range GZIP-allowed fetch.
+    val (resolvedRootUri, manifestText) = prewarmManifestToCache(
         appContext = appContext,
         url = manifestUrl,
-        cacheKey = null,
         headers = headers,
-        maxBytes = 128L * 1024L,
         isCancelled = isCancelled,
-    )
+    ) ?: return
     if (isCancelled()) return
-    // 2. Resolve media playlist + first segment and prewarm them into SimpleCache.
-    val playlist = runCatching {
-        ReelsHlsDownloader.resolveMediaPlaylist(prewarmNetworkClient, manifestUrl, headers)
-    }.getOrNull() ?: return
-    if (isCancelled()) return
-    if (playlist.mediaPlaylistUrl != manifestUrl) {
-        prewarmUrlBytes(
-            appContext = appContext,
-            url = playlist.mediaPlaylistUrl,
-            cacheKey = null,
-            headers = headers,
-            maxBytes = 128L * 1024L,
-            isCancelled = isCancelled,
+    // 2. Parse using the final post-redirect URI, warm child media playlist if Master, then warm init/first segment.
+    val parsedRoot = ReelsHlsDownloader.parsePlaylist(resolvedRootUri, manifestText)
+    val mediaPlaylist = when (parsedRoot) {
+        ReelsHlsDownloader.ParsedPlaylist.Unsupported -> return
+        is ReelsHlsDownloader.ParsedPlaylist.Media -> ReelsHlsDownloader.ResolvedMediaPlaylist(
+            mediaPlaylistUrl = resolvedRootUri,
+            initSegmentUrl = parsedRoot.initSegmentUrl,
+            segmentUrls = parsedRoot.segmentUrls,
+            isFmp4 = parsedRoot.isFmp4,
         )
+        is ReelsHlsDownloader.ParsedPlaylist.Master -> {
+            val variantUrl = parsedRoot.bestVariantUrl
+            if (isCancelled()) return
+            val (resolvedVariantUri, variantText) = if (variantUrl == manifestUrl || variantUrl == resolvedRootUri) {
+                resolvedRootUri to manifestText
+            } else {
+                prewarmManifestToCache(
+                    appContext = appContext,
+                    url = variantUrl,
+                    headers = headers,
+                    isCancelled = isCancelled,
+                ) ?: return
+            }
+            when (val variantParsed = ReelsHlsDownloader.parsePlaylist(resolvedVariantUri, variantText)) {
+                is ReelsHlsDownloader.ParsedPlaylist.Media -> ReelsHlsDownloader.ResolvedMediaPlaylist(
+                    mediaPlaylistUrl = resolvedVariantUri,
+                    initSegmentUrl = variantParsed.initSegmentUrl,
+                    segmentUrls = variantParsed.segmentUrls,
+                    isFmp4 = variantParsed.isFmp4,
+                )
+                else -> return
+            }
+        }
     }
     if (isCancelled()) return
-    playlist.initSegmentUrl?.let { initUrl ->
+    mediaPlaylist.initSegmentUrl?.let { initUrl ->
         prewarmUrlBytes(
             appContext = appContext,
             url = initUrl,
@@ -1711,7 +2036,7 @@ private suspend fun prewarmHlsHead(
         )
     }
     if (isCancelled()) return
-    playlist.segmentUrls.firstOrNull()?.let { firstSegUrl ->
+    mediaPlaylist.segmentUrls.firstOrNull()?.let { firstSegUrl ->
         prewarmUrlBytes(
             appContext = appContext,
             url = firstSegUrl,
@@ -1721,6 +2046,200 @@ private suspend fun prewarmHlsHead(
             isCancelled = isCancelled,
         )
     }
+}
+
+@OptIn(UnstableApi::class)
+private suspend fun prewarmManifestToCache(
+    appContext: android.content.Context,
+    url: String,
+    headers: Map<String, String>,
+    isCancelled: () -> Boolean,
+): Pair<String, String>? {
+    currentCoroutineContext().ensureActive()
+    if (isCancelled()) return null
+    val cache = getReelsVideoCache(appContext)
+    readValidatedManifestFromCache(cache, url, isCancelled)?.let { return it }
+
+    if (isCancelled()) return null
+
+    // Fetch & validate completely in memory via OkHttpDataSource BEFORE touching SimpleCache, so an
+    // aborted swipe never writes a partial span or collides with an active ExoPlayer cache write.
+    val upstream = DefaultDataSource.Factory(
+        appContext,
+        OkHttpDataSource.Factory(prewarmNetworkClient)
+            .setDefaultRequestProperties(headers),
+    ).createDataSource()
+    val spec = DataSpec.Builder()
+        .setUri(url)
+        .setFlags(DataSpec.FLAG_ALLOW_GZIP)
+        .build()
+
+    val out = ByteArrayOutputStream(16 * 1024)
+    val fetched: Pair<String, ByteArray>? = try {
+        upstream.open(spec)
+        val buffer = ByteArray(16 * 1024)
+        var result: Pair<String, ByteArray>? = null
+        while (!isCancelled()) {
+            currentCoroutineContext().ensureActive()
+            val read = upstream.read(buffer, 0, buffer.size)
+            if (read == C.RESULT_END_OF_INPUT) {
+                val bytes = out.toByteArray()
+                if (isValidHlsManifestBytes(bytes)) {
+                    val resolvedUri = upstream.uri?.toString()?.takeIf { it.isNotBlank() } ?: url
+                    result = resolvedUri to bytes
+                }
+                break
+            }
+            if (read > 0) {
+                if (out.size() + read > MAX_PREWARM_MANIFEST_BYTES) break
+                out.write(buffer, 0, read)
+            }
+        }
+        result
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    } finally {
+        runCatching { upstream.close() }
+    }
+
+    val (resolvedUri, manifestBytes) = fetched ?: return null
+    if (isCancelled()) return null
+    currentCoroutineContext().ensureActive()
+
+    commitValidatedManifestToCache(
+        cache = cache,
+        url = url,
+        resolvedUri = resolvedUri,
+        manifestBytes = manifestBytes,
+    )
+    return resolvedUri to manifestBytes.toString(Charsets.UTF_8)
+}
+
+@OptIn(UnstableApi::class)
+internal suspend fun readValidatedManifestFromCache(
+    cache: Cache,
+    url: String,
+    isCancelled: () -> Boolean = { false },
+): Pair<String, String>? {
+    val metadata = cache.getContentMetadata(url)
+    val cachedLength = ContentMetadata.getContentLength(metadata)
+    if (cachedLength <= 0L || cachedLength > MAX_PREWARM_MANIFEST_BYTES || !cache.isCached(url, 0L, cachedLength)) {
+        return null
+    }
+    val readCached = ByteArrayOutputStream(cachedLength.toInt().coerceAtLeast(1024))
+    val cacheReadSource = CacheDataSource.Factory()
+        .setCache(cache)
+        .setUpstreamDataSourceFactory(null)
+        .setFlags(CacheDataSource.FLAG_BLOCK_ON_CACHE)
+        .createDataSource()
+    val cacheSpec = DataSpec.Builder()
+        .setUri(url)
+        .setKey(url)
+        .setPosition(0L)
+        .setLength(cachedLength)
+        .build()
+    var abortedCacheRead = false
+    val cacheValid = try {
+        cacheReadSource.open(cacheSpec)
+        val buf = ByteArray(16 * 1024)
+        while (true) {
+            if (isCancelled()) {
+                abortedCacheRead = true
+                break
+            }
+            currentCoroutineContext().ensureActive()
+            val n = cacheReadSource.read(buf, 0, buf.size)
+            if (n == C.RESULT_END_OF_INPUT) break
+            if (n > 0) readCached.write(buf, 0, n)
+        }
+        if (abortedCacheRead) {
+            false
+        } else {
+            isValidHlsManifestBytes(readCached.toByteArray())
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        false
+    } finally {
+        runCatching { cacheReadSource.close() }
+    }
+    if (abortedCacheRead || isCancelled()) return null
+    if (cacheValid) {
+        val resolvedUri = ContentMetadata.getRedirectedUri(metadata)?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?: url
+        return resolvedUri to readCached.toByteArray().toString(Charsets.UTF_8)
+    }
+    // Only evict if the completed cached manifest failed validation.
+    runCatching { cache.removeResource(url) }
+    return null
+}
+
+@OptIn(UnstableApi::class)
+internal fun commitValidatedManifestToCache(
+    cache: Cache,
+    url: String,
+    resolvedUri: String,
+    manifestBytes: ByteArray,
+): Boolean {
+    val len = manifestBytes.size.toLong()
+    if (len <= 0L || len > MAX_PREWARM_MANIFEST_BYTES || !isValidHlsManifestBytes(manifestBytes)) {
+        return false
+    }
+    val span = try {
+        cache.startReadWriteNonBlocking(url, 0L, len)
+    } catch (_: Exception) {
+        return false
+    } ?: return false
+    if (span.isCached) {
+        // Already cached (or partially cached); never releaseHoleSpan on a cached span or evict concurrently.
+        return false
+    }
+    if (span.length != C.LENGTH_UNSET.toLong() && span.length < len) {
+        // A partial span exists at a later offset; release our hole span instead of hitting startFile ISE.
+        runCatching { cache.releaseHoleSpan(span) }
+        return false
+    }
+    val sink = CacheDataSink(cache, CacheDataSink.DEFAULT_FRAGMENT_SIZE)
+    val writeSpec = DataSpec.Builder()
+        .setUri(url)
+        .setKey(url)
+        .setPosition(0L)
+        .setLength(len)
+        .build()
+    var sinkClosed = false
+    var committed = false
+    try {
+        sink.open(writeSpec)
+        sink.write(manifestBytes, 0, manifestBytes.size)
+        // CacheDataSink commits the backing file inside close(); keep inside try so IO errors aren't swallowed.
+        sink.close()
+        sinkClosed = true
+        val mutations = ContentMetadataMutations()
+        ContentMetadataMutations.setContentLength(mutations, len)
+        if (resolvedUri != url) {
+            ContentMetadataMutations.setRedirectedUri(mutations, Uri.parse(resolvedUri))
+        }
+        cache.applyContentMetadataMutations(url, mutations)
+        committed = true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        committed = false
+    } finally {
+        if (!sinkClosed) {
+            runCatching { sink.close() }
+        }
+        if (!committed) {
+            // Remove any failed partial fragment while still holding the hole span lock.
+            runCatching { cache.removeResource(url) }
+        }
+        runCatching { cache.releaseHoleSpan(span) }
+    }
+    return committed
 }
 
 @OptIn(UnstableApi::class)
@@ -1758,12 +2277,16 @@ private suspend fun prewarmUrlBytes(
             currentCoroutineContext().ensureActive()
             if (dataSource.read(buffer, 0, buffer.size) == C.RESULT_END_OF_INPUT) break
         }
+    } catch (e: CancellationException) {
+        throw e
     } catch (_: Exception) {
         // Prewarm is best-effort; a failed chunk is simply a cache miss later.
     } finally {
         runCatching { dataSource.close() }
     }
 }
+
+private const val MAX_PREWARM_MANIFEST_BYTES = 2 * 1024 * 1024
 
 private val prewarmNetworkClient: OkHttpClient by lazy {
     val prewarmDispatcher = Dispatcher().apply {
@@ -1810,7 +2333,19 @@ internal fun calculateReelTextureScale(
     }
 }
 
-private const val SCRUB_FRAME_CAPTURE_INTERVAL_MS = 65L
+private val pixelCopyHandlerThread: HandlerThread by lazy {
+    HandlerThread("ReelsPixelCopy", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }
+}
+
+private val pixelCopyHandler: Handler by lazy {
+    Handler(pixelCopyHandlerThread.looper)
+}
+
+private val pixelCopyMainHandler: Handler by lazy {
+    Handler(Looper.getMainLooper())
+}
+
+private const val SCRUB_FRAME_CAPTURE_INTERVAL_MS = 180L
 private const val ACTIVE_PROGRESS_POLL_MS = 33L
 private const val PAUSED_PROGRESS_POLL_MS = 250L
 private const val STILL_PROGRESS_POLL_MS = 50L

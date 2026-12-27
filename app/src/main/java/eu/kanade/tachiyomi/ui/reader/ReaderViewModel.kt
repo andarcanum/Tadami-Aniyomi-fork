@@ -51,6 +51,7 @@ import eu.kanade.tachiyomi.ui.reader.setting.isLikelyWebtoonFromPageDimensions
 import eu.kanade.tachiyomi.ui.reader.setting.recommendReadingModeForMangaFormat
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPagePrewarmer
 import eu.kanade.tachiyomi.ui.reader.viewer.Viewer
+import eu.kanade.tachiyomi.ui.reader.viewer.autoscroll.AutoScrollControlLogic
 import eu.kanade.tachiyomi.ui.reader.viewer.webtoon.WebtoonViewer
 import eu.kanade.tachiyomi.util.chapter.filterDownloadedChapters
 import eu.kanade.tachiyomi.util.chapter.removeDuplicates
@@ -198,6 +199,9 @@ class ReaderViewModel @JvmOverloads constructor(
         },
         isPageAlreadyBound = { page ->
             state.value.viewer?.isPageAttached(page) == true
+        },
+        shouldAnalyzeColor = {
+            eu.kanade.tachiyomi.ui.reader.viewer.ReaderRenderEffects.currentConfig.shouldAnalyzePages
         },
     )
     private var foregroundIncognitoJob: Job? = null
@@ -1235,6 +1239,18 @@ class ReaderViewModel @JvmOverloads constructor(
         }
 
         runCatching {
+            val winterUiPrefs = Injekt.get<eu.kanade.domain.ui.UiPreferences>()
+            eu.kanade.presentation.seasonal.winter.recordWinterNightReadingIfNeeded(winterUiPrefs)
+            val mangaTitle = currentManga.title
+            if (mangaTitle.isNotBlank()) {
+                eu.kanade.presentation.seasonal.winter.recordWinterTriptychSlotIfNeeded(
+                    uiPreferences = winterUiPrefs,
+                    slot = eu.kanade.presentation.seasonal.winter.WinterMediaSlot.MANGA,
+                    title = mangaTitle,
+                )
+            }
+        }
+        runCatching {
             if (eu.kanade.domain.easteregg.aurora.AuroraNight.isVeilThin()) {
                 val manager = Injekt.get<eu.kanade.domain.easteregg.aurora.AuroraHeartManager>()
                 manager.registerNightAction()
@@ -1513,6 +1529,9 @@ class ReaderViewModel @JvmOverloads constructor(
             source.getChapterUrl(sChapter)
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
+            null
+        } catch (e: LinkageError) {
+            logcat(LogPriority.ERROR, e) { "Incompatible extension in getChapterUrl(${source.name})" }
             null
         }
     }
@@ -2272,14 +2291,14 @@ internal fun prepareAdjacentChapterSwitch(
 private const val WEBTOON_PROGRESS_SAVE_DEBOUNCE_MILLIS = 350L
 
 internal fun resolveInitialAutoScrollSpeed(readerPreferences: ReaderPreferences): Int {
-    return readerPreferences.autoScrollSpeed().get().coerceIn(1, 100)
+    return AutoScrollControlLogic.clampSpeed(readerPreferences.autoScrollSpeed().get())
 }
 
 internal fun persistAutoScrollSpeed(
     readerPreferences: ReaderPreferences,
     speed: Int,
 ): Int {
-    val clampedSpeed = speed.coerceIn(1, 100)
+    val clampedSpeed = AutoScrollControlLogic.clampSpeed(speed)
     readerPreferences.autoScrollSpeed().set(clampedSpeed)
     return clampedSpeed
 }

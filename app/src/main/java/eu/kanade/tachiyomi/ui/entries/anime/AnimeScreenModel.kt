@@ -39,6 +39,7 @@ import eu.kanade.domain.track.model.AutoTrackState
 import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.presentation.entries.DownloadAction
 import eu.kanade.presentation.entries.anime.components.EpisodeDownloadAction
+import eu.kanade.presentation.series.anime.resolveAnimeResumeEpisode
 import eu.kanade.presentation.util.TargetChapterCalculator
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
@@ -179,6 +180,7 @@ class AnimeScreenModel(
     private val addTracks: AddAnimeTracks = Injekt.get(),
     private val setAnimeCategories: SetAnimeCategories = Injekt.get(),
     private val animeRepository: AnimeRepository = Injekt.get(),
+    private val animeHistoryRepository: tachiyomi.domain.history.anime.repository.AnimeHistoryRepository = Injekt.get(),
     private val getEpisodesByAnimeId: GetEpisodesByAnimeId = Injekt.get(),
     private val filterEpisodesForDownload: FilterEpisodesForDownload = Injekt.get(),
     internal val setAnimeViewerFlags: SetAnimeViewerFlags = Injekt.get(),
@@ -636,6 +638,10 @@ class AnimeScreenModel(
                         previousAnime.initialized != anime.initialized ||
                         previousAnime.author != anime.author ||
                         previousAnime.genre != anime.genre
+                    val resumeEpisodeId = animeHistoryRepository.getHistoryByAnimeId(animeId)
+                        .filter { (it.seenAt?.time ?: 0L) > 0L }
+                        .maxByOrNull { it.seenAt?.time ?: 0L }
+                        ?.episodeId
 
                     updateSuccessState { current ->
                         val mappedEpisodes = mapEpisodesPreservingDownloadState(
@@ -657,6 +663,7 @@ class AnimeScreenModel(
                             anime = anime,
                             episodes = mappedEpisodes,
                             seasons = seasons.toAnimeSeasonItems(),
+                            resumeEpisodeId = resumeEpisodeId,
                             episodeSourcePreview = null, // real persisted data arrived, clear preview
                         )
                     }
@@ -952,6 +959,7 @@ class AnimeScreenModel(
                 )
             }
         } catch (e: Throwable) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             // Ignore early hints "errors" that aren't handled by OkHttp
             if (e is HttpException && e.code == 103) return
 
@@ -1318,6 +1326,7 @@ class AnimeScreenModel(
                 updateEpisodesFromSource(state.anime, state.source, manualFetch)
             }
         } catch (e: Throwable) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             val message = if (e is NoEpisodesException) {
                 context.stringResource(AYMR.strings.no_episodes_error)
             } else {
@@ -1408,6 +1417,7 @@ class AnimeScreenModel(
             try {
                 fetchEpisodePreviews.await(anime, getEpisodesByAnimeId.await(anime.id))
             } catch (e: Exception) {
+                if (e is kotlin.coroutines.cancellation.CancellationException) throw e
                 logcat(LogPriority.WARN, e) { "Episode preview enrichment failed" }
             }
         }
@@ -1442,6 +1452,7 @@ class AnimeScreenModel(
                 }
             }
         } catch (e: Throwable) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             val message = if (e is NoSeasonsException) {
                 context.stringResource(AYMR.strings.no_seasons_error)
             } else {
@@ -1484,6 +1495,7 @@ class AnimeScreenModel(
                 try {
                     updateEpisodesFromSource(s, state.source, manualFetch)
                 } catch (e: Throwable) {
+                    if (e is kotlin.coroutines.cancellation.CancellationException) throw e
                     logcat(LogPriority.ERROR, e)
                 }
             }
@@ -1550,11 +1562,38 @@ class AnimeScreenModel(
     }
 
     suspend fun getNextUnseenEpisode(anime: Anime): Episode? {
-        return getEpisodesByAnimeId.await(anime.id).getNextUnseen(
-            anime = anime,
-            downloadManager = downloadManager,
-            downloadedOnly = basePreferences.downloadedOnly().get(),
-        )
+        val episodes = getEpisodesByAnimeId.await(anime.id)
+        val filteredEpisodes = if (basePreferences.downloadedOnly().get()) {
+            episodes.filter { ep ->
+                downloadManager.isEpisodeDownloaded(
+                    episodeName = ep.name,
+                    episodeScanlator = ep.scanlator,
+                    animeTitle = anime.title,
+                    sourceId = anime.source,
+                )
+            }
+        } else {
+            episodes
+        }
+        val historyEpisodeId = animeHistoryRepository.getHistoryByAnimeId(anime.id)
+            .filter { (it.seenAt?.time ?: 0L) > 0L }
+            .maxByOrNull { it.seenAt?.time ?: 0L }
+            ?.episodeId
+        return resolveAnimeResumeEpisode(filteredEpisodes, historyEpisodeId)
+    }
+
+    suspend fun getContinueEpisode(): Episode? = withIOContext {
+        val successState = successState ?: return@withIOContext null
+        val episodes = if (successState.downloadedOnly) {
+            successState.episodes.filter { it.isDownloaded }.map { it.episode }
+        } else {
+            successState.episodes.map { it.episode }
+        }
+        val historyEpisodeId = animeHistoryRepository.getHistoryByAnimeId(animeId)
+            .filter { (it.seenAt?.time ?: 0L) > 0L }
+            .maxByOrNull { it.seenAt?.time ?: 0L }
+            ?.episodeId
+        resolveAnimeResumeEpisode(episodes, historyEpisodeId)
     }
 
     /**
@@ -1826,7 +1865,6 @@ class AnimeScreenModel(
                             it.copy(deletionProgress = State.Success.EpisodeDeletionProgress(done, total))
                         }
                     }
-                    updateSuccessState { it.copy(deletionProgress = null) }
                     runCatching {
                         snackbarHostState.showSnackbar(
                             message = context.stringResource(AYMR.strings.anime_delete_downloaded_done, deleted),
@@ -1834,8 +1872,10 @@ class AnimeScreenModel(
                     }
                 }
             } catch (e: Throwable) {
-                updateSuccessState { it.copy(deletionProgress = null) }
+                if (e is kotlin.coroutines.cancellation.CancellationException) throw e
                 logcat(LogPriority.ERROR, e)
+            } finally {
+                updateSuccessState { it.copy(deletionProgress = null) }
             }
         }
     }
@@ -2483,6 +2523,7 @@ class AnimeScreenModel(
                 it.copy(isMetadataLoading = false)
             }
         } catch (e: Exception) {
+            if (e is kotlin.coroutines.cancellation.CancellationException) throw e
             logcat(LogPriority.ERROR, e) { "Failed to load anime metadata for anime $animeId" }
 
             // Check if error is "Not authenticated"
@@ -2604,6 +2645,7 @@ class AnimeScreenModel(
             val source: AnimeSource,
             val isFromSource: Boolean,
             val episodes: List<EpisodeList.Item>,
+            val resumeEpisodeId: Long? = null,
             val seasons: List<AnimeSeasonItem>,
             val downloadedOnly: Boolean = false,
             val newEpisodeIds: Set<Long> = emptySet(),

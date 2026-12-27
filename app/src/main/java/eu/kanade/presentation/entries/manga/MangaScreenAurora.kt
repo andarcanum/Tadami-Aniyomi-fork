@@ -115,11 +115,14 @@ import eu.kanade.presentation.entries.resolveTitleListFastScrollSpec
 import eu.kanade.presentation.entries.shouldShowTitleFastScrollFloatingActionButton
 import eu.kanade.presentation.entries.shouldShowTitleFastScrollOverlayChrome
 import eu.kanade.presentation.entries.translation.rememberAuroraEntryTranslation
+import eu.kanade.presentation.series.manga.resolveMangaResumeChapter
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.AuroraDeviceClass
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.resolveAuroraAdaptiveSpec
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
+import eu.kanade.presentation.util.formatRecognizedChapterNumberOrNull
 import eu.kanade.tachiyomi.data.download.manga.model.MangaDownload
 import eu.kanade.tachiyomi.source.manga.getNameForMangaInfo
 import eu.kanade.tachiyomi.source.model.SManga
@@ -316,8 +319,18 @@ fun MangaScreenAuroraImpl(
             context = context,
         )
     }
-    val nextChapterNum = remember(detailsSnapshot.progress) {
-        detailsSnapshot.progress?.currentChapterIndex?.let { it + 1 }
+    val allChapterModels = remember(state.chapters) {
+        state.chapters.map { it.chapter }
+    }
+    val hasReadingProgress = remember(allChapterModels, state.resumeChapterId) {
+        allChapterModels.any { it.read || it.lastPageRead > 0L } || state.resumeChapterId != null
+    }
+    val continueTargetChapter = remember(manga, allChapterModels, state.resumeChapterId) {
+        resolveMangaResumeChapter(
+            manga = manga,
+            chapters = allChapterModels,
+            fromChapterId = state.resumeChapterId,
+        )
     }
     // Keepsake «finished» stamp: live predicate (a completed story whose list is fully
     // read), keepsake date from the persisted first completion.
@@ -329,12 +342,12 @@ fun MangaScreenAuroraImpl(
         manga.completedAt?.let { DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it)) }
     }
     val mangaActionResumeText = stringResource(MR.strings.action_resume)
-    val mangaHeroTargetChText = nextChapterNum?.takeIf { it > 0 }?.let {
+    val mangaHeroTargetChText = formatRecognizedChapterNumberOrNull(continueTargetChapter?.chapterNumber)?.let {
         stringResource(MR.strings.aurora_hero_cta_chapter, it)
     }
     val mangaHeroActionLabel =
-        remember(detailsSnapshot.progress?.hasProgress, mangaHeroTargetChText, mangaActionResumeText) {
-            if (detailsSnapshot.progress?.hasProgress == true && mangaHeroTargetChText != null) {
+        remember(hasReadingProgress, mangaHeroTargetChText, mangaActionResumeText) {
+            if (hasReadingProgress && mangaHeroTargetChText != null) {
                 "$mangaActionResumeText • $mangaHeroTargetChText"
             } else {
                 null
@@ -611,7 +624,7 @@ fun MangaScreenAuroraImpl(
                                         detailsSnapshot = detailsSnapshot,
                                         note = manga.notes,
                                         onEditNotesClicked = onEditNotesClicked,
-                                        hasProgress = detailsSnapshot.progress?.hasProgress == true,
+                                        hasProgress = hasReadingProgress,
                                         onContinueReading = onContinueReading,
                                         onGenreClick = onGenreClick,
                                         onGenreLongClick = { genre ->
@@ -690,7 +703,7 @@ fun MangaScreenAuroraImpl(
                                         translation = auroraEntryTranslation,
                                         note = manga.notes,
                                         onEditNotesClicked = onEditNotesClicked,
-                                        hasProgress = detailsSnapshot.progress?.hasProgress == true,
+                                        hasProgress = hasReadingProgress,
                                         onContinueReading = onContinueReading,
                                         onCoverClicked = onCoverClicked,
                                         onCopyTitle = onTitleCopy,
@@ -1106,7 +1119,7 @@ fun MangaScreenAuroraImpl(
                                     translation = auroraEntryTranslation,
                                     note = manga.notes,
                                     onEditNotesClicked = onEditNotesClicked,
-                                    hasProgress = detailsSnapshot.progress?.hasProgress == true,
+                                    hasProgress = hasReadingProgress,
                                     onContinueReading = onContinueReading,
                                     onCoverClicked = onCoverClicked,
                                     onCopyTitle = onTitleCopy,
@@ -1442,7 +1455,7 @@ fun MangaScreenAuroraImpl(
                             detailsSnapshot = detailsSnapshot,
                             note = manga.notes,
                             onEditNotesClicked = onEditNotesClicked,
-                            hasProgress = detailsSnapshot.progress?.hasProgress == true,
+                            hasProgress = hasReadingProgress,
                             onContinueReading = onContinueReading,
                             onGenreClick = onGenreClick,
                             onGenreLongClick = { genre ->
@@ -1542,7 +1555,7 @@ fun MangaScreenAuroraImpl(
                     onClick = onFilterButtonClicked,
                     icon = Icons.Default.FilterList,
                     contentDescription = null,
-                    iconTint = if (state.filterActive) colors.accent else colors.accent.copy(alpha = 0.7f),
+                    isActive = state.filterActive,
                     hazeState = hazeState,
                     scrollProgress = topBarScrollProgress,
                     isPosterMode = isPosterMode,
@@ -1915,13 +1928,18 @@ private fun AuroraActionButton(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     iconTint: Color? = null,
+    isActive: Boolean = false,
     hazeState: HazeState? = null,
     scrollProgress: Float = 0f,
     isPosterMode: Boolean = false,
 ) {
     val colors = AuroraTheme.colors
     val appHaptics = LocalAppHaptics.current
-    val tint = iconTint ?: colors.accent.copy(alpha = 0.95f)
+    val tint = resolveAuroraHeaderIconTint(
+        colors = colors,
+        isActive = isActive,
+        inactiveTint = iconTint ?: colors.accent.copy(alpha = 0.95f),
+    )
 
     Box(
         modifier = modifier
@@ -1930,6 +1948,7 @@ private fun AuroraActionButton(
                 hazeState = hazeState,
                 scrollProgress = scrollProgress,
                 isPosterMode = isPosterMode,
+                isActive = isActive,
             )
             .size(44.dp)
             .clickable(onClick = {

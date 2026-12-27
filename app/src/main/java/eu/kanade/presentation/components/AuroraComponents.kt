@@ -1,9 +1,15 @@
 package eu.kanade.presentation.components
 
 import android.animation.ValueAnimator
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -33,6 +39,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -73,13 +80,27 @@ fun AuroraAmbientBackground(
 ) {
     val colors = AuroraTheme.colors
     val lifecycleOwner = LocalLifecycleOwner.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val powerManager =
+        remember(context) {
+            context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        }
+
     var isLifecycleResumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
+    var isPowerSaveMode by remember(powerManager) {
+        mutableStateOf(powerManager?.isPowerSaveMode == true)
+    }
+    var systemAnimationsEnabled by remember {
+        mutableStateOf(ValueAnimator.areAnimatorsEnabled())
+    }
 
-    DisposableEffect(lifecycleOwner.lifecycle) {
+    DisposableEffect(lifecycleOwner.lifecycle, powerManager) {
         val observer = LifecycleEventObserver { _, _ ->
             isLifecycleResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            isPowerSaveMode = powerManager?.isPowerSaveMode == true
+            systemAnimationsEnabled = ValueAnimator.areAnimatorsEnabled()
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
@@ -87,17 +108,27 @@ fun AuroraAmbientBackground(
         }
     }
 
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val powerManager =
-        remember(context) {
-            context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+    DisposableEffect(context, powerManager) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                isPowerSaveMode = powerManager?.isPowerSaveMode == true
+            }
         }
-    val isPowerSaveMode = powerManager?.isPowerSaveMode == true
+        ContextCompat.registerReceiver(
+            context,
+            receiver,
+            IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
 
     val shouldAnimate = shouldAnimateAuroraBackground(
         userEnabled = enabled && !colors.isEInk && !isPowerSaveMode,
         isLifecycleResumed = isLifecycleResumed,
-        systemAnimationsEnabled = ValueAnimator.areAnimatorsEnabled(),
+        systemAnimationsEnabled = systemAnimationsEnabled,
     )
 
     Box(
@@ -521,20 +552,36 @@ internal fun resolveAuroraSpecialBackgroundDispatchKey(
     }
 }
 
+internal const val AURORA_SPECIAL_BG_MAX_STEP_MS = 250L
+
+internal fun advanceAuroraClockMillis(
+    currentElapsedMillis: Long,
+    previousUptimeMillis: Long,
+    nowUptimeMillis: Long,
+    maxStepMillis: Long = AURORA_SPECIAL_BG_MAX_STEP_MS,
+): Long = currentElapsedMillis + (nowUptimeMillis - previousUptimeMillis).coerceIn(0L, maxStepMillis.coerceAtLeast(0L))
+
 internal fun resolveAuroraSpecialElapsedSeconds(
     timeMillis: Long,
     animate: Boolean,
     staticFallbackSeconds: Float = 0f,
-): Float = if (animate) timeMillis / 1000f else staticFallbackSeconds
+): Float = if (animate) (timeMillis / 1000.0).toFloat() else staticFallbackSeconds
 
 @Composable
 private fun rememberAuroraSpecialClockState(animate: Boolean): LongState {
-    val timeMillisState = remember { mutableLongStateOf(android.os.SystemClock.uptimeMillis()) }
+    val timeMillisState = remember { mutableLongStateOf(0L) }
     LaunchedEffect(animate) {
         if (!animate) return@LaunchedEffect
+        var lastUptimeMillis = SystemClock.uptimeMillis()
         while (true) {
-            timeMillisState.longValue = android.os.SystemClock.uptimeMillis()
             kotlinx.coroutines.delay(AURORA_SPECIAL_BG_FRAME_INTERVAL_MS)
+            val nowUptimeMillis = SystemClock.uptimeMillis()
+            timeMillisState.longValue = advanceAuroraClockMillis(
+                currentElapsedMillis = timeMillisState.longValue,
+                previousUptimeMillis = lastUptimeMillis,
+                nowUptimeMillis = nowUptimeMillis,
+            )
+            lastUptimeMillis = nowUptimeMillis
         }
     }
     return timeMillisState
@@ -666,7 +713,10 @@ private fun AuroraPetalStormBackground(
         }
     }
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val elapsedSeconds = timeMillisState.longValue / 1000f
+        val elapsedSeconds = resolveAuroraSpecialElapsedSeconds(
+            timeMillis = timeMillisState.longValue,
+            animate = animate,
+        )
         val petalColor = if (colors.isDark) {
             Color(0xFFFFA7C8)
         } else {
@@ -717,10 +767,12 @@ private fun AuroraTrinityConstellationBackground(
     val timeMillisState = rememberAuroraSpecialClockState(animate)
     val trianglePath = remember { Path() }
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val elapsedSeconds = timeMillisState.longValue / 1000f
         val center = Offset(size.width * 0.5f, size.height * 0.42f)
         val minDim = size.minDimension
-        val time = if (animate) elapsedSeconds else 0f
+        val time = resolveAuroraSpecialElapsedSeconds(
+            timeMillis = timeMillisState.longValue,
+            animate = animate,
+        )
 
         val orbitSize = 1.50f
         val orbitSpeed = 0.05f
@@ -930,12 +982,14 @@ private fun AuroraEventHorizonLibraryBackground(
         }
     }
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val elapsedSeconds = timeMillisState.longValue / 1000f
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             eventHorizon != null
         ) {
             // GPU path (Android 13+): one full-screen AGSL pass.
-            val time = if (animate) elapsedSeconds else 0f
+            val time = resolveAuroraSpecialElapsedSeconds(
+                timeMillis = timeMillisState.longValue,
+                animate = animate,
+            )
             with(eventHorizon) { drawEventHorizon(colors.accent, time) }
         } else {
             // Fallback (< Android 13): static OLED-black -> violet ember gradient.
@@ -1259,8 +1313,10 @@ private fun AuroraDeepSpaceArchiveBackground(
                 }
 
                 onDrawBehind {
-                    val elapsedSeconds = timeMillisState.longValue / 1000f
-                    val time = if (animate) elapsedSeconds else 0f
+                    val time = resolveAuroraSpecialElapsedSeconds(
+                        timeMillis = timeMillisState.longValue,
+                        animate = animate,
+                    )
 
                     fun drawFaceText(
                         text: String,
@@ -1792,10 +1848,12 @@ private fun AuroraShadowRealmBackground(
                 }
 
                 onDrawBehind {
-                    val elapsedSeconds = timeMillisState.longValue / 1000f
-                    val pulseProgress = elapsedSeconds * (2f * Math.PI.toFloat() / 2.2f)
+                    val time = resolveAuroraSpecialElapsedSeconds(
+                        timeMillis = timeMillisState.longValue,
+                        animate = animate,
+                    )
+                    val pulseProgress = time * (2f * Math.PI.toFloat() / 2.2f)
                     val pulse = if (animate) 0.85f + 0.15f * kotlin.math.sin(pulseProgress) else 0.85f
-                    val time = if (animate) elapsedSeconds else 0f
 
                     // 1) Deep Void Glow
                     drawCircle(
@@ -2022,17 +2080,19 @@ private fun AuroraNeonOrbitBackground(
     val segmentPool = remember(steps, ringsCount) {
         MutableList(steps * ringsCount) { NeonSegment() }
     }
-    val segmentComparator = remember { compareBy<NeonSegment> { it.z } }
+    val segmentComparator = remember { Comparator<NeonSegment> { a, b -> a.z.compareTo(b.z) } }
     val packetPool = remember {
         MutableList(40) { NeonPacket() }
     }
-    val packetComparator = remember { compareBy<NeonPacket> { it.z } }
+    val packetComparator = remember { Comparator<NeonPacket> { a, b -> a.z.compareTo(b.z) } }
 
     Canvas(modifier = Modifier.fillMaxSize()) {
-        val elapsedSeconds = timeMillisState.longValue / 1000f
         val center = Offset(size.width * 0.5f, size.height * 0.5f)
         val minDim = size.minDimension
-        val time = if (animate) elapsedSeconds else 0f
+        val time = resolveAuroraSpecialElapsedSeconds(
+            timeMillis = timeMillisState.longValue,
+            animate = animate,
+        )
 
         // NEON_DYSON_V1 preset from the approved HTML prototype.
         val sphereScale = 0.90f

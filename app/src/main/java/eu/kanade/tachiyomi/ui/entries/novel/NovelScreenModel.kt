@@ -325,7 +325,9 @@ class NovelScreenModel(
 
     fun isReadingStarted(): Boolean {
         val state = successState ?: return false
-        return state.chapters.any { it.read || it.lastPageRead > 0L }
+        return state.chapters.any { it.read || it.lastPageRead > 0L } ||
+            state.resumeChapterId != null ||
+            (state.bookState?.enabled == true && state.bookState.charOffset > 0L)
     }
 
     fun getResumeOrNextChapter(): NovelChapter? {
@@ -336,7 +338,8 @@ class NovelScreenModel(
     suspend fun getContinueChapter(): NovelChapter? = withIOContext {
         val state = successState ?: return@withIOContext null
         val historyChapterId = novelHistoryRepository.getHistoryByNovelId(novelId)
-            .maxByOrNull { it.readAt?.time ?: Long.MIN_VALUE }
+            .filter { (it.readAt?.time ?: 0L) > 0L }
+            .maxByOrNull { it.readAt?.time ?: 0L }
             ?.chapterId
         resolveNovelResumeChapter(state.chapters, historyChapterId, state.bookState)
     }
@@ -411,11 +414,16 @@ class NovelScreenModel(
                         previousNovel.initialized != novel.initialized ||
                         previousNovel.author != novel.author ||
                         previousNovel.genre != novel.genre
+                    val resumeChapterId = novelHistoryRepository.getHistoryByNovelId(novelId)
+                        .filter { (it.readAt?.time ?: 0L) > 0L }
+                        .maxByOrNull { it.readAt?.time ?: 0L }
+                        ?.chapterId
 
                     updateSuccessState {
                         it.copy(
                             novel = novel,
                             chapters = chapters,
+                            resumeChapterId = resumeChapterId,
                             chapterSourcePreview = null,
                             selectedChapterIds = it.selectedChapterIds.intersect(
                                 chapterIds,
@@ -578,7 +586,8 @@ class NovelScreenModel(
             }
             val resumeChapterIdDeferred = async {
                 novelHistoryRepository.getHistoryByNovelId(novelId)
-                    .maxByOrNull { it.readAt?.time ?: Long.MIN_VALUE }
+                    .filter { (it.readAt?.time ?: 0L) > 0L }
+                    .maxByOrNull { it.readAt?.time ?: 0L }
                     ?.chapterId
             }
             val bookStateDeferred = async { getNovelBookState.await(novelId) }
@@ -1248,6 +1257,8 @@ class NovelScreenModel(
                         updateSuccessState { it.copy(bookBuildProgress = progress) }
                     },
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Local book artifact build failed for novel=$novelId" }
                 // Surface the failure instead of silently leaving the screen without a book.
@@ -1320,6 +1331,8 @@ class NovelScreenModel(
                     }
                     eu.kanade.tachiyomi.data.book.novel.NovelBookBuildOutcome.NothingToBuild -> Unit
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Novel book build failed for novel=$novelId" }
             } finally {
@@ -1376,6 +1389,8 @@ class NovelScreenModel(
                     }
                     eu.kanade.tachiyomi.data.book.novel.NovelBookBuildOutcome.NothingToBuild -> Unit
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logcat(LogPriority.ERROR, e) { "Novel book append failed for novel=$novelId" }
             } finally {
@@ -2375,13 +2390,24 @@ class NovelScreenModel(
             val chapter = resolveActionableChapter(chapterId) ?: return@launchIO
             val newRead = !chapter.read
             val shouldEmitReadEvent = !chapter.read && newRead
+            val stateSnapshot = successState
             val shouldEmitCompletion = shouldEmitReadEvent &&
-                (successState?.chapters?.all { it.read || it.id == chapterId } == true)
+                stateSnapshot != null &&
+                !stateSnapshot.chapterPageEnabled &&
+                stateSnapshot.chapters.isNotEmpty() &&
+                stateSnapshot.chapters.all { it.read || it.id == chapterId }
+            if (!newRead) {
+                val remaining = novelChapterRepository.getChapterByNovelId(novelId, applyScanlatorFilter = true)
+                if (remaining.none { it.id != chapterId && (it.read || it.lastPageRead > 0L) }) {
+                    runCatching { novelHistoryRepository.resetHistoryByNovelId(novelId) }
+                    updateSuccessState { it.copy(resumeChapterId = null) }
+                }
+            }
             novelChapterRepository.updateChapter(
                 NovelChapterUpdate(
                     id = chapterId,
                     read = newRead,
-                    lastPageRead = if (newRead) 0L else chapter.lastPageRead,
+                    lastPageRead = if (!newRead) 0L else null,
                 ),
             )
             if (newRead) {
@@ -2401,6 +2427,16 @@ class NovelScreenModel(
                     ),
                 )
                 if (shouldEmitCompletion) {
+                    if (stateSnapshot.novel.completedAt == null) {
+                        runCatching {
+                            novelRepository.updateNovel(
+                                tachiyomi.domain.entries.novel.model.NovelUpdate(
+                                    id = novelId,
+                                    completedAt = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                    }
                     eventBus?.tryEmit(AchievementEvent.NovelCompleted(chapter.novelId))
                 }
                 activityDataRepository.recordReading(
@@ -2583,11 +2619,19 @@ class NovelScreenModel(
                 NovelChapterUpdate(
                     id = it.id,
                     read = markRead,
-                    lastPageRead = if (markRead) 0L else it.lastPageRead,
+                    lastPageRead = if (!markRead) 0L else null,
                 )
             }
             .toList()
         screenModelScope.launchIO {
+            if (!markRead) {
+                val clearingIds = updates.mapTo(hashSetOf()) { it.id }
+                val remaining = novelChapterRepository.getChapterByNovelId(novelId, applyScanlatorFilter = true)
+                if (remaining.none { it.id !in clearingIds && (it.read || it.lastPageRead > 0L) }) {
+                    runCatching { novelHistoryRepository.resetHistoryByNovelId(novelId) }
+                    updateSuccessState { it.copy(resumeChapterId = null) }
+                }
+            }
             novelChapterRepository.updateAllChapters(updates)
             if (markRead) {
                 updateNewChapterIds(clearedIds = selected.toList())
@@ -2607,8 +2651,20 @@ class NovelScreenModel(
                     )
                 }
                 val markedIds = chaptersToMarkRead.mapTo(hashSetOf()) { it.id }
-                val willComplete = state.chapters.all { it.read || it.id in markedIds }
+                val willComplete = !state.chapterPageEnabled &&
+                    state.chapters.isNotEmpty() &&
+                    state.chapters.all { it.read || it.id in markedIds }
                 if (willComplete) {
+                    if (state.novel.completedAt == null) {
+                        runCatching {
+                            novelRepository.updateNovel(
+                                tachiyomi.domain.entries.novel.model.NovelUpdate(
+                                    id = novelId,
+                                    completedAt = System.currentTimeMillis(),
+                                ),
+                            )
+                        }
+                    }
                     eventBus?.tryEmit(AchievementEvent.NovelCompleted(chaptersToMarkRead.first().novelId))
                 }
                 maybeDeleteReadDownloads(chaptersToMarkRead)
@@ -2632,12 +2688,12 @@ class NovelScreenModel(
         val chaptersToAchieve = chaptersToMark.filter { !it.read }
         val updates = chaptersToMark
             .asSequence()
-            .filter { it.read != true || it.lastPageRead > 0L }
+            .filter { !it.read }
             .map {
                 NovelChapterUpdate(
                     id = it.id,
                     read = true,
-                    lastPageRead = 0L,
+                    lastPageRead = null,
                 )
             }
             .toList()
@@ -2988,6 +3044,8 @@ class NovelScreenModel(
                 translationQueueManager.addToQueue(listOf(chapterId), state.novel.id)
                 val appContext = Injekt.get<Application>()
                 TranslationJob.runImmediately(appContext)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 snackbarHostState.showSnackbar(
                     message = "${context.stringResource(MR.strings.snackbar_translation_start_error)} ${e.message}",

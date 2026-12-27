@@ -2086,6 +2086,12 @@ data object AnimeLibraryTab : Tab {
                                     searchQuery = auroraSearchQuery,
                                     onSearchQueryChange = onAuroraSearchQueryChange,
                                     onFilterClick = onAuroraFilterClick,
+                                    hasActiveFilters = when (auroraCurrentSection) {
+                                        Section.Anime -> animeStateHolder.value.hasActiveFilters
+                                        Section.Manga -> mangaStateHolder.value.hasActiveFilters
+                                        Section.Novel -> novelStateHolder.value.hasActiveFilters
+                                        Section.Reels, null -> false
+                                    },
                                     topChromeVisible = immersiveChromeState.isVisible ||
                                         activeSelectionHeader.selectionCount > 0,
                                     onRefreshCurrent = onAuroraRefreshCurrent,
@@ -2839,6 +2845,7 @@ private fun AuroraLibraryPinnedHeader(
     searchQuery: String?,
     onSearchQueryChange: (String?) -> Unit,
     onFilterClick: () -> Unit,
+    hasActiveFilters: Boolean = false,
     topChromeVisible: Boolean,
     onRefreshCurrent: () -> Unit,
     onRefreshGlobal: () -> Unit,
@@ -3073,6 +3080,7 @@ private fun AuroraLibraryPinnedHeader(
                                 onClick = onFilterClick,
                                 icon = Icons.Filled.FilterList,
                                 contentDescription = null,
+                                isActive = hasActiveFilters,
                                 hazeState = homeHazeState,
                             )
                             androidx.compose.foundation.layout.Box {

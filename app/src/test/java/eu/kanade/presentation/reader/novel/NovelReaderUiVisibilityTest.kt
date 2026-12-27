@@ -3660,7 +3660,7 @@ class NovelReaderUiVisibilityTest {
             30.dp,
             resolveNovelPageReaderBookBottomInset(
                 density = Density(1f),
-                fontSize = 20,
+                fontSize = 20f,
                 lineHeight = 1.2f,
             ),
         )
@@ -4854,7 +4854,7 @@ class NovelReaderUiVisibilityTest {
             paddingTop = 0,
             paddingBottom = 0,
             paddingHorizontal = 16,
-            fontSizePx = 16,
+            fontSizePx = 16f,
             lineHeightMultiplier = 1.6f,
             paragraphSpacingPx = 12,
             textAlignCss = "justify",
@@ -4874,8 +4874,8 @@ class NovelReaderUiVisibilityTest {
 
         assertTrue(css.contains("--an-reader-align: justify;"))
         assertTrue(css.contains("--an-reader-first-line-indent: 2em;"))
-        assertTrue(css.contains("text-align: var(--an-reader-align) !important;"))
-        assertTrue(css.contains("text-indent: var(--an-reader-first-line-indent) !important;"))
+        assertTrue(css.contains("text-align: var(--an-reader-align);"))
+        assertTrue(css.contains("text-indent: var(--an-reader-first-line-indent);"))
     }
 
     @Test
@@ -4885,7 +4885,7 @@ class NovelReaderUiVisibilityTest {
             paddingTop = 0,
             paddingBottom = 0,
             paddingHorizontal = 16,
-            fontSizePx = 16,
+            fontSizePx = 16f,
             lineHeightMultiplier = 1.6f,
             paragraphSpacingPx = spacing,
             textAlignCss = null,
@@ -4907,7 +4907,7 @@ class NovelReaderUiVisibilityTest {
         // A density-multiplied physical px value (e.g. 12dp at 2.75x = 33) hits the 0..32 clamp
         // and diverges from the raw value other paths re-apply - the old spacing jump.
         assertTrue(cssWithSpacing(12).contains("--an-reader-paragraph-spacing: 12px;"))
-        assertTrue(cssWithSpacing(12).contains("margin-bottom: 12px !important;"))
+        assertTrue(cssWithSpacing(12).contains("margin-bottom: 12px;"))
         assertTrue(cssWithSpacing(33).contains("--an-reader-paragraph-spacing: 32px;"))
     }
 
@@ -4949,7 +4949,7 @@ class NovelReaderUiVisibilityTest {
             paddingTop = 0,
             paddingBottom = 0,
             paddingHorizontal = 16,
-            fontSizePx = 16,
+            fontSizePx = 16f,
             lineHeightMultiplier = 1.6f,
             paragraphSpacingPx = 12,
             textAlignCss = null,
@@ -4969,7 +4969,7 @@ class NovelReaderUiVisibilityTest {
 
         assertTrue(textShadowCss != null)
         assertTrue(css.contains("--an-reader-text-shadow:"))
-        assertTrue(css.contains("text-shadow: var(--an-reader-text-shadow) !important;"))
+        assertTrue(css.contains("text-shadow: var(--an-reader-text-shadow);"))
     }
 
     @Test
@@ -4988,7 +4988,7 @@ class NovelReaderUiVisibilityTest {
             paddingTop = 0,
             paddingBottom = 0,
             paddingHorizontal = 16,
-            fontSizePx = 16,
+            fontSizePx = 16f,
             lineHeightMultiplier = 1.6f,
             paragraphSpacingPx = 12,
             textAlignCss = null,
@@ -5048,7 +5048,7 @@ class NovelReaderUiVisibilityTest {
             paddingTop = 0,
             paddingBottom = 0,
             paddingHorizontal = 16,
-            fontSizePx = 16,
+            fontSizePx = 16f,
             lineHeightMultiplier = 1.6f,
             paragraphSpacingPx = 12,
             textAlignCss = null,
@@ -5068,8 +5068,8 @@ class NovelReaderUiVisibilityTest {
 
         assertTrue(css.contains("--an-reader-font-weight: 700;"))
         assertTrue(css.contains("--an-reader-font-style: italic;"))
-        assertTrue(css.contains("font-weight: var(--an-reader-font-weight) !important;"))
-        assertTrue(css.contains("font-style: var(--an-reader-font-style) !important;"))
+        assertTrue(css.contains("font-weight: var(--an-reader-font-weight);"))
+        assertTrue(css.contains("font-style: var(--an-reader-font-style);"))
     }
 
     @Test
@@ -5087,7 +5087,7 @@ class NovelReaderUiVisibilityTest {
             paddingTop = 0,
             paddingBottom = 0,
             paddingHorizontal = 16,
-            fontSizePx = 16,
+            fontSizePx = 16f,
             lineHeightMultiplier = 1.6f,
             paragraphSpacingPx = 12,
             textAlignCss = null,
@@ -5116,7 +5116,7 @@ class NovelReaderUiVisibilityTest {
             paddingTop = 0,
             paddingBottom = 0,
             paddingHorizontal = 16,
-            fontSizePx = 16,
+            fontSizePx = 16f,
             lineHeightMultiplier = 1.6f,
             paragraphSpacingPx = 12,
             textAlignCss = null,
@@ -5139,7 +5139,7 @@ class NovelReaderUiVisibilityTest {
             paddingTop = 0,
             paddingBottom = 0,
             paddingHorizontal = 16,
-            fontSizePx = 16,
+            fontSizePx = 16f,
             lineHeightMultiplier = 1.6f,
             paragraphSpacingPx = 12,
             textAlignCss = null,
@@ -5168,7 +5168,7 @@ class NovelReaderUiVisibilityTest {
             paddingTop = 0,
             paddingBottom = 0,
             paddingHorizontal = 16,
-            fontSizePx = 16,
+            fontSizePx = 16f,
             lineHeightMultiplier = 1.6f,
             paragraphSpacingPx = 12,
             textAlignCss = null,
@@ -5622,7 +5622,7 @@ class NovelReaderUiVisibilityTest {
             baseStyle = TextStyle.Default,
             color = Color.Black,
             backgroundColor = Color.White,
-            fontSize = 22,
+            fontSize = 22f,
             lineHeight = 1.4f,
             fontFamily = null,
             textAlign = TextAlign.Center,
@@ -5667,7 +5667,7 @@ class NovelReaderUiVisibilityTest {
             paddingTop = 0,
             paddingBottom = 0,
             paddingHorizontal = 16,
-            fontSizePx = 16,
+            fontSizePx = 16f,
             lineHeightMultiplier = 1.6f,
             paragraphSpacingPx = 18,
             textAlignCss = null,
@@ -5685,7 +5685,7 @@ class NovelReaderUiVisibilityTest {
             forceItalicText = false,
         )
 
-        assertTrue(css.contains("margin-bottom: 18px !important;"))
+        assertTrue(css.contains("margin-bottom: 18px;"))
     }
 
     @Test
@@ -5710,9 +5710,9 @@ class NovelReaderUiVisibilityTest {
             backgroundImageUrl = "https://example.org/bg.jpg",
         )
 
-        assertTrue(css.contains("html {"))
-        assertTrue(css.contains("background-size: cover !important;"))
-        assertTrue(css.contains("body {\n  background: transparent !important;\n}"))
+        assertTrue(css.contains(":where(html) {"))
+        assertTrue(css.contains("background-size: cover;"))
+        assertTrue(css.contains(":where(body) {\n  background: transparent;\n}"))
     }
 
     @Test
@@ -5922,7 +5922,7 @@ class NovelReaderUiVisibilityTest {
             screenWidthPx = 1080,
             screenHeightPx = 2200,
             density = density,
-            fontSize = 18,
+            fontSize = 18f,
             lineHeight = 1.6f,
             marginDp = 16,
             contentPaddingDp = 8.dp,

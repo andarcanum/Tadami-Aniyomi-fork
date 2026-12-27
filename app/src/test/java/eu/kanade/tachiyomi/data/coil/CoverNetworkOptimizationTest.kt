@@ -115,8 +115,8 @@ class CoverNetworkOptimizationTest {
         val client = OkHttpClient.Builder()
             .addInterceptor(CoverRecoveryInterceptor())
             .build()
-        // Two consecutive host-level failures put the host on the blacklist.
-        repeat(2) {
+        // Four consecutive host-level failures put the host on the blacklist.
+        repeat(4) {
             server.enqueue(MockResponse().setResponseCode(503).setBody("unavailable"))
             runCatching { fetchMangaCover(client) }
             server.takeRequest() // consume: keeps per-iteration counts aligned
@@ -128,7 +128,7 @@ class CoverNetworkOptimizationTest {
 
         assertEquals(
             0,
-            server.requestCount - 2,
+            server.requestCount - 4,
             "blacklisted hosts must be skipped without a network attempt",
         )
     }
@@ -237,5 +237,16 @@ class CoverNetworkOptimizationTest {
         assertEquals(25_000, client.callTimeoutMillis)
         assertEquals(10_000, client.connectTimeoutMillis)
         assertEquals(20_000, client.readTimeoutMillis)
+    }
+
+    @Test
+    fun `cover client reuses a cached derived client with the dedicated cover dispatcher`() {
+        val base = OkHttpClient.Builder().build()
+        val first = base.withCoverTimeouts()
+        val second = base.withCoverTimeouts()
+
+        assertTrue(first === second, "cover fetchers should reuse the derived client per source client")
+        assertEquals(48, first.dispatcher.maxRequests)
+        assertEquals(12, first.dispatcher.maxRequestsPerHost)
     }
 }

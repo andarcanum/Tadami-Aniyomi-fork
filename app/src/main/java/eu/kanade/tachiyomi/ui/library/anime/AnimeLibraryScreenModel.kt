@@ -20,6 +20,8 @@ import eu.kanade.domain.track.anime.MapAnimeTrackStatusToLibrary
 import eu.kanade.presentation.components.SEARCH_DEBOUNCE_MILLIS
 import eu.kanade.presentation.entries.DownloadAction
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
+import eu.kanade.presentation.series.anime.resolveAnimeResumeEpisode
+import eu.kanade.presentation.series.anime.resolveAnimeSeriesWatchingTarget
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.cache.AnimeBackgroundCache
@@ -31,7 +33,6 @@ import eu.kanade.tachiyomi.ui.library.LibrarySearchQuery
 import eu.kanade.tachiyomi.ui.library.leadingDebounce
 import eu.kanade.tachiyomi.ui.library.resolveLibraryRangeSelectionAdditions
 import eu.kanade.tachiyomi.ui.library.sortPinnedSeriesFirst
-import eu.kanade.tachiyomi.util.episode.getNextUnseen
 import eu.kanade.tachiyomi.util.removeBackgrounds
 import eu.kanade.tachiyomi.util.removeCovers
 import kotlinx.collections.immutable.ImmutableList
@@ -85,6 +86,7 @@ import tachiyomi.domain.entries.anime.model.Anime
 import tachiyomi.domain.entries.anime.model.AnimeUpdate
 import tachiyomi.domain.entries.applyFilter
 import tachiyomi.domain.history.anime.interactor.GetNextEpisodes
+import tachiyomi.domain.history.anime.repository.AnimeHistoryRepository
 import tachiyomi.domain.items.episode.interactor.GetEpisodesByAnimeId
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.domain.library.anime.LibraryAnime
@@ -124,6 +126,7 @@ class AnimeLibraryScreenModel(
     private val getTracksPerAnime: GetTracksPerAnime = Injekt.get(),
     private val getNextEpisodes: GetNextEpisodes = Injekt.get(),
     private val getEpisodesByAnimeId: GetEpisodesByAnimeId = Injekt.get(),
+    private val animeHistoryRepository: AnimeHistoryRepository = Injekt.get(),
     private val setSeenStatus: SetSeenStatus = Injekt.get(),
     private val updateAnime: UpdateAnime = Injekt.get(),
     private val setAnimeCategories: SetAnimeCategories = Injekt.get(),
@@ -904,7 +907,6 @@ class AnimeLibraryScreenModel(
             .map {
                 BadgePreferences(
                     downloadBadge = it.downloadBadge,
-                    unseenBadge = it.unseenBadge,
                     localBadge = it.localBadge,
                     languageBadge = it.languageBadge,
                 )
@@ -933,7 +935,7 @@ class AnimeLibraryScreenModel(
                         } else {
                             0
                         },
-                        unseenCount = if (prefs.unseenBadge) animelibAnime.unseenCount else 0,
+                        unseenCount = animelibAnime.unseenCount,
                         isLocal = if (prefs.localBadge) animelibAnime.anime.isLocal() else false,
                         sourceLanguage = resolveLang(animelibAnime.anime.source),
                     )
@@ -1019,22 +1021,47 @@ class AnimeLibraryScreenModel(
     }
 
     suspend fun getNextUnseenEpisode(anime: Anime): Episode? {
-        return getEpisodesByAnimeId.await(anime.id).getNextUnseen(
-            anime = anime,
-            downloadManager = downloadManager,
-            downloadedOnly = preferences.downloadedOnly().get(),
-        )
+        val episodes = getEpisodesByAnimeId.await(anime.id)
+        val filteredEpisodes = if (preferences.downloadedOnly().get()) {
+            episodes.filter { ep ->
+                downloadManager.isEpisodeDownloaded(
+                    episodeName = ep.name,
+                    episodeScanlator = ep.scanlator,
+                    animeTitle = anime.title,
+                    sourceId = anime.source,
+                )
+            }
+        } else {
+            episodes
+        }
+        val historyEpisodeId = animeHistoryRepository.getHistoryByAnimeId(anime.id)
+            .filter { (it.seenAt?.time ?: 0L) > 0L }
+            .maxByOrNull { it.seenAt?.time ?: 0L }
+            ?.episodeId
+        return resolveAnimeResumeEpisode(filteredEpisodes, historyEpisodeId)
     }
 
     suspend fun getNextUnseenEpisode(item: AnimeLibraryItem): Episode? {
         return when (item) {
             is AnimeLibraryItem.Single -> getNextUnseenEpisode(item.libraryAnime.anime)
             is AnimeLibraryItem.Series -> {
-                for (anime in item.librarySeries.entries) {
-                    val episode = getNextUnseenEpisode(anime.anime)
-                    if (episode != null) return episode
+                val series = item.librarySeries
+                val resumeEpisodeId = series.entries.maxByOrNull { it.lastSeen }
+                    ?.takeIf { it.lastSeen > 0L }
+                    ?.let { entry ->
+                        animeHistoryRepository.getHistoryByAnimeId(entry.id)
+                            .filter { (it.seenAt?.time ?: 0L) > 0L }
+                            .maxByOrNull { it.seenAt?.time ?: 0L }
+                            ?.episodeId
+                    }
+                val episodes = series.entries.map { entry ->
+                    entry to getEpisodesByAnimeId.await(entry.id)
                 }
-                null
+                resolveAnimeSeriesWatchingTarget(
+                    series = series,
+                    episodes = episodes,
+                    resumeEpisodeId = resumeEpisodeId,
+                )?.episode
             }
         }
     }
@@ -1475,7 +1502,6 @@ class AnimeLibraryScreenModel(
     @Immutable
     private data class BadgePreferences(
         val downloadBadge: Boolean,
-        val unseenBadge: Boolean,
         val localBadge: Boolean,
         val languageBadge: Boolean,
     )

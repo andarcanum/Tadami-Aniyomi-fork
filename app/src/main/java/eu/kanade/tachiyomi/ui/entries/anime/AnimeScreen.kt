@@ -133,8 +133,12 @@ class AnimeScreen(
                     withIOContext {
                         assistUrl = getAnimeUrl(screenModel.anime, screenModel.source)
                     }
+                } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     logcat(LogPriority.ERROR, e) { "Failed to get anime URL" }
+                } catch (e: LinkageError) {
+                    logcat(LogPriority.ERROR, e) { "Incompatible extension while getting anime URL" }
                 }
             }
         }
@@ -213,7 +217,7 @@ class AnimeScreen(
             onContinueWatching = {
                 scope.launchIO {
                     val extPlayer = screenModel.alwaysUseExternalPlayer
-                    continueWatching(context, screenModel.getNextUnseenEpisode(), extPlayer)
+                    continueWatching(context, screenModel.getContinueEpisode(), extPlayer)
                 }
             },
             onSearch = { query, global -> scope.launch { performSearch(navigator, query, global) } },
@@ -582,6 +586,9 @@ class AnimeScreen(
             source.getAnimeUrl(anime.toSAnime())
         } catch (e: Exception) {
             null
+        } catch (e: LinkageError) {
+            logcat(LogPriority.ERROR, e) { "Incompatible extension in getAnimeUrl(${source.name})" }
+            null
         }
     }
 
@@ -718,9 +725,7 @@ class AnimeScreen(
      * Copy Anime URL to Clipboard
      */
     private fun copyAnimeUrl(context: Context, anime_: Anime?, source_: AnimeSource?) {
-        val anime = anime_ ?: return
-        val source = source_ as? AnimeHttpSource ?: return
-        val url = source.getAnimeUrl(anime.toSAnime())
+        val url = getAnimeUrl(anime_, source_) ?: return
         context.copyToClipboard(url, url)
     }
 }

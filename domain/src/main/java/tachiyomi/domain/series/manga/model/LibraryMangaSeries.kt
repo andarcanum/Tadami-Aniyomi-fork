@@ -28,18 +28,32 @@ data class LibraryMangaSeries(
     val latestUpload: Long
         get() = entries.maxOfOrNull { it.latestUpload } ?: 0L
 
+    val inProgressCount: Long
+        get() = entries.sumOf { it.inProgressCount }
+
     val hasStarted: Boolean
-        get() = readCount > 0
+        get() = entries.any { it.hasStarted }
 
     val activeManga: Manga?
         get() {
             if (entries.isEmpty()) return null
 
+            val mostRecentIndex = entries.indices
+                .filter { entries[it].lastRead > 0L }
+                .maxByOrNull { entries[it].lastRead }
+            if (mostRecentIndex != null) {
+                val activeEntry = entries[mostRecentIndex]
+                if (activeEntry.readCount < activeEntry.totalChapters || activeEntry.inProgressCount > 0L) {
+                    return activeEntry.manga
+                }
+                return entries.getOrNull(mostRecentIndex + 1)?.manga ?: activeEntry.manga
+            }
+
             val lastProgressedIndex = entries.indexOfLast { it.hasStarted }
             if (lastProgressedIndex == -1) return entries.first().manga
 
             val activeEntry = entries[lastProgressedIndex]
-            if (activeEntry.readCount < activeEntry.totalChapters) {
+            if (activeEntry.readCount < activeEntry.totalChapters || activeEntry.inProgressCount > 0L) {
                 return activeEntry.manga
             }
 

@@ -150,4 +150,188 @@ class NovelBookNativeCompilerTest {
         NovelBookArtifact.readNativeRange(directory, migrated.nativeByteStart, migrated.nativeByteLength)
             .first().charStart shouldBe migrated.charStart
     }
+
+    @Test
+    fun `nested lists and multi-paragraph blockquotes compile with contiguous offsets and round trip`() {
+        val section = NovelBookChapterNormalizer.normalize(
+            rawHtml = """
+                <ul>
+                  <li>Outer bullet
+                    <ol>
+                      <li>Inner step one</li>
+                      <li>Inner step two</li>
+                    </ol>
+                  </li>
+                </ul>
+                <blockquote>
+                  <p>First quote paragraph</p>
+                  <blockquote><p>Nested quote paragraph</p></blockquote>
+                </blockquote>
+            """.trimIndent(),
+            chapterId = 9L,
+            chapterName = "Chapter 9",
+            startOffset = 500,
+        )
+
+        val blocks = NovelBookNativeCompiler.compileSection(section.html, chapterId = 9L)
+
+        blocks.map { it.kind } shouldBe listOf(
+            NovelBookNativeBlockKind.HEADING,
+            NovelBookNativeBlockKind.LIST_ITEM,
+            NovelBookNativeBlockKind.LIST_ITEM,
+            NovelBookNativeBlockKind.LIST_ITEM,
+            NovelBookNativeBlockKind.QUOTE,
+            NovelBookNativeBlockKind.QUOTE,
+        )
+
+        blocks[1].listKind shouldBe NovelBookNativeListKind.UNORDERED
+        blocks[1].depth shouldBe 0
+        blocks[1].listMarker shouldBe "\u2022"
+        blocks[2].listKind shouldBe NovelBookNativeListKind.ORDERED
+        blocks[2].depth shouldBe 1
+        blocks[2].listMarker shouldBe "1."
+        blocks[3].listMarker shouldBe "2."
+        blocks[4].depth shouldBe 1
+        blocks[5].depth shouldBe 2
+
+        // Offsets remain strictly contiguous and cover the full normalized chapter range.
+        blocks.first().charStart shouldBe 500
+        blocks.zipWithNext().forEach { (previous, next) ->
+            next.charStart shouldBe previous.charStart + previous.charLength
+        }
+        val last = blocks.last()
+        last.charStart + last.charLength shouldBe 500 + section.charCount
+
+        // JSONL codec round-trip preserves all list and quote metadata.
+        val decoded = NovelBookNativeCodec.decodeChunk(NovelBookNativeCodec.encodeLines(blocks))
+        decoded shouldBe blocks
+
+        // Legacy v1 QUOTE line without depth/list fields remains decodable.
+        val legacyLine = """{"chapterId":9,"charStart":10,"charLength":5,"kind":"QUOTE","segments":[{"t":"Hello"}]}"""
+        val legacyBlock = NovelBookNativeCodec.decodeLine(legacyLine)
+        legacyBlock shouldNotBe null
+        legacyBlock!!.kind shouldBe NovelBookNativeBlockKind.QUOTE
+        legacyBlock.depth shouldBe 0
+    }
+
+    @Test
+    fun `inline typography tags and ruby compile and round trip through jsonl`() {
+        val section = NovelBookChapterNormalizer.normalize(
+            rawHtml = """
+                <p>Note<sup>1</sup> H<sub>2</sub>O <code>run()</code> <mark>vital</mark> <ruby>剣<rp>(</rp><rt>けん</rt><rp>)</rp></ruby></p>
+            """.trimIndent(),
+            chapterId = 11L,
+            chapterName = "Chapter 11",
+            startOffset = 0,
+        )
+
+        val blocks = NovelBookNativeCompiler.compileSection(section.html, chapterId = 11L)
+        val paragraph = blocks[1]
+        paragraph.segments.any { it.sup && it.t == "1" } shouldBe true
+        paragraph.segments.any { it.sub && it.t == "2" } shouldBe true
+        paragraph.segments.any { it.m && it.t == "run()" } shouldBe true
+        paragraph.segments.any { it.mk && it.t == "vital" } shouldBe true
+        paragraph.segments.any { it.sm && it.t == "(けん)" } shouldBe true
+
+        val roundTripped = NovelBookNativeCodec.decodeLine(NovelBookNativeCodec.encodeLine(paragraph))
+        roundTripped shouldBe paragraph
+    }
+
+    @Test
+    fun `figure captions image dimensions and code blocks compile and round trip through jsonl`() {
+        val section = NovelBookChapterNormalizer.normalize(
+            rawHtml = """
+                <figure>
+                  <img src="https://cdn.example.org/icon.png" alt="Crest" width="96" height="96" />
+                  <figcaption>Royal Crest</figcaption>
+                </figure>
+                <pre><code class="language-python">print(42)</code></pre>
+            """.trimIndent(),
+            chapterId = 12L,
+            chapterName = "Chapter 12",
+            startOffset = 0,
+        )
+
+        val blocks = NovelBookNativeCompiler.compileSection(section.html, chapterId = 12L)
+        blocks.map { it.kind } shouldBe listOf(
+            NovelBookNativeBlockKind.HEADING,
+            NovelBookNativeBlockKind.IMAGE,
+            NovelBookNativeBlockKind.CODE_BLOCK,
+        )
+
+        val image = blocks[1]
+        image.imageWidthPx shouldBe 96
+        image.imageHeightPx shouldBe 96
+        image.captionSegments.joinToString("") { it.t } shouldBe "Royal Crest"
+
+        val code = blocks[2]
+        code.codeLanguage shouldBe "python"
+        code.segments.single().t shouldBe "print(42)"
+
+        val decoded = NovelBookNativeCodec.decodeChunk(NovelBookNativeCodec.encodeLines(blocks))
+        decoded shouldBe blocks
+    }
+
+    @Test
+    fun `simple html tables compile to native table blocks and round trip through jsonl`() {
+        val section = NovelBookChapterNormalizer.normalize(
+            rawHtml = """
+                <table>
+                  <caption>Skills</caption>
+                  <thead><tr><th>Skill</th><th>Rank</th></tr></thead>
+                  <tbody><tr><td>Fireball</td><td>A</td></tr></tbody>
+                </table>
+            """.trimIndent(),
+            chapterId = 13L,
+            chapterName = "Chapter 13",
+            startOffset = 0,
+        )
+
+        val blocks = NovelBookNativeCompiler.compileSection(section.html, chapterId = 13L)
+        blocks.map { it.kind } shouldBe listOf(
+            NovelBookNativeBlockKind.HEADING,
+            NovelBookNativeBlockKind.TABLE,
+        )
+        val table = blocks[1]
+        table.tableCaption shouldBe "Skills"
+        table.tableRows.size shouldBe 2
+        table.tableRows[0].header shouldBe true
+        table.tableRows[1].cells.map { it.segments.joinToString("") { s -> s.t } } shouldBe listOf("Fireball", "A")
+
+        val roundTripped = NovelBookNativeCodec.decodeLine(NovelBookNativeCodec.encodeLine(table))
+        roundTripped shouldBe table
+    }
+
+    @Test
+    fun `preserves aside elements as callout blocks through normalizer and compiler`() {
+        val section = NovelBookChapterNormalizer.normalize(
+            rawHtml = "<aside><p>System notice</p></aside><p>After note</p>",
+            chapterId = 14L,
+            chapterName = "Chapter 14",
+            startOffset = 0,
+        )
+
+        val blocks = NovelBookNativeCompiler.compileSection(section.html, chapterId = 14L)
+        blocks.map { it.kind } shouldBe listOf(
+            NovelBookNativeBlockKind.HEADING,
+            NovelBookNativeBlockKind.CALLOUT,
+            NovelBookNativeBlockKind.PARAGRAPH,
+        )
+        blocks[1].segments.joinToString("") { it.t } shouldBe "System notice"
+    }
+
+    @Test
+    fun `extracts declared pixel dimensions for standalone image blocks`() {
+        val section = NovelBookChapterNormalizer.normalize(
+            rawHtml = """<p><img src="https://example.com/icon.png" alt="Divider" width="48" height="24" /></p>""",
+            chapterId = 15L,
+            chapterName = "Chapter 15",
+            startOffset = 0,
+        )
+
+        val blocks = NovelBookNativeCompiler.compileSection(section.html, chapterId = 15L)
+        val image = blocks.first { it.kind == NovelBookNativeBlockKind.IMAGE }
+        image.imageWidthPx shouldBe 48
+        image.imageHeightPx shouldBe 24
+    }
 }

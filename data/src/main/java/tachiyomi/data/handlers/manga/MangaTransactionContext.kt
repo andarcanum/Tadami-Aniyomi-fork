@@ -38,7 +38,11 @@ internal suspend fun AndroidMangaDatabaseHandler.getCurrentMangaDatabaseContext(
 internal suspend fun <T> AndroidMangaDatabaseHandler.withMangaTransaction(block: suspend () -> T): T {
     // Use inherited transaction context if available, this allows nested suspending transactions.
     val transactionContext =
-        coroutineContext[TransactionElement]?.transactionDispatcher ?: createTransactionContext()
+        coroutineContext[TransactionElement]?.let { existingElement ->
+            existingElement.transactionDispatcher +
+                existingElement +
+                suspendingTransactionId.asContextElement(System.identityHashCode(existingElement))
+        } ?: createTransactionContext()
     return withContext(transactionContext) {
         val transactionElement = coroutineContext[TransactionElement]!!
         transactionElement.acquire()

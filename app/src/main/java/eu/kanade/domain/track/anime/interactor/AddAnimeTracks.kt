@@ -43,10 +43,8 @@ class AddAnimeTracks(
             // Update chapter progress if newer chapters marked read locally
             if (hasSeenEpisodes) {
                 val latestLocalReadChapterNumber = allChapters
-                    .sortedBy { it.episodeNumber }
-                    .takeWhile { it.seen }
-                    .lastOrNull()
-                    ?.episodeNumber ?: -1.0
+                    .filter { it.isRecognizedNumber && it.seen }
+                    .maxOfOrNull { it.episodeNumber } ?: -1.0
 
                 if (latestLocalReadChapterNumber > track.lastEpisodeSeen) {
                     track = track.copy(

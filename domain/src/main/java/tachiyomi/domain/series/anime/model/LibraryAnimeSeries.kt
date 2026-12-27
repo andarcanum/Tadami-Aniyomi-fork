@@ -28,18 +28,32 @@ data class LibraryAnimeSeries(
     val latestUpload: Long
         get() = entries.maxOfOrNull { it.latestUpload } ?: 0L
 
+    val inProgressCount: Long
+        get() = entries.sumOf { it.inProgressCount }
+
     val hasStarted: Boolean
-        get() = seenCount > 0
+        get() = entries.any { it.hasStarted }
 
     val activeAnime: Anime?
         get() {
             if (entries.isEmpty()) return null
 
+            val mostRecentIndex = entries.indices
+                .filter { entries[it].lastSeen > 0L }
+                .maxByOrNull { entries[it].lastSeen }
+            if (mostRecentIndex != null) {
+                val activeEntry = entries[mostRecentIndex]
+                if (activeEntry.seenCount < activeEntry.totalCount || activeEntry.inProgressCount > 0L) {
+                    return activeEntry.anime
+                }
+                return entries.getOrNull(mostRecentIndex + 1)?.anime ?: activeEntry.anime
+            }
+
             val lastProgressedIndex = entries.indexOfLast { it.hasStarted }
             if (lastProgressedIndex == -1) return entries.first().anime
 
             val activeEntry = entries[lastProgressedIndex]
-            if (activeEntry.seenCount < activeEntry.totalCount) {
+            if (activeEntry.seenCount < activeEntry.totalCount || activeEntry.inProgressCount > 0L) {
                 return activeEntry.anime
             }
 

@@ -13,14 +13,17 @@ import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.AnimeSourceFactory
+import eu.kanade.tachiyomi.crash.ExtensionCrashGuard
 import eu.kanade.tachiyomi.extension.anime.model.AnimeExtension
 import eu.kanade.tachiyomi.extension.anime.model.AnimeLoadResult
 import eu.kanade.tachiyomi.extension.canReplacePrivateExtension
 import eu.kanade.tachiyomi.extension.installer.PrivateExtensionInstallResult
 import eu.kanade.tachiyomi.extension.matchesExtensionFeature
+import eu.kanade.tachiyomi.extension.util.InstalledPackagesCache
 import eu.kanade.tachiyomi.util.lang.Hash
 import eu.kanade.tachiyomi.util.storage.copyAndSetReadOnlyTo
 import eu.kanade.tachiyomi.util.system.ChildFirstPathClassLoader
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
@@ -56,12 +59,12 @@ internal object AnimeExtensionLoader {
     /**
      * Highest `tachiyomix.extensionLib` the host accepts.
      *
-     * Raised to 31.0 by the reels feed-contract v31 capability (`AnimeFeedLifecycleSource`):
+     * Raised to 33.0 by the reels feed-contract v33 capability (`AnimeFeedItemMetadataResolverSource`):
      * a plugin implementing the new interface links against it, so an older host must refuse it
      * instead of failing to load its class. Raising the ceiling is non-breaking for every
-     * already-published plugin — their declared lib versions stay inside `12.0..30.0`.
+     * already-published plugin — their declared lib versions stay inside `12.0..32.0`.
      */
-    const val LIB_VERSION_MAX = 31.0
+    const val LIB_VERSION_MAX = 33.0
 
     val SUPPORTED_LIB_VERSIONS: ClosedFloatingPointRange<Double> = LIB_VERSION_MIN..LIB_VERSION_MAX
 
@@ -72,6 +75,7 @@ internal object AnimeExtensionLoader {
         (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else 0)
 
     private const val PRIVATE_EXTENSION_EXTENSION = "ext"
+    private const val LOAD_PARALLELISM = 8
 
     private var isMigrated = false
 
@@ -207,6 +211,7 @@ internal object AnimeExtensionLoader {
             } else {
                 AnimeExtensionInstallReceiver.notifyAdded(context, extension.packageName)
             }
+            InstalledPackagesCache.invalidate()
             PrivateExtensionInstallResult.Success
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to copy extension file." }
@@ -221,6 +226,7 @@ internal object AnimeExtensionLoader {
 
     fun uninstallPrivateExtension(context: Context, pkgName: String) {
         File(getPrivateExtensionDir(context), "$pkgName.$PRIVATE_EXTENSION_EXTENSION").delete()
+        InstalledPackagesCache.invalidate()
     }
 
     /**
@@ -230,41 +236,43 @@ internal object AnimeExtensionLoader {
      */
     fun loadExtensions(context: Context): List<AnimeLoadResult> {
         val pkgManager = context.packageManager
+        val loaderDispatcher = Dispatchers.IO.limitedParallelism(LOAD_PARALLELISM)
 
-        val installedPkgs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            pkgManager.getInstalledPackages(
-                PackageManager.PackageInfoFlags.of(PACKAGE_FLAGS.toLong()),
-            )
-        } else {
-            pkgManager.getInstalledPackages(PACKAGE_FLAGS)
-        }
+        val installedPkgs = InstalledPackagesCache.getInstalledPackages(context, PACKAGE_FLAGS)
 
         val sharedExtPkgs = installedPkgs
             .asSequence()
             .filter { isPackageAnExtension(it) }
             .map { AnimeExtensionInfo(packageInfo = it, isShared = true) }
+            .toList()
 
-        val privateExtPkgs = getPrivateExtensionDir(context)
+        val privateExtFiles = getPrivateExtensionDir(context)
             .listFiles()
-            ?.asSequence()
             ?.filter { it.isFile && it.extension == PRIVATE_EXTENSION_EXTENSION }
-            ?.mapNotNull {
-                // Just in case, since Android 14+ requires them to be read-only
-                if (it.canWrite()) {
-                    it.setReadOnly()
-                }
-
-                val path = it.absolutePath
-                pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
-                    ?.apply { applicationInfo!!.fixBasePaths(path) }
-            }
-            ?.filter { isPackageAnExtension(it) }
-            ?.map { AnimeExtensionInfo(packageInfo = it, isShared = false) }
-            ?.toList()
             .orEmpty()
+        val privateExtPkgs = if (privateExtFiles.isEmpty()) {
+            emptyList()
+        } else {
+            runBlocking(loaderDispatcher) {
+                privateExtFiles.map { file ->
+                    async(loaderDispatcher) {
+                        // Just in case, since Android 14+ requires them to be read-only
+                        if (file.canWrite()) {
+                            file.setReadOnly()
+                        }
+
+                        val path = file.absolutePath
+                        pkgManager.getPackageArchiveInfo(path, PACKAGE_FLAGS)
+                            ?.apply { applicationInfo?.fixBasePaths(path) }
+                            ?.takeIf { isPackageAnExtension(it) }
+                            ?.let { AnimeExtensionInfo(packageInfo = it, isShared = false) }
+                    }
+                }.awaitAll().filterNotNull()
+            }
+        }
         val privateExtPkgsByPkgName = privateExtPkgs.associateBy { it.packageInfo.packageName }
 
-        val extPkgs = (sharedExtPkgs + privateExtPkgs.asSequence())
+        val extPkgs = (sharedExtPkgs + privateExtPkgs)
             // Remove duplicates. Shared takes priority than private by default
             .distinctBy { it.packageInfo.packageName }
             // Compare version number
@@ -272,18 +280,17 @@ internal object AnimeExtensionLoader {
                 val privatePkg = privateExtPkgsByPkgName[sharedPkg.packageInfo.packageName]
                 selectExtensionPackage(sharedPkg, privatePkg)
             }
-            .toList()
 
         if (extPkgs.isEmpty()) return emptyList()
 
-        val trustedFingerprints = runBlocking {
+        val trustedFingerprints = runBlocking(loaderDispatcher) {
             trustExtension.getTrustedFingerprints()
         }
 
         // Load each extension concurrently and wait for completion
-        return runBlocking {
-            val deferred = extPkgs.map {
-                async { loadExtension(context, it, trustedFingerprints) }
+        return runBlocking(loaderDispatcher) {
+            val deferred = extPkgs.map { extPkg ->
+                async(loaderDispatcher) { loadExtension(context, extPkg, trustedFingerprints) }
             }
             deferred.awaitAll()
         }
@@ -423,7 +430,9 @@ internal object AnimeExtensionLoader {
         }
 
         val classLoader = try {
-            ChildFirstPathClassLoader(appInfo.sourceDir, appInfo.nativeLibraryDir, context.classLoader)
+            ChildFirstPathClassLoader(appInfo.sourceDir, appInfo.nativeLibraryDir, context.classLoader).also {
+                ExtensionCrashGuard.registerClassLoader(it, pkgName)
+            }
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Extension load error: $extName ($pkgName)" }
             return AnimeLoadResult.Error
@@ -453,7 +462,9 @@ internal object AnimeExtensionLoader {
                     }
                 } catch (e: LinkageError) {
                     try {
-                        val fallBackClassLoader = PathClassLoader(appInfo.sourceDir, null, context.classLoader)
+                        val fallBackClassLoader = PathClassLoader(appInfo.sourceDir, null, context.classLoader).also {
+                            ExtensionCrashGuard.registerClassLoader(it, pkgName)
+                        }
                         when (
                             val obj = Class.forName(
                                 it,

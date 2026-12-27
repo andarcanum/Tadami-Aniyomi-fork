@@ -24,6 +24,8 @@ import eu.kanade.tachiyomi.util.system.isRunning
 import eu.kanade.tachiyomi.util.system.setForegroundSafely
 import eu.kanade.tachiyomi.util.system.workManager
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
@@ -33,6 +35,7 @@ import tachiyomi.i18n.MR
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 class BackupCreateJob(private val context: Context, workerParams: WorkerParameters) :
     CoroutineWorker(context, workerParams) {
@@ -42,45 +45,51 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
 
     override suspend fun doWork(): Result {
         val isAutoBackup = inputData.getBoolean(IS_AUTO_BACKUP_KEY, true)
+        activeJobCount.incrementAndGet()
 
         return try {
-            BackupDiagnosticLog.log(context, "foreground_start")
-            setForegroundSafely()
-            BackupDiagnosticLog.log(context, "foreground_ready")
-
-            if (isAutoBackup && BackupRestoreJob.isRunning(context)) {
-                BackupDiagnosticLog.log(context, "deferred", "restore_in_progress")
-                return Result.retry()
-            }
-
-            val uri = inputData.getString(LOCATION_URI_KEY)?.toUri()
-                ?: getAutomaticBackupLocation()
-
-            BackupDiagnosticLog.beginSession(context, isAutoBackup, uri)
-
-            if (uri == null) {
-                BackupDiagnosticLog.endSession(context, success = false, details = "no_backup_location")
-                if (!isAutoBackup) {
-                    notifier.showBackupError(context.stringResource(MR.strings.create_backup_file_error))
+            backupMutex.withLock {
+                if (isAutoBackup && BackupRestoreJob.isRunning(context)) {
+                    BackupDiagnosticLog.log(context, "deferred", "restore_in_progress")
+                    return@withLock Result.retry()
                 }
-                return Result.failure()
+
+                BackupDiagnosticLog.log(context, "foreground_start")
+                setForegroundSafely()
+                BackupDiagnosticLog.log(context, "foreground_ready")
+
+                val uri = inputData.getString(LOCATION_URI_KEY)?.toUri()
+                    ?: getAutomaticBackupLocation()
+
+                BackupDiagnosticLog.beginSession(context, isAutoBackup, uri)
+
+                if (uri == null) {
+                    BackupDiagnosticLog.endSession(context, success = false, details = "no_backup_location")
+                    if (!isAutoBackup) {
+                        notifier.showBackupError(
+                            context.stringResource(MR.strings.create_backup_file_error),
+                            cancelProgress = false,
+                        )
+                    }
+                    return@withLock Result.failure()
+                }
+
+                val options = inputData.getBooleanArray(OPTIONS_KEY)?.let { BackupOptions.fromBooleanArray(it) }
+                    ?: BackupOptions()
+
+                BackupDiagnosticLog.log(
+                    context,
+                    "options",
+                    "library=${options.libraryEntries} stats=${options.stats} achievements=${options.achievements}",
+                )
+
+                val location = BackupCreator(context, isAutoBackup).backup(uri, options)
+                if (!isAutoBackup) {
+                    notifier.showBackupComplete(location, cancelProgress = false)
+                }
+                BackupDiagnosticLog.endSession(context, success = true, details = "bytes_written=ok")
+                Result.success()
             }
-
-            val options = inputData.getBooleanArray(OPTIONS_KEY)?.let { BackupOptions.fromBooleanArray(it) }
-                ?: BackupOptions()
-
-            BackupDiagnosticLog.log(
-                context,
-                "options",
-                "library=${options.libraryEntries} stats=${options.stats} achievements=${options.achievements}",
-            )
-
-            val location = BackupCreator(context, isAutoBackup).backup(uri, options)
-            if (!isAutoBackup) {
-                notifier.showBackupComplete(location)
-            }
-            BackupDiagnosticLog.endSession(context, success = true, details = "bytes_written=ok")
-            Result.success()
         } catch (e: CancellationException) {
             BackupDiagnosticLog.log(context, "job_cancelled")
             throw e
@@ -91,10 +100,12 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
             // Auto backup failures used to be completely silent, so a broken backup location or
             // a device too small-heaped to serialize stayed unnoticed for weeks. One overwritable
             // error notification per failed run keeps manual runs unchanged.
-            notifier.showBackupError(formatBackupError(e))
+            notifier.showBackupError(formatBackupError(e), cancelProgress = false)
             Result.failure()
         } finally {
-            context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
+            if (activeJobCount.decrementAndGet() <= 0) {
+                context.cancelNotification(Notifications.ID_BACKUP_PROGRESS)
+            }
         }
     }
 
@@ -122,6 +133,9 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
     }
 
     companion object {
+        private val backupMutex = Mutex()
+        private val activeJobCount = AtomicInteger(0)
+
         fun isManualJobRunning(context: Context): Boolean {
             return context.workManager.isRunning(TAG_MANUAL)
         }
@@ -160,6 +174,9 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
                     .setInputData(workDataOf(IS_AUTO_BACKUP_KEY to true))
                     .build()
 
+                // WorkManager 2.12 UPDATE applies interval changes (including from PreferenceRestorer)
+                // for the next run without cancelling an active worker; backupMutex + activeJobCount
+                // serialize overlapping auto/manual executions and protect the progress notification.
                 context.workManager.enqueueUniquePeriodicWork(TAG_AUTO, ExistingPeriodicWorkPolicy.UPDATE, request)
             } else {
                 context.workManager.cancelUniqueWork(TAG_AUTO)

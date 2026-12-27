@@ -184,7 +184,7 @@ class AniyomiMPVView(context: Context, attributes: AttributeSet) : BaseMPVView(c
         val displayRefreshRate = display?.refreshRate
             ?: runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    context.display?.refreshRate
+                    context.display.refreshRate
                 } else {
                     @Suppress("DEPRECATION")
                     (context.getSystemService(Context.WINDOW_SERVICE) as? WindowManager)?.defaultDisplay?.refreshRate

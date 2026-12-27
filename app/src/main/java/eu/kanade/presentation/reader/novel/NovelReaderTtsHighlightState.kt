@@ -198,10 +198,34 @@ internal fun buildNovelReaderTtsHighlightState(
     } else {
         null
     }
+    val adjustedWordRange = if (
+        activePageAnchor?.blockTextStart != null &&
+        activePageAnchor.blockTextEndExclusive != null &&
+        activeUtterance?.blockTextStart != null &&
+        activeUtterance.blockTextEndExclusive != null &&
+        activeWordRange != null
+    ) {
+        val pageSpanLen = activePageAnchor.blockTextEndExclusive - activePageAnchor.blockTextStart
+        val utteranceSpanLen = activeUtterance.blockTextEndExclusive - activeUtterance.blockTextStart
+        val delta = activePageAnchor.blockTextStart - activeUtterance.blockTextStart
+        when {
+            pageSpanLen == utteranceSpanLen && delta == 0 -> activeWordRange
+            pageSpanLen == utteranceSpanLen &&
+                activeWordRange.blockStartChar != null &&
+                activeWordRange.blockEndCharExclusive != null -> activeWordRange.copy(
+                blockStartChar = activeWordRange.blockStartChar + delta,
+                blockEndCharExclusive = activeWordRange.blockEndCharExclusive + delta,
+            )
+            pageSpanLen != utteranceSpanLen -> null
+            else -> activeWordRange
+        }
+    } else {
+        activeWordRange
+    }
     return NovelReaderTtsHighlightState(
         sourceBlockIndex = activeSourceBlockIndex,
         utteranceText = activeUtteranceText,
-        wordRange = activeWordRange,
+        wordRange = adjustedWordRange,
         pageIndex = activePageAnchor?.pageCandidates
             ?.firstOrNull { it == pageReaderProgressPageIndex }
             ?: activePageAnchor?.pageIndex,
@@ -252,10 +276,74 @@ internal fun resolveChapterTtsBlockAnchor(
     return anchor
 }
 
+/**
+ * Projects a block-level [NovelReaderTtsHighlightState] onto a contiguous `[subrangeStart, subrangeEndExclusive)`
+ * slice of that block (for example a callout's separate title vs body text widgets).
+ */
+internal fun sliceNovelReaderTtsHighlightStateForSubrange(
+    state: NovelReaderTtsHighlightState?,
+    subrangeStart: Int,
+    subrangeEndExclusive: Int,
+): NovelReaderTtsHighlightState? {
+    if (state == null || !state.isEnabled) return null
+    if (subrangeStart < 0 || subrangeEndExclusive <= subrangeStart) return null
+    val blockStart = state.blockTextStart
+    val blockEnd = state.blockTextEndExclusive
+    if (blockStart == null || blockEnd == null) return state
+
+    val overlapStart = maxOf(blockStart, subrangeStart)
+    val overlapEnd = minOf(blockEnd, subrangeEndExclusive)
+    if (overlapStart >= overlapEnd) return null
+
+    val shiftedWord = state.wordRange?.let { word ->
+        val rawStart = word.blockStartChar
+        val rawEnd = word.blockEndCharExclusive
+        if (rawStart != null && rawEnd != null) {
+            val wStart = maxOf(rawStart, subrangeStart)
+            val wEnd = minOf(rawEnd, subrangeEndExclusive)
+            if (wStart < wEnd) {
+                word.copy(
+                    blockStartChar = wStart - subrangeStart,
+                    blockEndCharExclusive = wEnd - subrangeStart,
+                )
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+    }
+    return state.copy(
+        blockTextStart = overlapStart - subrangeStart,
+        blockTextEndExclusive = overlapEnd - subrangeStart,
+        wordRange = shiftedWord,
+    )
+}
+
 private fun NovelRichContentBlock.plainTextForTtsAnchorMatch(): String? = when (this) {
     is NovelRichContentBlock.Paragraph -> segments.joinToString(separator = "") { it.text }
     is NovelRichContentBlock.Heading -> segments.joinToString(separator = "") { it.text }
     is NovelRichContentBlock.BlockQuote -> segments.joinToString(separator = "") { it.text }
+    is NovelRichContentBlock.ListItem -> segments.joinToString(separator = "") { it.text }
+    is NovelRichContentBlock.Callout -> {
+        val body = segments.joinToString(separator = "") { it.text }
+        if (!title.isNullOrBlank()) "$title\n$body" else body
+    }
+    is NovelRichContentBlock.CodeBlock -> code
+    is NovelRichContentBlock.Table -> buildString {
+        if (!caption.isNullOrBlank()) {
+            append(caption.trim())
+            append('\n')
+        }
+        rows.forEachIndexed { rowIndex, row ->
+            if (rowIndex > 0) append('\n')
+            append(
+                row.cells.joinToString(separator = " — ") { cell ->
+                    cell.segments.joinToString(separator = "") { it.text }.trim()
+                },
+            )
+        }
+    }
     is NovelRichContentBlock.HorizontalRule,
     is NovelRichContentBlock.Image,
     -> null

@@ -9,6 +9,8 @@ import eu.kanade.tachiyomi.data.backup.models.BackupTracking
 import eu.kanade.tachiyomi.data.backup.restore.resolveRestoredText
 import tachiyomi.data.handlers.manga.MangaDatabaseHandler
 import tachiyomi.domain.category.manga.interactor.GetMangaCategories
+import tachiyomi.domain.discovery.model.DiscoveryMediaType
+import tachiyomi.domain.discovery.service.DiscoveryMutationFence
 import tachiyomi.domain.entries.manga.interactor.GetMangaByUrlAndSourceId
 import tachiyomi.domain.entries.manga.interactor.MangaFetchInterval
 import tachiyomi.domain.entries.manga.model.Manga
@@ -57,25 +59,28 @@ class MangaRestorer(
         backupManga: BackupManga,
         backupCategories: List<BackupCategory>,
     ) {
-        handler.await(inTransaction = true) { db ->
-            val dbManga = findExistingManga(backupManga)
-            val manga = backupManga.getMangaImpl()
-            val restoredManga = if (dbManga == null) {
-                restoreNewManga(manga)
-            } else {
-                restoreExistingManga(backupManga, manga, dbManga)
-            }
+        val restoredManga = DiscoveryMutationFence.withMutation(DiscoveryMediaType.MANGA) {
+            handler.await(inTransaction = true) { db ->
+                val dbManga = findExistingManga(backupManga)
+                val manga = backupManga.getMangaImpl()
+                val restoredManga = if (dbManga == null) {
+                    restoreNewManga(manga)
+                } else {
+                    restoreExistingManga(backupManga, manga, dbManga)
+                }
 
-            restoreMangaDetails(
-                manga = restoredManga,
-                chapters = backupManga.chapters,
-                categories = backupManga.categories,
-                backupCategories = backupCategories,
-                history = backupManga.history,
-                tracks = backupManga.tracking,
-                excludedScanlators = backupManga.excludedScanlators,
-            )
+                restoreMangaDetails(
+                    manga = restoredManga,
+                    chapters = backupManga.chapters,
+                    categories = backupManga.categories,
+                    backupCategories = backupCategories,
+                    history = backupManga.history,
+                    tracks = backupManga.tracking,
+                    excludedScanlators = backupManga.excludedScanlators,
+                )
+            }
         }
+        updateManga.awaitUpdateFetchInterval(restoredManga, now, currentFetchWindow)
     }
 
     private suspend fun findExistingManga(backupManga: BackupManga): Manga? {
@@ -332,7 +337,6 @@ class MangaRestorer(
         restoreTracking(manga, tracks)
         restoreHistory(manga.id, history)
         restoreExcludedScanlators(manga, excludedScanlators)
-        updateManga.awaitUpdateFetchInterval(manga, now, currentFetchWindow)
         return manga
     }
 

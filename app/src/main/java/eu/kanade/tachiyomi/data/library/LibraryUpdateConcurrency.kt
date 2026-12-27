@@ -5,12 +5,12 @@ import android.content.Context
 
 /**
  * Chooses how many source update workers run concurrently during background library updates.
- * Low-RAM / small-heap devices drop from 5 to 3 parallel sources to keep simultaneous HTML/JS
+ * Low-RAM / small-heap devices drop from 8 to 3 parallel sources to keep simultaneous HTML/JS
  * extension parsers and HTTP buffers within memory limits without starving throughput on
  * standard devices.
  */
 internal object LibraryUpdateConcurrency {
-    const val STANDARD_MAX_CONCURRENT_SOURCES = 5
+    const val STANDARD_MAX_CONCURRENT_SOURCES = 8
     const val LOW_RAM_MAX_CONCURRENT_SOURCES = 3
     const val LOW_HEAP_THRESHOLD_BYTES = 256L * 1024L * 1024L
 

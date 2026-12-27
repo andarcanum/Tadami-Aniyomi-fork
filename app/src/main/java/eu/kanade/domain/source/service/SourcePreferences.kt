@@ -186,6 +186,7 @@ class SourcePreferences(
     fun autoAdvanceReels() = preferenceStore.getBoolean("pref_reels_auto_advance", true)
     fun reelsCropMode() = preferenceStore.getBoolean("pref_reels_crop_mode", false)
     fun reelsMuted() = preferenceStore.getBoolean("pref_reels_muted", false)
+    fun reelsSingleTapToPause() = preferenceStore.getBoolean("pref_reels_single_tap_pause", false)
     fun reelsHdQuality() = preferenceStore.getBoolean("pref_reels_hd_quality", true)
 
     // Telegram quality preference (contract v29). Stored per source; Source is the initial
@@ -193,6 +194,14 @@ class SourcePreferences(
     fun reelsVideoQuality(sourceId: Long) = preferenceStore.getString(
         "pref_reels_video_quality_$sourceId",
         "source",
+    )
+    fun reelsAudioLanguage(sourceId: Long) = preferenceStore.getString(
+        "pref_reels_audio_lang_$sourceId",
+        REELS_TRACK_AUTO,
+    )
+    fun reelsSubtitleMode(sourceId: Long) = preferenceStore.getString(
+        "pref_reels_subtitle_mode_$sourceId",
+        REELS_TRACK_AUTO,
     )
     fun reelsDataSaverMetered() = preferenceStore.getBoolean("pref_reels_data_saver_metered", true)
     fun reelsPreloadEnabled() = preferenceStore.getBoolean("pref_reels_preload", true)
@@ -232,6 +241,15 @@ class SourcePreferences(
     }
     fun reelsNichesSort() = preferenceStore.getString("pref_reels_niches_sort", "")
     fun reelsNichesSavedOnly() = preferenceStore.getBoolean("pref_reels_niches_saved_only", false)
+    fun reelsAlbumGridColumns() = preferenceStore.getInt("pref_reels_album_grid_columns", 3)
+    fun reelsLibraryGridColumns() = preferenceStore.getInt("pref_reels_library_grid_columns", 2)
+    fun reelsAlbumLastOpenedVideo(sourceId: Long, albumId: String): Preference<String> {
+        val normalized = albumId.trim().lowercase()
+        return preferenceStore.getString(
+            Preference.appStateKey("reels_album_last_opened_${sourceId}_$normalized"),
+            "",
+        )
+    }
 
     // Reels owns its incognito: the global switch, the NSFW auto policy and the per-extension
     // incognito set deliberately do NOT apply inside the feed (product decision) — this
@@ -391,5 +409,7 @@ class SourcePreferences(
     companion object {
         /** Virtual source id representing the unified multi-plugin shuffle mix feed. */
         const val REELS_ALL_SOURCES_ID = -2L
+        const val REELS_TRACK_AUTO = "auto"
+        const val REELS_TRACK_OFF = "off"
     }
 }

@@ -33,6 +33,7 @@ import eu.kanade.presentation.library.components.PinnedBadge
 import eu.kanade.presentation.library.components.PinnedSectionHeader
 import eu.kanade.presentation.library.components.containsAtLeastMatches
 import eu.kanade.presentation.library.components.globalSearchItem
+import eu.kanade.presentation.library.components.hasVisibleAuroraLibraryBadge
 import eu.kanade.presentation.library.components.idsToHashSet
 import eu.kanade.presentation.library.components.resolveGlowContourCornerIndicatorState
 import eu.kanade.presentation.library.components.resolveGlowContourLibraryTextSpec
@@ -42,6 +43,7 @@ import eu.kanade.presentation.library.resolveAuroraLibraryListRowMetrics
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
+import eu.kanade.presentation.util.formatRecognizedEpisodeNumberOrNull
 import eu.kanade.tachiyomi.animesource.model.SAnime
 import eu.kanade.tachiyomi.ui.library.anime.AnimeLibraryItem
 import tachiyomi.domain.entries.anime.model.AnimeCover
@@ -164,6 +166,7 @@ fun AnimeLibraryAuroraContent(
                     adaptiveMinCellDp = auroraAdaptiveSpec.compactGridAdaptiveMinCellDp,
                     cardStyle = auroraCardStyle,
                     glowDisplayMode = LibraryDisplayMode.CompactGrid,
+                    showUnreadBadge = showUnreadBadge,
                     enabledAuras = enabledAuras,
                     performanceMode = useLargeGridPerformanceMode,
                     state = gridState,
@@ -207,6 +210,7 @@ fun AnimeLibraryAuroraContent(
                 adaptiveMinCellDp = auroraAdaptiveSpec.coverOnlyGridAdaptiveMinCellDp,
                 cardStyle = auroraCardStyle,
                 glowDisplayMode = LibraryDisplayMode.CoverOnlyGrid,
+                showUnreadBadge = showUnreadBadge,
                 enabledAuras = enabledAuras,
                 performanceMode = useLargeGridPerformanceMode,
                 state = gridState,
@@ -232,6 +236,7 @@ fun AnimeLibraryAuroraContent(
                 adaptiveMinCellDp = auroraAdaptiveSpec.comfortableGridAdaptiveMinCellDp,
                 cardStyle = auroraCardStyle,
                 glowDisplayMode = LibraryDisplayMode.ComfortableGrid,
+                showUnreadBadge = showUnreadBadge,
                 enabledAuras = enabledAuras,
                 performanceMode = useLargeGridPerformanceMode,
                 state = gridState,
@@ -321,14 +326,19 @@ private fun AnimeLibraryAuroraList(
             }
             val anime = libraryItem.coverAnime ?: targetAnime.anime
             val title = if (isSeries) libraryItem.title else anime.displayTitle
-            val subtitle = if (libraryItem.totalEpisodes > 0) {
-                stringResource(
+            val activeEpisodeText = formatRecognizedEpisodeNumberOrNull(targetAnime.activeEpisodeNumber)?.let {
+                stringResource(AYMR.strings.aurora_library_watching_episode, it)
+            }
+            val subtitle = when {
+                activeEpisodeText != null && libraryItem.totalEpisodes > 0 ->
+                    "$activeEpisodeText · ${libraryItem.seenCount}/${libraryItem.totalEpisodes}"
+                activeEpisodeText != null -> activeEpisodeText
+                libraryItem.totalEpisodes > 0 -> stringResource(
                     AYMR.strings.anime_series_episodes_progress,
                     libraryItem.seenCount,
                     libraryItem.totalEpisodes,
                 )
-            } else {
-                null
+                else -> null
             }
             val visibleUnseenCount = libraryItem.unseenCount.takeIf { showUnreadBadge && it > 0 }
             val hasBadge = libraryItem.downloadCount > 0 ||
@@ -438,6 +448,7 @@ private fun AnimeLibraryAuroraList(
                     onLongClick = { onLongClick(libraryItem) },
                     onClickContinueViewing = continueAction,
                     isSelected = selectedIds.contains(libraryItem.id),
+                    isSelectionActive = selectedIds.isNotEmpty(),
                     coverHeightFraction = 0.62f,
                     titleMaxLines = 1,
                 )
@@ -460,6 +471,9 @@ private fun AnimeLibraryAuroraList(
                             resolveAnimeLibraryCardProgressPercent(
                                 seenCount = libraryItem.seenCount,
                                 totalCount = libraryItem.totalEpisodes,
+                                lastSecondSeen = targetAnime.lastSeenEpisodeLastSecond,
+                                totalSeconds = targetAnime.lastSeenEpisodeTotalSeconds,
+                                isActiveUnseen = targetAnime.activeEpisodeNumber != null,
                             )
                         } else {
                             null
@@ -472,6 +486,7 @@ private fun AnimeLibraryAuroraList(
                         ),
                         isPinned = libraryItem.pinned,
                         isSelected = selectedIds.contains(libraryItem.id),
+                        isSelectionActive = selectedIds.isNotEmpty(),
                         onClick = onItemClick,
                         onLongClick = { onLongClick(libraryItem) },
                         onClickContinueViewing = continueAction,
@@ -501,6 +516,7 @@ private fun AnimeLibraryAuroraCardGrid(
     adaptiveMinCellDp: Int,
     cardStyle: AuroraLibraryCardStyle,
     glowDisplayMode: LibraryDisplayMode,
+    showUnreadBadge: Boolean,
     enabledAuras: Set<String> = emptySet(),
     performanceMode: Boolean = false,
     state: LazyGridState,
@@ -552,27 +568,37 @@ private fun AnimeLibraryAuroraCardGrid(
             }
             val anime = libraryItem.coverAnime ?: targetAnime.anime
             val title = if (isSeries) libraryItem.title else anime.displayTitle
-            val subtitle = if (showMetadata && libraryItem.totalEpisodes > 0) {
-                stringResource(
+            val activeEpisodeText = formatRecognizedEpisodeNumberOrNull(targetAnime.activeEpisodeNumber)?.let {
+                stringResource(AYMR.strings.aurora_library_watching_episode, it)
+            }
+            val subtitle = when {
+                !showMetadata -> null
+                activeEpisodeText != null -> activeEpisodeText
+                libraryItem.totalEpisodes > 0 -> stringResource(
                     AYMR.strings.anime_series_episodes_progress,
                     libraryItem.seenCount,
                     libraryItem.totalEpisodes,
                 )
-            } else {
-                null
+                else -> null
             }
             val seriesHeaderText = if (isSeries) {
                 stringResource(AYMR.strings.anime_series_caption_label)
             } else {
                 null
             }
-            val hasBadge = libraryItem.downloadCount > 0 ||
-                libraryItem.unseenCount > 0 ||
-                libraryItem.isLocal ||
-                libraryItem.sourceLanguage.isNotBlank()
+            val hasBadge = hasVisibleAuroraLibraryBadge(
+                downloadCount = libraryItem.downloadCount,
+                remainingCount = libraryItem.unseenCount,
+                showUnreadBadge = showUnreadBadge,
+                isLocal = libraryItem.isLocal,
+                sourceLanguage = libraryItem.sourceLanguage,
+            )
             val progressPercent = resolveAnimeLibraryCardProgressPercent(
                 seenCount = libraryItem.seenCount,
                 totalCount = libraryItem.totalEpisodes,
+                lastSecondSeen = targetAnime.lastSeenEpisodeLastSecond,
+                totalSeconds = targetAnime.lastSeenEpisodeTotalSeconds,
+                isActiveUnseen = targetAnime.activeEpisodeNumber != null,
             )
             val cornerIndicatorState = resolveGlowContourCornerIndicatorState(
                 hasContinueAction = onClickContinueWatching != null,
@@ -619,6 +645,7 @@ private fun AnimeLibraryAuroraCardGrid(
                         {
                             AnimeAuroraBadgeGroup(
                                 item = libraryItem,
+                                showUnreadBadge = showUnreadBadge,
                                 glowStyle = true,
                             )
                         }
@@ -650,6 +677,7 @@ private fun AnimeLibraryAuroraCardGrid(
                         null
                     },
                     isSelected = selectedIds.contains(libraryItem.id),
+                    isSelectionActive = selectedIds.isNotEmpty(),
                     gridColumns = columns,
                 )
             } else {
@@ -673,6 +701,7 @@ private fun AnimeLibraryAuroraCardGrid(
                         {
                             AnimeAuroraBadgeGroup(
                                 item = libraryItem,
+                                showUnreadBadge = showUnreadBadge,
                                 glowStyle = false,
                             )
                         }
@@ -698,6 +727,8 @@ private fun AnimeLibraryAuroraCardGrid(
                         null
                     },
                     isSelected = selectedIds.contains(libraryItem.id),
+                    isSelectionActive = selectedIds.isNotEmpty(),
+                    performanceMode = performanceMode,
                     coverHeightFraction = if (showMetadata) 0.68f else 1f,
                     titleMaxLines = if (showMetadata) 1 else 2,
                     gridColumns = columns,
@@ -716,6 +747,7 @@ private fun AnimeLibraryAuroraCardGrid(
 @Composable
 private fun AnimeAuroraBadgeGroup(
     item: AnimeLibraryItem,
+    showUnreadBadge: Boolean,
     glowStyle: Boolean,
 ) {
     val colors = AuroraTheme.colors
@@ -739,7 +771,7 @@ private fun AnimeAuroraBadgeGroup(
                 shape = RoundedCornerShape(4.dp),
             )
         }
-        if (item.unseenCount > 0) {
+        if (showUnreadBadge && item.unseenCount > 0) {
             Badge(
                 text = item.unseenCount.toString(),
                 color = badgeContainerColor,

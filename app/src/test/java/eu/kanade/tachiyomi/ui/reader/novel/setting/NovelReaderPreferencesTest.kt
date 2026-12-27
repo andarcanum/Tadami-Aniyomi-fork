@@ -578,7 +578,7 @@ class NovelReaderPreferencesTest {
         }
         runCurrent()
 
-        prefs.fontSize().set(initialSettings.fontSize + 3)
+        prefs.fontSize().set(initialSettings.fontSize + 3f)
 
         collectedDeferred.await() shouldBe null
     }
@@ -644,14 +644,14 @@ class NovelReaderPreferencesTest {
         val sourceId = 1L
 
         // Default should be CUSTOM and return manual preferences
-        prefs.fontSize().set(16)
+        prefs.fontSize().set(16f)
         prefs.lineHeight().set(1.4f)
         prefs.margin().set(20)
         prefs.paragraphSpacing().set(10)
         prefs.typographyPreset().set(NovelReaderTypographyPreset.CUSTOM)
 
         val customSettings = prefs.resolveSettings(sourceId)
-        customSettings.fontSize shouldBe 16
+        customSettings.fontSize shouldBe 16f
         customSettings.lineHeight shouldBe 1.4f
         customSettings.margin shouldBe 20
         customSettings.paragraphSpacing shouldBe 10
@@ -663,7 +663,7 @@ class NovelReaderPreferencesTest {
         // Switch to SUPERGOLDEN
         prefs.typographyPreset().set(NovelReaderTypographyPreset.SUPERGOLDEN)
         val sgSettings = prefs.resolveSettings(sourceId)
-        sgSettings.fontSize shouldBe 16
+        sgSettings.fontSize shouldBe 16f
         sgSettings.lineHeight shouldBe 1.47f
         sgSettings.margin shouldBe 24 // 16 * 1.50 = 24
         sgSettings.paragraphSpacing shouldBe 19 // 16 * 1.21 = 19.36 -> 19
@@ -675,7 +675,7 @@ class NovelReaderPreferencesTest {
         // Switch to GOLDEN
         prefs.typographyPreset().set(NovelReaderTypographyPreset.GOLDEN)
         val gSettings = prefs.resolveSettings(sourceId)
-        gSettings.fontSize shouldBe 16
+        gSettings.fontSize shouldBe 16f
         gSettings.lineHeight shouldBe 1.52f
         gSettings.margin shouldBe 29 // 16 * 1.83 = 29.28 -> 29
         gSettings.paragraphSpacing shouldBe 20 // 16 * 1.27 = 20.32 -> 20
@@ -683,6 +683,37 @@ class NovelReaderPreferencesTest {
         val gFlowSettings = prefs.settingsFlow(sourceId).first()
         gFlowSettings.typographyPreset shouldBe NovelReaderTypographyPreset.GOLDEN
         gFlowSettings.lineHeight shouldBe 1.52f
+    }
+
+    @Test
+    fun `legacy font size migration is one shot and supports half sp steps`() {
+        val store = FakePreferenceStore()
+        val json = Json { encodeDefaults = true }
+        store.getInt("novel_reader_font_size", 16).set(19)
+
+        val first = NovelReaderPreferences(store, json)
+        first.fontSize().get() shouldBe 19f
+
+        first.fontSize().set(19.5f)
+
+        val second = NovelReaderPreferences(store, json)
+        second.fontSize().get() shouldBe 19.5f
+    }
+
+    @Test
+    fun `font size and line height snap and format helpers preserve expected steps`() {
+        snapNovelFontSize(16.24f) shouldBe 16f
+        snapNovelFontSize(16.26f) shouldBe 16.5f
+        snapNovelFontSize(10f) shouldBe 12f
+        snapNovelFontSize(30f) shouldBe 28f
+
+        formatNovelFontSize(16f) shouldBe "16"
+        formatNovelFontSize(16.5f) shouldBe "16.5"
+
+        snapNovelLineHeight(0.8f) shouldBe 1.0f
+        snapNovelLineHeight(1.04f) shouldBe 1.05f
+        snapNovelLineHeight(1.12f) shouldBe 1.1f
+        snapNovelLineHeight(2.3f) shouldBe 2.0f
     }
 
     @Test

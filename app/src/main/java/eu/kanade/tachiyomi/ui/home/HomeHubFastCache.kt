@@ -162,6 +162,7 @@ data class CachedRecommendationItem(
     val unreadCount: Long? = null,
     val sourceId: Long = -1L,
     val favorite: Boolean = false,
+    val activeNumber: Double? = null,
 ) {
     val progressNumerator: Long
         get() = unreadCount?.let { totalCount - it } ?: progressCount

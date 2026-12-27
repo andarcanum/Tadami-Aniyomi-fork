@@ -4,11 +4,17 @@ import android.os.SystemClock
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +27,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
@@ -31,10 +38,11 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
@@ -84,8 +92,6 @@ import kotlin.math.roundToInt
 internal const val REELS_LANDSCAPE_DOCK_HEIGHT_DP = 48f
 internal const val REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP = 36f
 internal val REELS_LANDSCAPE_SPEED_STEPS = listOf(1f, 1.25f, 1.5f, 2f, 0.75f)
-private val DockLikeTint = Color(0xFFFF4D6D)
-private val DockSavedTint = Color(0xFF34D399)
 
 /** Cycles through standard landscape playback speeds (`1× -> 1.25× -> 1.5× -> 2× -> 0.75× -> 1×`). */
 internal fun nextReelsLandscapeSpeed(current: Float): Float {
@@ -113,6 +119,12 @@ fun ReelsLandscapeScrubberDock(
     onLockScreen: () -> Unit,
     qualityLabel: String? = null,
     onQualityClick: (() -> Unit)? = null,
+    audioLabel: String? = null,
+    audioActive: Boolean = false,
+    onAudioClick: (() -> Unit)? = null,
+    subtitleLabel: String? = null,
+    subtitleActive: Boolean = false,
+    onSubtitlesClick: (() -> Unit)? = null,
     isCropMode: Boolean = false,
     onToggleCropMode: (() -> Unit)? = null,
     playbackSpeed: Float = 1f,
@@ -139,7 +151,8 @@ fun ReelsLandscapeScrubberDock(
     modifier: Modifier = Modifier,
 ) {
     val auroraColors = AuroraTheme.colors
-    val contentTint = if (auroraColors.isEInk) MaterialTheme.colorScheme.onSurface else Color.White
+    val isEInk = auroraColors.isEInk
+    val contentTint = if (isEInk) auroraColors.textPrimary else Color.White
     var isDragging by remember { mutableStateOf(false) }
     var dragProgress by remember { mutableFloatStateOf(0f) }
     var barWidthPx by remember { mutableFloatStateOf(1f) }
@@ -155,23 +168,14 @@ fun ReelsLandscapeScrubberDock(
     val currentFineScrubEnabled by rememberUpdatedState(fineScrubEnabled)
 
     val effectiveDragging = isDragging || externalScrubFraction != null
-    val semanticProgress by remember(isDragging, externalScrubFraction) {
-        derivedStateOf {
-            val raw = when {
-                isDragging -> dragProgress
-                externalScrubFraction != null -> externalScrubFraction.coerceIn(0f, 1f)
-                else -> progressState.value.coerceIn(0f, 1f)
-            }
-            (raw * 100f).roundToInt() / 100f
-        }
-    }
     val barHeight by animateDpAsState(
         targetValue = if (effectiveDragging) 6.dp else 4.dp,
+        animationSpec = if (isEInk) snap() else tween(durationMillis = 150),
         label = "landscape_scrub_height",
     )
     val likeScale by animateFloatAsState(
-        targetValue = if (isLiked) 1.14f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
+        targetValue = if (!isEInk && isLiked) 1.14f else 1.0f,
+        animationSpec = if (isEInk) snap() else spring(dampingRatio = Spring.DampingRatioMediumBouncy),
         label = "landscape_dock_like_scale",
     )
 
@@ -179,23 +183,31 @@ fun ReelsLandscapeScrubberDock(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
     ) {
         // Row 1: Full-width Slim Seekbar Track + Floating Preview Card
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(24.dp),
+                .height(32.dp),
             contentAlignment = Alignment.Center,
         ) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(24.dp)
+                    .height(32.dp)
+                    // Read progressState.value inside semantics on the leaf track box so playback
+                    // ticks never recompose ReelsLandscapeScrubberDock while preserving 48dp a11y bounds.
                     .semantics {
-                        progressBarRangeInfo = ProgressBarRangeInfo(semanticProgress, 0f..1f)
+                        val raw = when {
+                            isDragging -> dragProgress
+                            externalScrubFraction != null -> externalScrubFraction.coerceIn(0f, 1f)
+                            else -> progressState.value.coerceIn(0f, 1f)
+                        }
+                        val quantized = (raw * 100f).roundToInt() / 100f
+                        progressBarRangeInfo = ProgressBarRangeInfo(quantized, 0f..1f)
                         setProgress { target: Float ->
-                            onSeek(target.coerceIn(0f, 1f))
+                            currentOnSeek(target.coerceIn(0f, 1f))
                             true
                         }
                     }
@@ -290,15 +302,29 @@ fun ReelsLandscapeScrubberDock(
                         .height(barHeight),
                 ) {
                     val corner = CornerRadius(size.height / 2f, size.height / 2f)
+                    val trackColor = if (isEInk) {
+                        auroraColors.textPrimary.copy(alpha = 0.22f)
+                    } else {
+                        Color.White.copy(alpha = 0.22f)
+                    }
+                    val bufferColor = if (isEInk) {
+                        auroraColors.textPrimary.copy(alpha = 0.42f)
+                    } else {
+                        Color.White.copy(alpha = 0.38f)
+                    }
+                    val progressColor = if (isEInk) auroraColors.textPrimary else auroraColors.accent
+                    val thumbFillColor = if (isEInk) auroraColors.surface else Color.White
+                    val thumbStrokeColor = if (isEInk) auroraColors.textPrimary else auroraColors.accent
+
                     drawRoundRect(
-                        color = Color.White.copy(alpha = 0.22f),
+                        color = trackColor,
                         cornerRadius = corner,
                     )
 
                     val effectiveBufferFraction = (bufferFractionState?.value ?: bufferFraction).coerceIn(0f, 1f)
                     if (effectiveBufferFraction > 0f) {
                         drawRoundRect(
-                            color = Color.White.copy(alpha = 0.38f),
+                            color = bufferColor,
                             size = Size(size.width * effectiveBufferFraction, size.height),
                             cornerRadius = corner,
                         )
@@ -311,7 +337,7 @@ fun ReelsLandscapeScrubberDock(
                     }
                     if (currentFraction > 0f) {
                         drawRoundRect(
-                            color = auroraColors.accent,
+                            color = progressColor,
                             size = Size(size.width * currentFraction, size.height),
                             cornerRadius = corner,
                         )
@@ -323,12 +349,12 @@ fun ReelsLandscapeScrubberDock(
                         .coerceIn(thumbRadius, (size.width - thumbRadius).coerceAtLeast(thumbRadius))
                     val center = Offset(centerX, size.height / 2f)
                     drawCircle(
-                        color = Color.White,
+                        color = thumbFillColor,
                         radius = thumbRadius,
                         center = center,
                     )
                     drawCircle(
-                        color = auroraColors.accent,
+                        color = thumbStrokeColor,
                         radius = (thumbRadius - strokeWidth / 2f).coerceAtLeast(0f),
                         center = center,
                         style = Stroke(width = strokeWidth),
@@ -350,7 +376,7 @@ fun ReelsLandscapeScrubberDock(
             // Left Cluster: Tabular Time + Fit/Fill + Speed + Quality
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 LandscapeDockTimeDisplay(
                     progressState = progressState,
@@ -361,6 +387,7 @@ fun ReelsLandscapeScrubberDock(
                     contentTint = contentTint,
                 )
 
+                val cinema = rememberReelsCinemaPalette(auroraColors)
                 if (onToggleCropMode != null) {
                     val aspectLabel = stringResource(
                         if (isCropMode) MR.strings.reels_aspect_fill else MR.strings.reels_aspect_fit,
@@ -369,7 +396,12 @@ fun ReelsLandscapeScrubberDock(
                         label = aspectLabel,
                         icon = Icons.Outlined.AspectRatio,
                         isActive = isCropMode,
-                        contentTint = if (isCropMode) auroraColors.accent else contentTint,
+                        activeColor = cinema.accent,
+                        contentTint = when {
+                            isCropMode && cinema.isMonochromeEInk -> cinema.onAccent
+                            isCropMode -> cinema.accent
+                            else -> cinema.textPrimary
+                        },
                         contentDescription = "${stringResource(MR.strings.reels_aspect)}: $aspectLabel",
                         onClick = onToggleCropMode,
                     )
@@ -381,7 +413,12 @@ fun ReelsLandscapeScrubberDock(
                     DockUnifiedPill(
                         label = speedText,
                         isActive = isCustomSpeed,
-                        contentTint = if (isCustomSpeed) auroraColors.accent else contentTint,
+                        activeColor = cinema.accent,
+                        contentTint = when {
+                            isCustomSpeed && cinema.isMonochromeEInk -> cinema.onAccent
+                            isCustomSpeed -> cinema.accent
+                            else -> cinema.textPrimary
+                        },
                         contentDescription = "${stringResource(MR.strings.reels_a11y_speed_2x)}: $speedText",
                         onClick = onCycleSpeed,
                     )
@@ -390,30 +427,68 @@ fun ReelsLandscapeScrubberDock(
                 if (qualityLabel != null && onQualityClick != null) {
                     DockUnifiedPill(
                         label = qualityLabel,
-                        contentTint = contentTint,
+                        contentTint = cinema.textPrimary,
                         contentDescription = "${stringResource(MR.strings.reels_quality)}: $qualityLabel",
                         onClick = onQualityClick,
+                    )
+                }
+
+                if (audioLabel != null && onAudioClick != null) {
+                    DockUnifiedPill(
+                        label = audioLabel,
+                        icon = Icons.Outlined.Audiotrack,
+                        isActive = audioActive,
+                        activeColor = cinema.accent,
+                        contentTint = when {
+                            audioActive && cinema.isMonochromeEInk -> cinema.onAccent
+                            audioActive -> cinema.accent
+                            else -> cinema.textPrimary
+                        },
+                        contentDescription = "${stringResource(MR.strings.reels_audio_track)}: $audioLabel",
+                        onClick = onAudioClick,
+                    )
+                }
+
+                if (subtitleLabel != null && onSubtitlesClick != null) {
+                    DockUnifiedPill(
+                        label = subtitleLabel,
+                        icon = Icons.Outlined.ClosedCaption,
+                        isActive = subtitleActive,
+                        activeColor = cinema.accent,
+                        contentTint = when {
+                            subtitleActive && cinema.isMonochromeEInk -> cinema.onAccent
+                            subtitleActive -> cinema.accent
+                            else -> cinema.textPrimary
+                        },
+                        contentDescription = "${stringResource(MR.strings.reels_subtitles)}: $subtitleLabel",
+                        onClick = onSubtitlesClick,
                     )
                 }
             }
 
             // Right Cluster: Like + Download + Share + Mute + Lock + More (all 36dp visual CircleShape)
+            val rightCinema = rememberReelsCinemaPalette(auroraColors)
             Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 if (onToggleLike != null) {
                     val likeA11y = stringResource(
-                        if (isLiked) MR.strings.reels_feed_action_liked else MR.strings.reels_feed_action_like,
+                        if (isLiked) MR.strings.reels_feed_action_liked_a11y else MR.strings.reels_feed_action_like,
                     )
-                    val likeTint = if (isLiked) DockLikeTint else contentTint
+                    val likeTint = when {
+                        isLiked && rightCinema.isMonochromeEInk -> rightCinema.onAccent
+                        isLiked -> rightCinema.heart
+                        else -> rightCinema.textPrimary
+                    }
                     val likeIcon = if (isLiked) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder
                     if (likesCount != null && likesCount > 0L) {
                         DockUnifiedPill(
                             label = formatCompactCount(likesCount),
                             icon = likeIcon,
                             isActive = isLiked,
-                            showActivePill = false,
+                            activeColor = rightCinema.heart,
                             contentTint = likeTint,
                             contentDescription = "$likeA11y: ${formatCompactCount(likesCount)}",
                             visualModifier = Modifier.scale(likeScale),
@@ -425,6 +500,7 @@ fun ReelsLandscapeScrubberDock(
                             contentDescription = likeA11y,
                             tint = likeTint,
                             isActive = isLiked,
+                            activeColor = rightCinema.heart,
                             visualModifier = Modifier.scale(likeScale),
                             onClick = onToggleLike,
                         )
@@ -445,11 +521,11 @@ fun ReelsLandscapeScrubberDock(
                         icon = if (isDownloaded) Icons.Filled.DownloadDone else Icons.Outlined.Download,
                         contentDescription = downloadA11y,
                         tint = when {
-                            isDownloaded -> DockSavedTint
-                            isPartial -> auroraColors.accent
-                            else -> contentTint
+                            rightCinema.isMonochromeEInk -> rightCinema.textPrimary
+                            isDownloaded -> rightCinema.success
+                            isPartial -> rightCinema.accent
+                            else -> rightCinema.textPrimary
                         },
-                        isActive = isDownloaded || isPartial,
                         isLoading = isDownloading,
                         progress = downloadProgress,
                         onClick = onDownload,
@@ -460,23 +536,28 @@ fun ReelsLandscapeScrubberDock(
                     DockUnifiedIconButton(
                         icon = Icons.Filled.Share,
                         contentDescription = stringResource(MR.strings.reels_feed_action_share),
-                        tint = contentTint,
+                        tint = rightCinema.textPrimary,
                         onClick = onShare,
                     )
                 }
 
                 DockUnifiedIconButton(
                     icon = if (isMuted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-                    contentDescription = stringResource(MR.strings.reels_feed_action_sound),
-                    tint = if (isMuted) Color(0xFFF87171) else contentTint,
-                    isActive = isMuted,
+                    contentDescription = stringResource(
+                        if (isMuted) MR.strings.reels_sound_off else MR.strings.reels_sound_on,
+                    ),
+                    tint = if (isMuted && !rightCinema.isMonochromeEInk) {
+                        rightCinema.textPrimary.copy(alpha = 0.78f)
+                    } else {
+                        rightCinema.textPrimary
+                    },
                     onClick = onToggleMute,
                 )
 
                 DockUnifiedIconButton(
                     icon = Icons.Filled.Lock,
                     contentDescription = stringResource(MR.strings.reels_touch_lock),
-                    tint = contentTint,
+                    tint = rightCinema.textPrimary,
                     onClick = onLockScreen,
                 )
 
@@ -484,7 +565,7 @@ fun ReelsLandscapeScrubberDock(
                     DockUnifiedIconButton(
                         icon = Icons.Filled.MoreVert,
                         contentDescription = stringResource(MR.strings.reels_hide_menu),
-                        tint = contentTint,
+                        tint = rightCinema.textPrimary,
                         onClick = onOpenMore,
                     )
                 }
@@ -501,16 +582,17 @@ private fun DockUnifiedPill(
     onClick: () -> Unit,
     icon: ImageVector? = null,
     isActive: Boolean = false,
-    showActivePill: Boolean = true,
+    activeColor: Color = rememberReelsCinemaPalette().accent,
     visualModifier: Modifier = Modifier,
 ) {
-    val auroraColors = AuroraTheme.colors
-    val isEInk = auroraColors.isEInk
-    val usePillSurface = isEInk || (isActive && showActivePill)
-    val textShadow = if (isEInk) {
-        null
-    } else {
-        Shadow(color = Color.Black.copy(alpha = 0.85f), offset = Offset(0f, 1f), blurRadius = 5f)
+    val cinema = rememberReelsCinemaPalette()
+    val isEInk = cinema.isEInk
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val resolvedBg = when {
+        isActive && cinema.isMonochromeEInk -> cinema.accent
+        isActive -> activeColor.copy(alpha = 0.28f)
+        else -> cinema.hudLensBg
     }
     Box(
         modifier = Modifier
@@ -518,33 +600,45 @@ private fun DockUnifiedPill(
                 minWidth = 44.dp,
                 minHeight = REELS_LANDSCAPE_DOCK_HEIGHT_DP.dp,
             )
-            .clip(CircleShape)
             .semantics {
                 role = Role.Button
                 this.contentDescription = contentDescription
                 if (isActive) this.stateDescription = label
             }
-            .clickable(onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            )
             .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             modifier = visualModifier
+                .height(REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp)
+                .reelsTactileSpringPress(
+                    interactionSource = interactionSource,
+                    isEInk = isEInk,
+                )
+                .spatialOpticalSurface(
+                    cinema = cinema,
+                    shape = CircleShape,
+                    baseColor = resolvedBg,
+                    topHighlightColor = if (isActive) activeColor else Color.White,
+                    topHighlightAlpha = if (isActive) 0.22f else 0.14f,
+                    rimTopAlpha = if (isActive) 0.52f else 0.28f,
+                    rimBottomAlpha = if (isActive) 0.16f else 0.05f,
+                    elevation = 0.dp,
+                    glowAccent = isActive,
+                )
                 .then(
-                    if (usePillSurface) {
-                        Modifier
-                            .height(30.dp)
-                            .reelsGlassSurface(
-                                shape = CircleShape,
-                                active = isActive,
-                                eInk = isEInk,
-                                eInkColor = auroraColors.cardBackground,
-                            )
-                            .padding(horizontal = 10.dp)
+                    if (!isEInk && isPressed) {
+                        Modifier.background(Color.White.copy(alpha = 0.08f), CircleShape)
                     } else {
-                        Modifier.padding(horizontal = 8.dp)
+                        Modifier
                     },
-                ),
+                )
+                .padding(horizontal = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -553,7 +647,7 @@ private fun DockUnifiedPill(
                     imageVector = icon,
                     contentDescription = null,
                     tint = contentTint,
-                    size = if (usePillSurface) 16.dp else 20.dp,
+                    size = 16.dp,
                     eInk = isEInk,
                 )
             }
@@ -562,10 +656,7 @@ private fun DockUnifiedPill(
                 color = contentTint,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
-                style = TextStyle(
-                    fontFeatureSettings = "tnum",
-                    shadow = textShadow,
-                ),
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 maxLines = 1,
             )
         }
@@ -579,12 +670,21 @@ private fun DockUnifiedIconButton(
     tint: Color,
     onClick: () -> Unit,
     isActive: Boolean = false,
+    activeColor: Color = rememberReelsCinemaPalette().accent,
     isLoading: Boolean = false,
     progress: Float? = null,
     visualModifier: Modifier = Modifier,
 ) {
-    val auroraColors = AuroraTheme.colors
-    val isEInk = auroraColors.isEInk
+    val cinema = rememberReelsCinemaPalette()
+    val isEInk = cinema.isEInk
+    val spinnerTint = if (cinema.isMonochromeEInk) cinema.textPrimary else cinema.accent
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val resolvedBg = when {
+        isActive && cinema.isMonochromeEInk -> cinema.accent
+        isActive -> activeColor.copy(alpha = 0.28f)
+        else -> cinema.hudLensBg
+    }
     Box(
         modifier = Modifier
             .width(44.dp)
@@ -593,25 +693,54 @@ private fun DockUnifiedIconButton(
                 role = Role.Button
                 this.contentDescription = contentDescription
             }
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.Center,
     ) {
-        val iconContent: @Composable () -> Unit = {
+        Box(
+            modifier = visualModifier
+                .size(REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp)
+                .reelsTactileSpringPress(
+                    interactionSource = interactionSource,
+                    isEInk = isEInk,
+                )
+                .spatialOpticalSurface(
+                    cinema = cinema,
+                    shape = CircleShape,
+                    baseColor = resolvedBg,
+                    topHighlightColor = if (isActive) activeColor else Color.White,
+                    topHighlightAlpha = if (isActive) 0.22f else 0.14f,
+                    rimTopAlpha = if (isActive) 0.52f else 0.28f,
+                    rimBottomAlpha = if (isActive) 0.16f else 0.05f,
+                    elevation = 0.dp,
+                    glowAccent = isActive,
+                )
+                .then(
+                    if (!isEInk && isPressed) {
+                        Modifier.background(Color.White.copy(alpha = 0.08f), CircleShape)
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
             if (isLoading) {
-                val spinnerSize = if (isEInk) 17.dp else 20.dp
+                val spinnerSize = if (isEInk) 17.dp else 18.dp
                 val safeProgress = progress?.takeIf { it.isFinite() && it in 0f..1f }
                 if (safeProgress != null) {
                     CircularProgressIndicator(
                         progress = { safeProgress },
                         modifier = Modifier.size(spinnerSize),
-                        color = auroraColors.accent,
+                        color = spinnerTint,
                         strokeWidth = 2.dp,
                     )
                 } else {
                     CircularProgressIndicator(
                         modifier = Modifier.size(spinnerSize),
-                        color = auroraColors.accent,
+                        color = spinnerTint,
                         strokeWidth = 2.dp,
                     )
                 }
@@ -620,31 +749,9 @@ private fun DockUnifiedIconButton(
                     imageVector = icon,
                     contentDescription = null,
                     tint = tint,
-                    size = if (isEInk) 18.dp else 22.dp,
+                    size = if (isEInk) 18.dp else 20.dp,
                     eInk = isEInk,
                 )
-            }
-        }
-        if (isEInk) {
-            Box(
-                modifier = visualModifier
-                    .size(REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp)
-                    .reelsGlassSurface(
-                        shape = CircleShape,
-                        active = isActive,
-                        eInk = true,
-                        eInkColor = auroraColors.cardBackground,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                iconContent()
-            }
-        } else {
-            Box(
-                modifier = visualModifier,
-                contentAlignment = Alignment.Center,
-            ) {
-                iconContent()
             }
         }
     }
@@ -689,7 +796,7 @@ private fun LandscapeDockTimeDisplay(
         )
         Text(
             text = " / ${formatSeconds(totalSec)}",
-            color = contentTint.copy(alpha = 0.72f),
+            color = if (isEInk) contentTint else contentTint.copy(alpha = 0.72f),
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             style = TextStyle(fontFeatureSettings = "tnum", shadow = textShadow),

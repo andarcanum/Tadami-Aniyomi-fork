@@ -1,6 +1,7 @@
 package eu.kanade.presentation.more.settings.screen
 
 import android.app.Activity
+import android.widget.Toast
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
@@ -10,6 +11,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,6 +58,8 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
@@ -67,12 +71,14 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +90,7 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import coil3.compose.AsyncImage
 import com.tadami.aurora.BuildConfig
+import com.tadami.aurora.R
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.UserProfilePreferences
@@ -98,6 +105,11 @@ import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.more.settings.auroraCardStyle
 import eu.kanade.presentation.more.settings.settingsTitleColor
 import eu.kanade.presentation.more.settings.widget.AppThemePreviewItem
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterEventPhase
+import eu.kanade.presentation.seasonal.winter.treasury.WinterTreasuryScreen
+import eu.kanade.presentation.seasonal.winter.treasury.rememberWinterTreasuryPalette
+import eu.kanade.presentation.seasonal.winter.treasury.winterOpticalRim
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.TachiyomiTheme
 import eu.kanade.tachiyomi.ui.home.components.AvatarFrameDecorations
@@ -129,7 +141,6 @@ object SettingsTreasuryScreen : SearchableSettings {
         val crystalVisible = crystalAppearance.receipt.isEligible || crystalAppearance.receipt.isGranted
         val unlockableManager = remember { Injekt.get<UnlockableManager>() }
         val userProfilePreferences = remember { Injekt.get<UserProfilePreferences>() }
-
         val debugBypassLocksPref = uiPreferences.debugBypassTreasuryLocks()
         val debugBypassLocks by debugBypassLocksPref.collectAsStateWithLifecycle()
 
@@ -976,6 +987,39 @@ object SettingsTreasuryScreen : SearchableSettings {
             )
         }
 
+        val winterState = LocalWinterSeasonState.current
+        if (winterState.eventPhase != WinterEventPhase.PRE_LAUNCH) {
+            val winterArchiveLocked =
+                winterState.eventPhase == WinterEventPhase.POST_SEASON &&
+                    winterState.ownedRelics.isEmpty()
+            preferences.add(
+                Preference.PreferenceItem.CustomPreference(
+                    title = stringResource(
+                        AYMR.strings.winter_treasury_section_title,
+                        stringResource(AYMR.strings.theme_winter_hearth),
+                    ),
+                ) {
+                    val navigator = LocalNavigator.currentOrThrow
+                    val context = LocalContext.current
+                    val closedMessage = stringResource(AYMR.strings.winter_treasury_card_closed_desc)
+                    TreasuryWinterKeepsake(
+                        locked = winterArchiveLocked,
+                        onOpenPostcard = {
+                            if (winterArchiveLocked) {
+                                Toast.makeText(
+                                    context,
+                                    closedMessage,
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            } else {
+                                navigator.push(WinterTreasuryScreen())
+                            }
+                        },
+                    )
+                },
+            )
+        }
+
         preferences.add(
             Preference.PreferenceItem.CustomPreference(title = stringResource(AYMR.strings.treasury_auras)) {
                 TreasuryAuraSelector(
@@ -1773,6 +1817,139 @@ private fun TreasuryPathCard(
                     null
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowForward, contentDescription = null, tint = accent)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TreasuryWinterKeepsake(
+    locked: Boolean = false,
+    onOpenPostcard: () -> Unit,
+) {
+    val palette = rememberWinterTreasuryPalette()
+    val isEInk = palette.isEInk
+    val imageFilter = remember(isEInk) {
+        if (isEInk) ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) else null
+    }
+    val cardShape = RoundedCornerShape(if (isEInk) 16.dp else 22.dp)
+    val cardFillBrush = when {
+        isEInk -> null
+        palette.isAmoled -> Brush.verticalGradient(listOf(Color(0xFF0D1210), Color(0xFF070908)))
+        palette.isDark -> Brush.verticalGradient(listOf(Color(0xFF19221E), Color(0xFF121815)))
+        else -> Brush.verticalGradient(listOf(Color.White, Color(0xFFF5F4EF)))
+    }
+    val ctaBrush = if (isEInk) {
+        null
+    } else {
+        Brush.verticalGradient(listOf(palette.crimsonHi, palette.crimson, palette.crimsonLo))
+    }
+
+    TreasurySectionStage(
+        title = stringResource(AYMR.strings.winter_treasury_card_title),
+        subtitle = stringResource(AYMR.strings.winter_treasury_card_subtitle),
+        accent = if (isEInk) palette.einkBorder else palette.spruce,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .winterOpticalRim(
+                    shape = cardShape,
+                    fillBrush = cardFillBrush,
+                    fillColor = if (isEInk) palette.surface else Color.Unspecified,
+                    rimTop = palette.rimTop,
+                    rimMid = palette.rimMid,
+                    rimBot = palette.rimBot,
+                    isEInk = isEInk,
+                    einkBorderColor = palette.einkBorder,
+                    borderWidth = if (isEInk) 1.5.dp else 1.dp,
+                )
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable(onClick = onOpenPostcard)
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.winter_treasury_anime_globe),
+                    contentDescription = null,
+                    contentScale = ContentScale.Fit,
+                    colorFilter = imageFilter,
+                    alpha = if (locked) 0.45f else 1f,
+                    modifier = Modifier.size(68.dp),
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = stringResource(AYMR.strings.theme_winter_hearth),
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 19.sp,
+                        color = if (locked) palette.textMuted else palette.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (locked) {
+                            stringResource(AYMR.strings.winter_treasury_card_closed_desc)
+                        } else {
+                            stringResource(AYMR.strings.winter_treasury_card_desc)
+                        },
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = palette.textMuted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .height(36.dp)
+                        .winterOpticalRim(
+                            shape = CircleShape,
+                            fillBrush = if (locked) null else ctaBrush,
+                            fillColor = when {
+                                isEInk -> palette.einkBorder
+                                locked -> palette.surfaceElevated
+                                else -> Color.Unspecified
+                            },
+                            rimTop = if (locked) palette.rimTop else Color(0xFFFFE0E4).copy(alpha = 0.48f),
+                            rimMid = if (locked) palette.rimMid else Color(0xFFFFD2D8).copy(alpha = 0.16f),
+                            rimBot = Color.Black.copy(alpha = 0.20f),
+                            isEInk = isEInk,
+                            einkBorderColor = palette.einkBorder,
+                            borderWidth = if (isEInk) 1.5.dp else 1.dp,
+                        )
+                        .padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = if (locked) {
+                            stringResource(AYMR.strings.winter_treasury_closed)
+                        } else {
+                            stringResource(AYMR.strings.winter_treasury_open)
+                        },
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = when {
+                            isEInk -> palette.bg
+                            locked -> palette.textMuted
+                            else -> palette.onCrimson
+                        },
+                        maxLines = 1,
+                    )
                 }
             }
         }

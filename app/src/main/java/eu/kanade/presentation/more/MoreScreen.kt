@@ -5,6 +5,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material.icons.automirrored.outlined.Label
+import androidx.compose.material.icons.outlined.AcUnit
 import androidx.compose.material.icons.outlined.Book
 import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.material.icons.outlined.FormatQuote
@@ -70,6 +71,7 @@ fun MoreScreen(
     showReelsEntry: Boolean = false,
     onClickReels: () -> Unit = {},
     onClickDebugCrystal: () -> Unit = {},
+    onClickDebugWinterEvent: () -> Unit = {},
 ) {
     TutorialScreenEntry(TipAnchor.MORE_TAB)
     Scaffold { contentPadding ->
@@ -236,6 +238,15 @@ fun MoreScreen(
                         subtitle = stringResource(AYMR.strings.lattice_open_manual_summary),
                         icon = Icons.Outlined.Hub,
                         onPreferenceClick = onClickOpenLatticeGrid,
+                    )
+                }
+            }
+            if (BuildConfig.WINTER_LAB_ENABLED) {
+                item {
+                    TextPreferenceWidget(
+                        title = stringResource(AYMR.strings.winter_debug_title),
+                        icon = Icons.Outlined.AcUnit,
+                        onPreferenceClick = onClickDebugWinterEvent,
                     )
                 }
             }

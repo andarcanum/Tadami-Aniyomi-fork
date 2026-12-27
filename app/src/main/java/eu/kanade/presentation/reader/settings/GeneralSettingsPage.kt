@@ -1,6 +1,7 @@
 package eu.kanade.presentation.reader.settings
 
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -25,6 +26,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
@@ -77,7 +81,10 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
 
     // Section: display.
     AuroraGlassSection(title = stringResource(MR.strings.pref_category_display)) {
-        AuroraFieldLabel(stringResource(MR.strings.pref_reader_theme))
+        AuroraFieldLabel(
+            text = stringResource(MR.strings.pref_reader_theme),
+            helpText = stringResource(AYMR.strings.reader_help_theme),
+        )
         AuroraSegmentedRow(
             options = themes.map { stringResource(it.first) },
             selectedIndex = themes.indexOfFirst { it.second == readerTheme },
@@ -87,6 +94,7 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_fullscreen),
             pref = screenModel.preferences.fullscreen(),
+            helpText = stringResource(AYMR.strings.reader_help_fullscreen),
         )
         // B-M5: was a one-shot fullscreen().get() in the condition - the cutout row never
         // appeared/disappeared when the toggle flipped until the dialog was reopened.
@@ -94,19 +102,23 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
             AuroraToggleRow(
                 label = stringResource(MR.strings.pref_cutout_short),
                 pref = screenModel.preferences.cutoutShort(),
+                helpText = stringResource(AYMR.strings.reader_help_cutout_short),
             )
         }
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_keep_screen_on),
             pref = screenModel.preferences.keepScreenOn(),
+            helpText = stringResource(AYMR.strings.reader_help_keep_screen_on),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_show_page_number),
             pref = screenModel.preferences.showPageNumber(),
+            helpText = stringResource(AYMR.strings.reader_help_show_page_number),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_show_reading_time_left),
             pref = screenModel.preferences.showReadingTimeLeft(),
+            helpText = stringResource(AYMR.strings.reader_help_show_reading_time),
         )
         val showThinProgressBar by screenModel.preferences.showThinProgressBar().collectAsState()
         AuroraToggleRow(
@@ -114,6 +126,7 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
             subtitle = stringResource(AYMR.strings.pref_reader_thin_progress_bar_summary),
             checked = showThinProgressBar,
             onClick = { screenModel.preferences.showThinProgressBar().set(!showThinProgressBar) },
+            helpText = stringResource(AYMR.strings.reader_help_thin_progress_bar),
         )
     }
 
@@ -123,10 +136,12 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_auto_webtoon_mode),
             pref = screenModel.preferences.useAutoWebtoon(),
+            helpText = stringResource(AYMR.strings.reader_help_auto_webtoon),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_read_with_long_tap),
             pref = screenModel.preferences.readWithLongTap(),
+            helpText = stringResource(AYMR.strings.reader_help_long_tap),
         )
         val volumeKeysAdjustAutoScroll by screenModel.preferences.volumeKeysAdjustAutoScroll().collectAsState()
         AuroraToggleRow(
@@ -136,6 +151,7 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
             onClick = {
                 screenModel.preferences.volumeKeysAdjustAutoScroll().set(!volumeKeysAdjustAutoScroll)
             },
+            helpText = stringResource(AYMR.strings.reader_help_volume_auto_scroll),
         )
         val chapterChangeHaptics by screenModel.preferences.chapterChangeHaptics().collectAsState()
         AuroraToggleRow(
@@ -145,9 +161,13 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
             onClick = {
                 screenModel.preferences.chapterChangeHaptics().set(!chapterChangeHaptics)
             },
+            helpText = stringResource(AYMR.strings.reader_help_chapter_haptics),
         )
         val edgeTapGuardDp by screenModel.preferences.edgeTapGuardDp().collectAsState()
-        AuroraFieldLabel(stringResource(AYMR.strings.pref_edge_tap_guard))
+        AuroraFieldLabel(
+            text = stringResource(AYMR.strings.pref_edge_tap_guard),
+            helpText = stringResource(AYMR.strings.reader_help_edge_tap_guard),
+        )
         AuroraChipFlow {
             listOf(0, 12, 20, 28).forEach { dp ->
                 val chipLabel = if (dp == 0) {
@@ -165,23 +185,28 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_always_show_chapter_transition),
             pref = screenModel.preferences.alwaysShowChapterTransition(),
+            helpText = stringResource(AYMR.strings.reader_help_always_chapter_transition),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_reader_finale_card),
             pref = screenModel.preferences.showFinaleCard(),
+            helpText = stringResource(AYMR.strings.reader_help_finale_card),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_page_transitions),
             pref = screenModel.preferences.pageTransitions(),
+            helpText = stringResource(AYMR.strings.reader_help_page_transitions),
         )
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_join_double_pages),
             pref = screenModel.preferences.joinDoublePages(),
+            helpText = stringResource(AYMR.strings.reader_help_join_double_pages),
         )
         if (joinDoublePages) {
             AuroraToggleRow(
                 label = stringResource(MR.strings.pref_shift_double_pages),
                 pref = screenModel.preferences.shiftDoublePages(),
+                helpText = stringResource(AYMR.strings.reader_help_shift_double_pages),
             )
         }
     }
@@ -191,10 +216,12 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
         AuroraToggleRow(
             label = stringResource(AYMR.strings.reader_toolbar_show_webview),
             pref = screenModel.preferences.showToolbarWebViewButton(),
+            helpText = stringResource(AYMR.strings.reader_help_toolbar_webview),
         )
         AuroraToggleRow(
             label = stringResource(AYMR.strings.reader_toolbar_show_share),
             pref = screenModel.preferences.showToolbarShareButton(),
+            helpText = stringResource(AYMR.strings.reader_help_toolbar_share),
         )
     }
 
@@ -204,12 +231,14 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
         AuroraNavRow(
             label = stringResource(MR.strings.action_settings),
             onClick = { showNavigatorSettings = true },
+            helpText = stringResource(AYMR.strings.reader_help_navigator_settings),
         )
         AuroraToggleRow(
             label = stringResource(AYMR.strings.pref_navigator_scrub_preview),
             subtitle = stringResource(AYMR.strings.pref_navigator_scrub_preview_summary),
             checked = navigatorScrubPreview,
             onClick = { screenModel.preferences.navigatorScrubPreview().set(!navigatorScrubPreview) },
+            helpText = stringResource(AYMR.strings.reader_help_navigator_scrub_preview),
         )
     }
 
@@ -235,7 +264,12 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
     }
 
     // Section: bottom bar actions (reorderable).
-    AuroraGlassSection(title = stringResource(MR.strings.pref_bottom_bar)) {
+    val bottomBarHelp = stringResource(AYMR.strings.reader_help_bottom_bar)
+    AuroraGlassSection(
+        title = stringResource(MR.strings.pref_bottom_bar),
+        helpText = bottomBarHelp,
+    ) {
+        val chromeAlpha = rememberPeekChromeAlpha()
         val lazyListState = rememberLazyListState()
         val reorderableState = rememberReorderableLazyListState(lazyListState) { from, to ->
             val item = orderListState.removeAt(from.index)
@@ -247,7 +281,8 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
             state = lazyListState,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(240.dp),
+                .height(240.dp)
+                .graphicsLayer { alpha = chromeAlpha },
             userScrollEnabled = false,
         ) {
             items(
@@ -279,6 +314,7 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
                             checked = checked,
                             onCheckedChange = { pref.set(!checked) },
                             dragHandleModifier = Modifier.draggableHandle(),
+                            helpText = bottomBarHelp,
                         )
                     }
                 }
@@ -297,20 +333,26 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
             subtitle = stringResource(AYMR.strings.pref_reader_hardware_tiles_summary),
             checked = hardwareTiles,
             onClick = { screenModel.preferences.hardwareTilesEnabled().set(!hardwareTiles) },
+            helpText = stringResource(AYMR.strings.reader_help_hardware_tiles),
         )
         AuroraToggleRow(
             label = stringResource(AYMR.strings.pref_reader_rgb565_tiles),
             subtitle = stringResource(AYMR.strings.pref_reader_rgb565_tiles_summary),
             checked = rgb565Tiles,
             onClick = { screenModel.preferences.rgb565ForGrayscale().set(!rgb565Tiles) },
+            helpText = stringResource(AYMR.strings.reader_help_rgb565_tiles),
         )
         AuroraToggleRow(
             label = stringResource(AYMR.strings.pref_reader_pause_shaders_on_fling),
             subtitle = stringResource(AYMR.strings.pref_reader_pause_shaders_on_fling_summary),
             checked = pauseShadersOnFling,
             onClick = { screenModel.preferences.pauseShadersOnFling().set(!pauseShadersOnFling) },
+            helpText = stringResource(AYMR.strings.reader_help_pause_shaders_fling),
         )
-        AuroraFieldLabel(stringResource(AYMR.strings.pref_reader_decoder_threads))
+        AuroraFieldLabel(
+            text = stringResource(AYMR.strings.pref_reader_decoder_threads),
+            helpText = stringResource(AYMR.strings.reader_help_decoder_threads),
+        )
         AuroraChipFlow {
             listOf(0, 2, 4, 6).forEach { count ->
                 val chipLabel = if (count == 0) {
@@ -332,6 +374,7 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
         AuroraToggleRow(
             label = stringResource(MR.strings.pref_flash_page),
             pref = screenModel.preferences.flashOnPageChange(),
+            helpText = stringResource(AYMR.strings.reader_help_eink_flash),
         )
         if (flashPageState) {
             AuroraSliderRow(
@@ -340,6 +383,7 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
                 valueRange = 1..15,
                 valueText = stringResource(MR.strings.pref_flash_duration_summary, flashMillis),
                 onChange = { flashMillisPref.set(it * ReaderPreferences.MILLI_CONVERSION) },
+                helpText = stringResource(AYMR.strings.reader_help_eink_flash_duration),
             )
             AuroraSliderRow(
                 label = stringResource(MR.strings.pref_flash_page_interval),
@@ -349,8 +393,12 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
                 onChange = {
                     flashIntervalPref.set(it)
                 },
+                helpText = stringResource(AYMR.strings.reader_help_eink_flash_interval),
             )
-            AuroraFieldLabel(stringResource(MR.strings.pref_flash_with))
+            AuroraFieldLabel(
+                text = stringResource(MR.strings.pref_flash_with),
+                helpText = stringResource(AYMR.strings.reader_help_eink_flash_color),
+            )
             AuroraChipFlow {
                 flashColors.forEach { (labelRes, value) ->
                     AuroraChip(
@@ -365,21 +413,35 @@ internal fun ColumnScope.GeneralPage(screenModel: ReaderSettingsScreenModel) {
     Spacer(Modifier.height(8.dp))
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun BottomBarReorderItem(
     label: String,
     checked: Boolean,
     onCheckedChange: () -> Unit,
     dragHandleModifier: Modifier,
+    helpText: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val appHaptics = LocalAppHaptics.current
+    val showHelp = LocalReaderSettingHelp.current
+    val haptics = LocalHapticFeedback.current
     Row(
         modifier = modifier
-            .clickable(onClick = {
-                appHaptics.tap()
-                onCheckedChange()
-            })
+            .combinedClickable(
+                onClick = {
+                    appHaptics.tap()
+                    onCheckedChange()
+                },
+                onLongClick = if (!helpText.isNullOrBlank() && showHelp != null) {
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showHelp(ReaderSettingHelp(title = label, body = helpText))
+                    }
+                } else {
+                    null
+                },
+            )
             .fillMaxWidth()
             .padding(
                 horizontal = 16.dp,

@@ -21,6 +21,7 @@ data class NovelTtsResolvedChapter(
     val nextChapterId: Long? = null,
     val originalModel: NovelTtsChapterModel,
     val translatedModel: NovelTtsChapterModel? = null,
+    val hasPartialTranslation: Boolean = false,
 )
 
 data class NovelTtsSessionCheckpoint(
@@ -137,8 +138,11 @@ class NovelTtsSessionController(
         val session = mutableState.value.session ?: return
         val sessionPrefersTranslatedText = session.textSource == NovelTtsTextSource.TRANSLATED
         if (sessionPrefersTranslatedText != preferredTranslatedText) {
-            restartFromCurrentPosition(preferredTranslatedText)
-            return
+            val canSwitch = !preferredTranslatedText || hasTranslatedModelForChapter(session.chapterId)
+            if (canSwitch) {
+                restartFromCurrentPosition(preferredTranslatedText)
+                return
+            }
         }
         updateState(session, NovelTtsPlaybackState.PLAYING)
         persistCheckpoint(session)
@@ -148,6 +152,11 @@ class NovelTtsSessionController(
     override suspend fun stop() {
         speaker.stop()
         sessionStore.clearCheckpoint()
+        mutableState.value = NovelTtsSessionUiState()
+    }
+
+    fun stopSyncWithoutSpeaker() {
+        sessionStore.clearCheckpointSync()
         mutableState.value = NovelTtsSessionUiState()
     }
 
@@ -188,6 +197,7 @@ class NovelTtsSessionController(
         if (endOfChapterSleepGate?.invoke() == true) return
 
         if (session.autoAdvanceChapter && session.nextChapterId != null) {
+            val previousPendingChapterHandoffId = mutableState.value.pendingChapterHandoffId
             persistChapterHandoffCheckpoint(session)
             mutableState.value = mutableState.value.copy(
                 playbackState = NovelTtsPlaybackState.PLAYING,
@@ -201,7 +211,15 @@ class NovelTtsSessionController(
             // the auto-advance instead of being overwritten by the resurrected session below.
             val stateAfterLoad = mutableState.value
             if (stateAfterLoad.session == null || stateAfterLoad.playbackState != NovelTtsPlaybackState.PLAYING) {
-                clearPendingChapterHandoff()
+                if (stateAfterLoad.session == null || previousPendingChapterHandoffId == null) {
+                    clearPendingChapterHandoff()
+                } else {
+                    // Restore the prior unacknowledged chapter handoff so a pause during a later
+                    // prefetch does not strand a backgrounded reader on an earlier chapter.
+                    mutableState.value = stateAfterLoad.copy(
+                        pendingChapterHandoffId = previousPendingChapterHandoffId,
+                    )
+                }
                 return
             }
             val nextSession = buildSession(
@@ -232,7 +250,10 @@ class NovelTtsSessionController(
         }
         val updatedSession = session.copy(wordIndex = safeWordIndex)
         updateState(updatedSession, mutableState.value.playbackState)
-        persistCheckpoint(updatedSession)
+        persistCheckpoint(
+            updatedSession,
+            paused = mutableState.value.playbackState == NovelTtsPlaybackState.PAUSED,
+        )
     }
 
     suspend fun restoreFromCheckpoint() {
@@ -267,7 +288,10 @@ class NovelTtsSessionController(
         if (session.autoAdvanceChapter == autoAdvanceChapter) return
         val updatedSession = session.copy(autoAdvanceChapter = autoAdvanceChapter)
         updateState(updatedSession, mutableState.value.playbackState)
-        persistCheckpoint(updatedSession)
+        persistCheckpoint(
+            updatedSession,
+            paused = mutableState.value.playbackState == NovelTtsPlaybackState.PAUSED,
+        )
     }
 
     suspend fun switchToPreferredTextSource(preferTranslatedText: Boolean) {
@@ -276,7 +300,14 @@ class NovelTtsSessionController(
         val wantsTranslated = preferTranslatedText
         val isTranslated = session.textSource == NovelTtsTextSource.TRANSLATED
         if (wantsTranslated == isTranslated) return
+        if (wantsTranslated && !hasTranslatedModelForChapter(session.chapterId)) return
         restartFromCurrentPosition(preferTranslatedText)
+    }
+
+    private suspend fun hasTranslatedModelForChapter(chapterId: Long): Boolean {
+        val cached = cachedResolvedChapter?.takeIf { it.chapterId == chapterId }
+        if (cached?.translatedModel != null) return true
+        return loadChapterCached(chapterId)?.translatedModel != null
     }
 
     private suspend fun completeSession() {
@@ -332,7 +363,13 @@ class NovelTtsSessionController(
         )
     }
 
-    private fun clearPendingChapterHandoff() {
+    fun acknowledgeChapterHandoff(chapterId: Long) {
+        val state = mutableState.value
+        if (state.pendingChapterHandoffId != chapterId) return
+        mutableState.value = state.copy(pendingChapterHandoffId = null)
+    }
+
+    fun clearPendingChapterHandoff() {
         val state = mutableState.value
         if (state.pendingChapterHandoffId == null) return
         mutableState.value = state.copy(pendingChapterHandoffId = null)

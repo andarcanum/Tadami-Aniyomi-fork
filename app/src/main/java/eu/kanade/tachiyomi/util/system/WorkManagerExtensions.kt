@@ -65,5 +65,7 @@ suspend fun CoroutineWorker.setForegroundSafely() {
         delay(500)
     } catch (e: IllegalStateException) {
         logcat(LogPriority.ERROR, e) { "Not allowed to set foreground job" }
+    } catch (e: SecurityException) {
+        logcat(LogPriority.ERROR, e) { "Not allowed to set foreground job" }
     }
 }

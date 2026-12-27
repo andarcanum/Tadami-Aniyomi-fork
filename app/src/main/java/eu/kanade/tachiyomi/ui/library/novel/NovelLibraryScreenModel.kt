@@ -914,11 +914,15 @@ class NovelLibraryScreenModel(
             novelId = novel.id,
             applyScanlatorFilter = true,
         )
+        val historyChapterId = novelHistoryRepository.getHistoryByNovelId(novel.id)
+            .filter { (it.readAt?.time ?: 0L) > 0L }
+            .maxByOrNull { it.readAt?.time ?: 0L }
+            ?.chapterId
         // Book-mode titles keep their reading position in the book state; without it the resolver
         // fell back to the per-chapter heuristic and "continue" reopened the book at the wrong
         // chapter.
         val bookState = getNovelBookState.await(novel.id)
-        return resolveNovelResumeChapter(chapters, null, bookState)
+        return resolveNovelResumeChapter(chapters, historyChapterId, bookState)
     }
 
     suspend fun getNextUnreadChapter(item: NovelLibraryItem): NovelChapter? {
@@ -1067,8 +1071,7 @@ class NovelLibraryScreenModel(
     }
 
     private fun FilterPreferences.hasActiveFilters(): Boolean {
-        return downloadedOnly ||
-            languages.isNotEmpty() ||
+        return languages.isNotEmpty() ||
             listOf(
                 downloadedFilter,
                 unreadFilter,

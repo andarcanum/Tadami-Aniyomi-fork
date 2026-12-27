@@ -44,7 +44,7 @@ enum class NovelReaderTypographyPreset {
 
 data class NovelReaderSettings(
     // Display
-    val fontSize: Int,
+    val fontSize: Float,
     val lineHeight: Float,
     val margin: Int,
     val textAlign: TextAlign,
@@ -223,6 +223,9 @@ enum class NovelReaderBackgroundTexture {
     PAPER_GRAIN,
     LINEN,
     PARCHMENT,
+
+    /** Winter «Зимний очаг» washi paper with a static warm desk-lamp glow. */
+    WINTER_PAPER,
 }
 
 enum class NovelReaderAppearanceMode {
@@ -335,7 +338,7 @@ data class NovelReaderColorTheme(
 @Serializable
 data class NovelReaderOverride(
     // Display
-    val fontSize: Int? = null,
+    val fontSize: Float? = null,
     val lineHeight: Float? = null,
     val margin: Int? = null,
     val textAlign: TextAlign? = null,
@@ -549,6 +552,7 @@ class NovelReaderPreferences(
     }
 
     init {
+        migrateLegacyFontSizeIfNeeded()
         migrateLegacyParagraphSpacingIfNeeded()
         migrateLegacyOverrideParagraphSpacingIfNeeded()
         migrateLegacyBackgroundSelectionIfNeeded()
@@ -557,7 +561,16 @@ class NovelReaderPreferences(
     }
 
     // Display
-    fun fontSize() = preferenceStore.getInt("novel_reader_font_size", DEFAULT_FONT_SIZE)
+    fun fontSize() = preferenceStore.getFloat("novel_reader_font_size_sp", DEFAULT_FONT_SIZE)
+
+    private fun migrateLegacyFontSizeIfNeeded() {
+        val legacyPreference = preferenceStore.getInt("novel_reader_font_size", DEFAULT_FONT_SIZE.toInt())
+        if (!legacyPreference.isSet()) return
+        if (!fontSize().isSet()) {
+            fontSize().set(legacyPreference.get().toFloat())
+        }
+        legacyPreference.delete()
+    }
 
     fun typographyPreset() = preferenceStore.getEnum(
         "novel_reader_typography_preset",
@@ -1596,7 +1609,7 @@ class NovelReaderPreferences(
             hyphenationEnabled().changes(),
         ) { values: Array<Any?> ->
             DisplaySettings(
-                values[0] as Int,
+                values[0] as Float,
                 values[1] as Float,
                 values[2] as Int,
                 (values[3] as? TextAlign) ?: TextAlign.SOURCE,
@@ -2089,7 +2102,7 @@ class NovelReaderPreferences(
 
     // Вспомогательные data classes для группировки в Flow
     private data class DisplaySettings(
-        val fontSize: Int,
+        val fontSize: Float,
         val lineHeight: Float,
         val margin: Int,
         val textAlign: TextAlign,
@@ -2244,7 +2257,7 @@ class NovelReaderPreferences(
     )
 
     companion object {
-        const val DEFAULT_FONT_SIZE = 16
+        const val DEFAULT_FONT_SIZE = 16f
         const val DEFAULT_LINE_HEIGHT = 1.6f
         const val DEFAULT_MARGIN = 16
         const val DEFAULT_PARAGRAPH_SPACING_DP = 12
@@ -2293,4 +2306,21 @@ private fun NovelReaderOverride.normalizeLegacyPageTransitionStyle(): NovelReade
     } else {
         this
     }
+}
+
+internal fun snapNovelFontSize(value: Float): Float {
+    return (value.coerceIn(12f, 28f) * 2f).roundToInt() / 2f
+}
+
+internal fun formatNovelFontSize(value: Float): String {
+    val snapped = snapNovelFontSize(value)
+    return if (snapped % 1f == 0f) {
+        snapped.toInt().toString()
+    } else {
+        String.format(java.util.Locale.US, "%.1f", snapped)
+    }
+}
+
+internal fun snapNovelLineHeight(value: Float): Float {
+    return (value.coerceIn(1.0f, 2.0f) * 20f).roundToInt() / 20f
 }

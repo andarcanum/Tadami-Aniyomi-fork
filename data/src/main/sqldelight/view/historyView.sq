@@ -16,16 +16,38 @@ SELECT
 FROM mangas
 JOIN chapters
 ON mangas._id = chapters.manga_id
+LEFT JOIN excluded_scanlators
+ON chapters.manga_id = excluded_scanlators.manga_id
+AND chapters.scanlator = excluded_scanlators.scanlator
 JOIN history
 ON chapters._id = history.chapter_id
 JOIN (
-    SELECT chapters.manga_id, chapters._id AS chapter_id, MAX(history.last_read) AS last_read
-    FROM chapters JOIN history
-    ON chapters._id = history.chapter_id
-    WHERE history.last_read > 0
-    GROUP BY chapters.manga_id
+    SELECT
+        manga_id,
+        chapter_id,
+        last_read
+    FROM (
+        SELECT
+            chapters.manga_id AS manga_id,
+            chapters._id AS chapter_id,
+            history.last_read AS last_read,
+            ROW_NUMBER() OVER (
+                PARTITION BY chapters.manga_id
+                ORDER BY history.last_read DESC, history._id DESC
+            ) AS rn
+        FROM chapters
+        JOIN history
+        ON chapters._id = history.chapter_id
+        LEFT JOIN excluded_scanlators
+        ON chapters.manga_id = excluded_scanlators.manga_id
+        AND chapters.scanlator = excluded_scanlators.scanlator
+        WHERE history.last_read > 0
+        AND excluded_scanlators.scanlator IS NULL
+    )
+    WHERE rn = 1
 ) AS max_last_read
-ON chapters.manga_id = max_last_read.manga_id;
+ON chapters.manga_id = max_last_read.manga_id
+WHERE excluded_scanlators.scanlator IS NULL;
 
 history:
 SELECT
@@ -62,8 +84,12 @@ history.time_read AS readDuration
 FROM history
 JOIN chapters
 ON chapters._id = history.chapter_id
+LEFT JOIN excluded_scanlators
+ON chapters.manga_id = excluded_scanlators.manga_id
+AND chapters.scanlator = excluded_scanlators.scanlator
 JOIN mangas
 ON mangas._id = chapters.manga_id
 WHERE history.last_read > 0
+AND excluded_scanlators.scanlator IS NULL
 ORDER BY history.last_read DESC
 LIMIT 1;

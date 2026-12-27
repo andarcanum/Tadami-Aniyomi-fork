@@ -28,7 +28,11 @@ internal suspend fun AndroidNovelDatabaseHandler.getCurrentNovelDatabaseContext(
  */
 internal suspend fun <T> AndroidNovelDatabaseHandler.withNovelTransaction(block: suspend () -> T): T {
     val transactionContext =
-        coroutineContext[TransactionElement]?.transactionDispatcher ?: createTransactionContext()
+        coroutineContext[TransactionElement]?.let { existingElement ->
+            existingElement.transactionDispatcher +
+                existingElement +
+                suspendingTransactionId.asContextElement(System.identityHashCode(existingElement))
+        } ?: createTransactionContext()
     return withContext(transactionContext) {
         val transactionElement = coroutineContext[TransactionElement]!!
         transactionElement.acquire()

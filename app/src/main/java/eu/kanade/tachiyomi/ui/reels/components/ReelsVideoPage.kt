@@ -3,9 +3,12 @@ package eu.kanade.tachiyomi.ui.reels.components
 import android.app.Activity
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,9 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,19 +24,23 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
@@ -48,6 +53,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -55,12 +61,14 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -81,8 +89,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
@@ -97,9 +110,11 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.components.AuroraFrostCancel
 import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.components.auroraMenuRimLightBrush
@@ -112,6 +127,8 @@ import eu.kanade.tachiyomi.ui.reels.ReelsQualityItemState
 import eu.kanade.tachiyomi.ui.reels.ReelsQualityPlayback
 import eu.kanade.tachiyomi.ui.reels.player.ReelsPlayerView
 import eu.kanade.tachiyomi.ui.reels.player.ReelsSeekRequest
+import eu.kanade.tachiyomi.ui.reels.player.ReelsTrackSelectionCommand
+import eu.kanade.tachiyomi.ui.reels.player.ReelsTracksSnapshot
 import eu.kanade.tachiyomi.ui.reels.player.ReelsZoom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -121,6 +138,7 @@ import tachiyomi.domain.reels.anime.model.ReelsQualityPreference
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -133,6 +151,7 @@ fun ReelsVideoPage(
     isPreload: Boolean = false,
     isPlaying: Boolean,
     isMuted: Boolean,
+    showUnmuteCue: Boolean = false,
     isLiked: Boolean,
     isHdQuality: Boolean,
     // Contract v29: this item is owned by the quality controller. While the actual binding
@@ -154,6 +173,7 @@ fun ReelsVideoPage(
     // Feed-level immersive chrome flag: the side action bar and the bottom meta hide
     // together with the top bar.
     chromeVisible: Boolean = true,
+    singleTapToPause: Boolean = false,
     // Landscape top bar had no search entry: the field is rendered by the host, but nothing in
     // the rotated chrome could open it.
     showSearch: Boolean = false,
@@ -272,6 +292,12 @@ fun ReelsVideoPage(
     onToggleDataSaver: () -> Unit = {},
     playbackSpeed: Float = 1f,
     onPlaybackSpeedChange: ((Float) -> Unit)? = null,
+    preferredAudioLanguage: String = SourcePreferences.REELS_TRACK_AUTO,
+    preferredSubtitleMode: String = SourcePreferences.REELS_TRACK_AUTO,
+    trackSelectionCommand: ReelsTrackSelectionCommand? = null,
+    onTrackCommandConsumed: (Long) -> Unit = {},
+    onTracksChanged: (ReelsTracksSnapshot) -> Unit = {},
+    onOpenTracks: ((ReelsTracksDialogTab) -> Unit)? = null,
     sleepTimerValue: String = "Выкл",
     onCycleSleepTimer: () -> Unit = {},
     offlineUsedText: String = "",
@@ -285,6 +311,10 @@ fun ReelsVideoPage(
     onToggleChrome: () -> Unit = {},
     headers: Map<String, String> = emptyMap(),
     playbackHeadersProvider: (() -> Map<String, String>)? = null,
+    isDeckOpen: Boolean = false,
+    onOpenDeck: ((ReelsApertureDeckTab) -> Unit)? = null,
+    deckBadgeActive: Boolean = false,
+    onScrubActiveChanged: ((Boolean) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
@@ -295,7 +325,8 @@ fun ReelsVideoPage(
     var durationSec by remember(item) { mutableFloatStateOf(item.durationSec ?: 0f) }
     var seekRequest by remember(item.id) { mutableStateOf<ReelsSeekRequest?>(null) }
     var seekSequence by remember(item.id) { mutableLongStateOf(0L) }
-    var scrubUiState by remember(item.id) { mutableStateOf(ReelsScrubUiState()) }
+    var scrubMetaState by remember(item.id) { mutableStateOf(ReelsScrubUiState()) }
+    val scrubProgressState = remember(item.id) { mutableFloatStateOf(0f) }
     val scrubThumbnailCache = remember(item.id) { ReelsScrubThumbnailCache<ImageBitmap>() }
     var scrubThumbVersion by remember(item.id) { mutableIntStateOf(0) }
     DisposableEffect(item.id) {
@@ -309,12 +340,18 @@ fun ReelsVideoPage(
     var isBuffering by remember(item.id) { mutableStateOf(false) }
     var drawerOpen by remember(item.id) { mutableStateOf(false) }
     var drawerTab by remember(item.id) { mutableIntStateOf(0) }
+    val effectiveDrawerOpen = drawerOpen || isDeckOpen
+    val currentEffectiveDrawerOpen by rememberUpdatedState(effectiveDrawerOpen)
     var qualityDialogMode by remember(item.id) { mutableStateOf<ReelsQualityDialogMode?>(null) }
+    var tracksSnapshot by remember(item.id) { mutableStateOf(ReelsTracksSnapshot()) }
+    var portraitMetaHeightPx by remember(item.id) { mutableIntStateOf(0) }
+    var landscapeMetaHeightPx by remember(item.id) { mutableIntStateOf(0) }
     // Persistent Pinch-to-Zoom state (1x..4x) + pan offset; kept across finger lifts like a
     // pro video player and reset when switching reels or toggling Fit/Fill aspect mode.
     val zoomScale = remember(item.id) { Animatable(1f) }
     val zoomOffsetX = remember(item.id) { Animatable(0f) }
     val zoomOffsetY = remember(item.id) { Animatable(0f) }
+    val isZoomed by remember(item.id) { derivedStateOf { ReelsZoom.isZoomed(zoomScale.value) } }
     var isPinchZooming by remember(item.id) { mutableStateOf(false) }
     var pageViewportWidthPx by remember(item.id) { mutableFloatStateOf(0f) }
     var pageViewportHeightPx by remember(item.id) { mutableFloatStateOf(0f) }
@@ -378,6 +415,23 @@ fun ReelsVideoPage(
             }
         }
     }
+    val currentOnScrubActiveChanged by rememberUpdatedState(onScrubActiveChanged)
+    var reportedScrubActive by remember(item.id) { mutableStateOf(false) }
+    LaunchedEffect(scrubMetaState.isActive, isActive) {
+        val next = isActive && scrubMetaState.isActive
+        if (next != reportedScrubActive) {
+            reportedScrubActive = next
+            currentOnScrubActiveChanged?.invoke(next)
+        }
+    }
+    DisposableEffect(item.id) {
+        onDispose {
+            if (reportedScrubActive) {
+                reportedScrubActive = false
+                currentOnScrubActiveChanged?.invoke(false)
+            }
+        }
+    }
     val seekNotice = rememberReelsSeekNotice(item.id, isActive, isInPictureInPicture)
     val currentSeekNotice by rememberUpdatedState(seekNotice)
 
@@ -386,6 +440,10 @@ fun ReelsVideoPage(
     // a slot for a different item after a feed reset); values read inside the gesture must
     // not be captured from the composition that launched it.
     val currentOnTogglePlayPause by rememberUpdatedState(onTogglePlayPause)
+    val currentOnToggleChrome by rememberUpdatedState(onToggleChrome)
+    val currentSingleTapToPause by rememberUpdatedState(singleTapToPause)
+    val currentChromeVisible by rememberUpdatedState(chromeVisible)
+    val currentIsPlaying by rememberUpdatedState(isPlaying)
     val currentOnLike by rememberUpdatedState(onLike)
     val currentOnFirstFramePresented by rememberUpdatedState(onFirstFramePresented)
     val currentOnPlayingStateChanged by rememberUpdatedState(onPlayingStateChanged)
@@ -398,7 +456,7 @@ fun ReelsVideoPage(
     val currentLandscapePullUpSeek by rememberUpdatedState(landscapePullUpSeekEnabled)
     val currentOnScrubStart by rememberUpdatedState(onScrubStart)
     val currentOnUnmuteIfMuted by rememberUpdatedState(onUnmuteIfMuted)
-    val currentIsScrubbing by rememberUpdatedState(scrubUiState.isActive)
+    val currentIsScrubbing by rememberUpdatedState(scrubMetaState.isActive)
     var edgeGestureHud by remember(item.id) { mutableStateOf<ReelsEdgeGestureHudState?>(null) }
     var edgeGestureHideToken by remember(item.id) { mutableLongStateOf(0L) }
     LaunchedEffect(edgeGestureHideToken, edgeGestureHud?.isDragging) {
@@ -423,8 +481,10 @@ fun ReelsVideoPage(
         }
     }
     var localPlaybackSpeed by remember { mutableFloatStateOf(1f) }
+    var lockedPlaybackSpeed by remember(item.id) { mutableStateOf<Float?>(null) }
     val effectivePlaybackSpeed = if (onPlaybackSpeedChange != null) playbackSpeed else localPlaybackSpeed
     val updatePlaybackSpeed: (Float) -> Unit = { newSpeed ->
+        lockedPlaybackSpeed = null
         if (onPlaybackSpeedChange != null) {
             onPlaybackSpeedChange(newSpeed)
         } else {
@@ -435,6 +495,15 @@ fun ReelsVideoPage(
     // playbackSpeed is the user's *chosen* rate (button, drawer) and must survive the finger lift.
     var heldRate by remember(item.id) { mutableStateOf<Float?>(null) }
     val currentHeldRate by rememberUpdatedState(heldRate)
+    var isSpeedLockHolding by remember(item.id) { mutableStateOf(false) }
+    val currentIsSpeedLockHolding by rememberUpdatedState(isSpeedLockHolding)
+    LaunchedEffect(isActive) {
+        if (!isActive) {
+            lockedPlaybackSpeed = null
+            heldRate = null
+            isSpeedLockHolding = false
+        }
+    }
     // Timestamp of the last speed-hold release: replaces the sticky boolean flag that stayed
     // true forever when change.consume() cancelled detectTapGestures.
     var lastHoldEndedAtMs by remember(item.id) { mutableLongStateOf(0L) }
@@ -723,13 +792,17 @@ fun ReelsVideoPage(
                 )
             }
             .pointerInput(item.id) {
-                // Persistent multi-touch Pinch-to-Zoom (1x..4x) + 2-finger pan: keeps the user's
-                // chosen scale when fingers lift (snapping to exact 1x only below 1.05x).
-                // Activates strictly when >=2 fingers are down so single-finger vertical pager
-                // swipes, taps, and hold-to-rate gestures are completely unaffected.
+                // Persistent multi-touch Pinch-to-Zoom (1x..4x) + 2-finger/1-finger pan: keeps the
+                // user's chosen scale when fingers lift (snapping to exact 1x only below 1.05x).
+                // When already zoomed, 1-finger drag pans the zoomed frame and consumes the pointer
+                // so VerticalPager does not steal the gesture.
+                val panSlopPx = viewConfiguration.touchSlop * 0.8f
                 awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
+                    val firstDown = awaitFirstDown(requireUnconsumed = false)
+                    var trackedPointerId = firstDown.id
+                    var panAccum = Offset.Zero
                     var zooming = false
+                    var panning = false
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -737,37 +810,91 @@ fun ReelsVideoPage(
                             if (pressedCount >= 2) {
                                 val zoomChange = event.calculateZoom()
                                 val panChange = event.calculatePan()
-                                if (!zooming && (zoomChange != 1f || pressedCount >= 2)) {
+                                if (!zooming) {
                                     zooming = true
+                                    panning = false
                                     isPinchZooming = true
                                 }
-                                if (zooming) {
-                                    val nextScale = ReelsZoom.normalizeScale(zoomScale.value * zoomChange)
+                                val nextScale = ReelsZoom.normalizeScale(zoomScale.value * zoomChange)
+                                val (nextX, nextY) = ReelsZoom.clampOffset(
+                                    offsetX = zoomOffsetX.value + panChange.x,
+                                    offsetY = zoomOffsetY.value + panChange.y,
+                                    scale = nextScale,
+                                    viewWidth = size.width.toFloat(),
+                                    viewHeight = size.height.toFloat(),
+                                )
+                                coroutineScope.launch {
+                                    zoomScale.snapTo(nextScale)
+                                    zoomOffsetX.snapTo(nextX)
+                                    zoomOffsetY.snapTo(nextY)
+                                }
+                                event.changes.forEach { if (!it.isConsumed) it.consume() }
+                            } else if (pressedCount == 0) {
+                                break
+                            } else if (zooming) {
+                                // Only 1 finger remains after pinch: restore chrome and hand off to 1-finger pan.
+                                zooming = false
+                                isPinchZooming = false
+                                val remaining = event.changes.firstOrNull { it.pressed } ?: break
+                                trackedPointerId = remaining.id
+                                panAccum = Offset.Zero
+                                panning = ReelsZoom.isZoomed(zoomScale.value) && !currentIsTouchLocked
+                            } else {
+                                val change = event.changes.firstOrNull { it.id == trackedPointerId }
+                                    ?: event.changes.firstOrNull { it.pressed }
+                                    ?: break
+                                if (!change.pressed) break
+                                val currentScale = zoomScale.value
+                                if (!ReelsZoom.isZoomed(currentScale) || currentIsTouchLocked) {
+                                    panning = false
+                                    panAccum = Offset.Zero
+                                    continue
+                                }
+                                if (panning) {
+                                    val delta = change.positionChange()
+                                    if (!change.isConsumed) change.consume()
                                     val (nextX, nextY) = ReelsZoom.clampOffset(
-                                        offsetX = zoomOffsetX.value + panChange.x,
-                                        offsetY = zoomOffsetY.value + panChange.y,
-                                        scale = nextScale,
+                                        offsetX = zoomOffsetX.value + delta.x,
+                                        offsetY = zoomOffsetY.value + delta.y,
+                                        scale = currentScale,
                                         viewWidth = size.width.toFloat(),
                                         viewHeight = size.height.toFloat(),
                                     )
                                     coroutineScope.launch {
-                                        zoomScale.snapTo(nextScale)
                                         zoomOffsetX.snapTo(nextX)
                                         zoomOffsetY.snapTo(nextY)
                                     }
-                                    event.changes.forEach { if (!it.isConsumed) it.consume() }
+                                } else if (
+                                    !change.isConsumed &&
+                                    currentHeldRate == null &&
+                                    !currentIsSpeedLockHolding &&
+                                    !currentIsScrubbing
+                                ) {
+                                    panAccum += change.positionChange()
+                                    if (panAccum.getDistance() > panSlopPx) {
+                                        panning = true
+                                        change.consume()
+                                        val (nextX, nextY) = ReelsZoom.clampOffset(
+                                            offsetX = zoomOffsetX.value + panAccum.x,
+                                            offsetY = zoomOffsetY.value + panAccum.y,
+                                            scale = currentScale,
+                                            viewWidth = size.width.toFloat(),
+                                            viewHeight = size.height.toFloat(),
+                                        )
+                                        coroutineScope.launch {
+                                            zoomOffsetX.snapTo(nextX)
+                                            zoomOffsetY.snapTo(nextY)
+                                        }
+                                    }
                                 }
-                            } else if (pressedCount == 0) {
-                                break
-                            } else if (zooming) {
-                                // Only 1 finger remains after pinch: restore chrome immediately.
-                                isPinchZooming = false
                             }
                         }
                     } finally {
-                        if (zooming) {
+                        if (zooming || panning) {
                             isPinchZooming = false
                             lastHoldEndedAtMs = SystemClock.elapsedRealtime()
+                        }
+                        if (zooming) {
                             val settledScale = ReelsZoom.normalizeScale(zoomScale.value, snapToBase = true)
                             if (!ReelsZoom.isZoomed(settledScale)) {
                                 // Only snap back when pinched close to 1x; otherwise persist zoom!
@@ -783,11 +910,16 @@ fun ReelsVideoPage(
                 // VerticalPager swipes work effortlessly.
                 val topExclusionPx = 48.dp.toPx()
                 val bottomExclusionPx = 72.dp.toPx()
+                val sideBackExclusionPx = LANDSCAPE_BACK_EXCLUSION_DP.dp.toPx()
                 val minGestureSpanPx = 180.dp.toPx()
                 val touchSlop = viewConfiguration.touchSlop
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (!currentIsLandscape || currentIsTouchLocked) return@awaitEachGesture
+                    if (!currentIsLandscape || currentIsTouchLocked ||
+                        currentEffectiveDrawerOpen
+                    ) {
+                        return@awaitEachGesture
+                    }
                     val zone = resolveLandscapeEdgeZone(
                         xPx = down.position.x,
                         yPx = down.position.y,
@@ -797,6 +929,7 @@ fun ReelsVideoPage(
                         bottomExclusionPx = bottomExclusionPx,
                         brightnessEnabled = currentBrightnessGestureEnabled,
                         volumeEnabled = currentVolumeGestureEnabled,
+                        sideBackExclusionPx = sideBackExclusionPx,
                     ) ?: return@awaitEachGesture
 
                     val gestureSpanPx = maxOf(size.height.toFloat() * 0.65f, minGestureSpanPx)
@@ -815,7 +948,13 @@ fun ReelsVideoPage(
                             if (event.changes.count { it.pressed } >= 2) break
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
-                            if (!dragging && (change.isConsumed || currentIsScrubbing || currentHeldRate != null)) {
+                            if (!dragging && (
+                                    change.isConsumed ||
+                                        currentIsScrubbing ||
+                                        currentHeldRate != null ||
+                                        currentIsSpeedLockHolding
+                                    )
+                            ) {
                                 break
                             }
                             val delta = change.positionChange()
@@ -906,27 +1045,26 @@ fun ReelsVideoPage(
                 }
             }
             .pointerInput(item.id) {
-                // Hold-to-rate in portrait (0.5x / 2x) OR YouTube-style hold-and-lift direct
-                // scrubbing in landscape when landscapePullUpSeekEnabled is active.
+                // Unified Hold Choreography (Portrait + Landscape):
+                // - Long-press activates speed hold (0.5x left 50%, 2x right 50%)
+                // - Horizontal move > touchSlop * 1.5f (before speed-lock) transitions seamlessly to Direct Scrub
+                // - Downward slide > 48dp locks playback speed until tapped to reset
                 val fineEnterLiftPx = 32.dp.toPx()
                 val fineExitLiftPx = 10.dp.toPx()
+                val palmEdgeMarginPx = 18.dp.toPx()
+                val speedLockSlideDownPx = 48.dp.toPx()
+                val scrubTriggerDxPx = viewConfiguration.touchSlop * 1.5f
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    if (currentIsTouchLocked) return@awaitEachGesture
+                    if (currentIsTouchLocked || currentEffectiveDrawerOpen) return@awaitEachGesture
+                    // Reject accidental palm/finger rests right on the physical screen bezel.
+                    if (down.position.x < palmEdgeMarginPx || down.position.x > size.width - palmEdgeMarginPx) {
+                        return@awaitEachGesture
+                    }
                     val rate = reelsHoldRate(down.position.x, size.width.toFloat())
                         ?: return@awaitEachGesture
-                    val useLandscapeHoldSeek =
-                        currentIsLandscape && currentLandscapePullUpSeek && currentDurationSec > 0f
-                    val timeout = if (useLandscapeHoldSeek) {
-                        min(viewConfiguration.longPressTimeoutMillis, 260L)
-                    } else {
-                        viewConfiguration.longPressTimeoutMillis
-                    }
-                    val slop = if (useLandscapeHoldSeek) {
-                        viewConfiguration.touchSlop * 2f
-                    } else {
-                        viewConfiguration.touchSlop * 3f
-                    }
+                    val timeout = viewConfiguration.longPressTimeoutMillis
+                    val slop = viewConfiguration.touchSlop * 2.5f
                     val gaveUpEarly = withTimeoutOrNull(timeout) {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -941,250 +1079,411 @@ fun ReelsVideoPage(
                     } == true
                     if (gaveUpEarly) return@awaitEachGesture
 
-                    if (useLandscapeHoldSeek) {
-                        val fineController = ReelsFineScrubController(
-                            fineEnterLiftPx = fineEnterLiftPx,
-                            fineExitLiftPx = fineExitLiftPx,
-                        )
-                        val startProgress = progressState.floatValue.coerceIn(0f, 1f)
-                        val trackWidthPx = (size.width.toFloat() - 32.dp.toPx()).coerceAtLeast(1f)
-                        fineController.start(
-                            initialProgress = startProgress,
-                            barWidthPx = trackWidthPx,
-                            durationSec = currentDurationSec,
-                            startProgress = startProgress,
-                        )
-                        currentOnScrubStart()
+                    var holdDxFromActivate = 0f
+                    var holdDyFromActivate = 0f
+                    var scrubbingFromHold = false
+                    var lockedThisHold = false
+                    var fineController: ReelsFineScrubController? = null
+                    var scrubStartProgress = 0f
+                    var scrubTrackWidthPx = 1f
+                    var lastLiveSeekAtMs = 0L
+                    var lastFineTickSec = 0
+
+                    try {
+                        heldRate = rate
                         hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                        scrubUiState = ReelsScrubUiState(
-                            isActive = true,
-                            progress = fineController.progress,
-                            startProgress = startProgress,
-                            isFineMode = false,
-                            fromScreenGesture = true,
-                            barWidthPx = trackWidthPx,
-                        )
-                        var lastLiveSeekAtMs = SystemClock.elapsedRealtime()
-                        var lastFineTickSec = (fineController.progress * currentDurationSec).roundToInt()
-                        try {
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                if (event.changes.count { it.pressed } >= 2) {
-                                    fineController.cancel()
-                                    break
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            if (event.changes.count { it.pressed } >= 2) {
+                                fineController?.cancel()
+                                break
+                            }
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            val delta = change.positionChange()
+                            if (!change.isConsumed) change.consume()
+
+                            if (!scrubbingFromHold && !lockedThisHold) {
+                                holdDxFromActivate += delta.x
+                                holdDyFromActivate += delta.y
+
+                                // Tactile Speed-Lock: downward slide > 48dp while holding speed
+                                if (holdDyFromActivate > speedLockSlideDownPx &&
+                                    abs(holdDyFromActivate) > abs(holdDxFromActivate)
+                                ) {
+                                    lockedThisHold = true
+                                    lockedPlaybackSpeed = rate
+                                    heldRate = null
+                                    isSpeedLockHolding = true
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    continue
                                 }
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.pressed) break
-                                val delta = change.positionChange()
-                                if (!change.isConsumed) change.consume()
-                                val modeToggled = fineController.move(
+
+                                // Seamless Hold -> Direct Scrub on horizontal movement
+                                if (abs(holdDxFromActivate) > scrubTriggerDxPx && currentDurationSec > 0f) {
+                                    scrubbingFromHold = true
+                                    heldRate = null
+                                    val controller = ReelsFineScrubController(
+                                        fineEnterLiftPx = fineEnterLiftPx,
+                                        fineExitLiftPx = fineExitLiftPx,
+                                    )
+                                    scrubStartProgress = progressState.floatValue.coerceIn(0f, 1f)
+                                    scrubTrackWidthPx = (size.width.toFloat() - 32.dp.toPx()).coerceAtLeast(1f)
+                                    controller.start(
+                                        initialProgress = scrubStartProgress,
+                                        barWidthPx = scrubTrackWidthPx,
+                                        durationSec = currentDurationSec,
+                                        startProgress = scrubStartProgress,
+                                    )
+                                    controller.move(
+                                        dx = holdDxFromActivate,
+                                        dy = 0f,
+                                        allowFineMode = currentIsLandscape && currentLandscapePullUpSeek,
+                                    )
+                                    fineController = controller
+                                    currentOnScrubStart()
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    scrubProgressState.floatValue = controller.progress
+                                    scrubMetaState = ReelsScrubUiState(
+                                        isActive = true,
+                                        progress = 0f,
+                                        startProgress = scrubStartProgress,
+                                        isFineMode = controller.isFineMode,
+                                        fromScreenGesture = true,
+                                        barWidthPx = scrubTrackWidthPx,
+                                    )
+                                    lastLiveSeekAtMs = SystemClock.elapsedRealtime()
+                                    lastFineTickSec = (controller.progress * currentDurationSec).roundToInt()
+                                    continue
+                                }
+                            } else if (scrubbingFromHold) {
+                                val controller = fineController ?: break
+                                val allowFine = currentIsLandscape && currentLandscapePullUpSeek
+                                val modeToggled = controller.move(
                                     dx = delta.x,
                                     dy = delta.y,
-                                    allowFineMode = true,
+                                    allowFineMode = allowFine,
                                 )
                                 if (modeToggled) {
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
                                 }
-                                if (fineController.isFineMode && currentDurationSec > 0f) {
-                                    val tickSec = (fineController.progress * currentDurationSec).roundToInt()
+                                if (controller.isFineMode && currentDurationSec > 0f) {
+                                    val tickSec = (controller.progress * currentDurationSec).roundToInt()
                                     if (tickSec != lastFineTickSec) {
                                         lastFineTickSec = tickSec
                                         hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     }
                                 }
-                                scrubUiState = ReelsScrubUiState(
+                                scrubProgressState.floatValue = controller.progress
+                                val nextMeta = ReelsScrubUiState(
                                     isActive = true,
-                                    progress = fineController.progress,
-                                    startProgress = startProgress,
-                                    isFineMode = fineController.isFineMode,
+                                    progress = 0f,
+                                    startProgress = scrubStartProgress,
+                                    isFineMode = controller.isFineMode,
                                     fromScreenGesture = true,
-                                    barWidthPx = trackWidthPx,
+                                    barWidthPx = scrubTrackWidthPx,
                                 )
+                                if (nextMeta != scrubMetaState) {
+                                    scrubMetaState = nextMeta
+                                }
                                 val now = SystemClock.elapsedRealtime()
                                 if (now - lastLiveSeekAtMs >= 75L) {
                                     lastLiveSeekAtMs = now
-                                    requestSeek(fineController.progress, liveScrub = true)
+                                    requestSeek(controller.progress, liveScrub = true)
                                 }
                             }
-                            fineController.end()?.let { target ->
-                                if (abs(target - startProgress) > 0.001f) {
+                        }
+                        if (scrubbingFromHold) {
+                            fineController?.end()?.let { target ->
+                                if (abs(target - scrubStartProgress) > 0.001f) {
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     requestSeek(target, liveScrub = false)
                                 }
                             }
-                        } finally {
-                            fineController.cancel()
-                            scrubUiState = ReelsScrubUiState()
-                            lastHoldEndedAtMs = SystemClock.elapsedRealtime()
                         }
-                    } else {
-                        try {
-                            heldRate = rate
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                if (!change.isConsumed) change.consume()
-                                if (!change.pressed) break
-                            }
-                        } finally {
-                            heldRate = null
-                            lastHoldEndedAtMs = SystemClock.elapsedRealtime()
+                    } finally {
+                        fineController?.cancel()
+                        if (scrubbingFromHold) {
+                            scrubProgressState.floatValue = 0f
+                            scrubMetaState = ReelsScrubUiState()
                         }
+                        heldRate = null
+                        isSpeedLockHolding = false
+                        lastHoldEndedAtMs = SystemClock.elapsedRealtime()
                     }
                 }
             }
             .pointerInput(item.id) {
-                detectTapGestures(
-                    onTap = {
-                        // Suppress only a lift event arriving immediately after a hold/pinch;
-                        // never use a sticky boolean that stays true when consume() cancels tap.
-                        val sinceHold = SystemClock.elapsedRealtime() - lastHoldEndedAtMs
-                        if (heldRate == null && !isPinchZooming && sinceHold >= HOLD_TAP_SUPPRESS_MS) {
-                            currentOnTogglePlayPause()
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val firstDown = awaitFirstDown(requireUnconsumed = true)
+                    if (currentIsTouchLocked || currentEffectiveDrawerOpen) return@awaitEachGesture
+                    awaitTapUpOrNull(firstDown, touchSlop) ?: return@awaitEachGesture
+                    val sinceHold = SystemClock.elapsedRealtime() - lastHoldEndedAtMs
+                    if (currentHeldRate != null ||
+                        currentIsSpeedLockHolding ||
+                        isPinchZooming ||
+                        currentIsScrubbing ||
+                        sinceHold < HOLD_TAP_SUPPRESS_MS
+                    ) {
+                        return@awaitEachGesture
+                    }
+
+                    val secondDown = withTimeoutOrNull(DOUBLE_TAP_WINDOW_MS) {
+                        awaitFirstDown(requireUnconsumed = true)
+                    }
+                    if (secondDown == null) {
+                        val afterWaitSinceHold = SystemClock.elapsedRealtime() - lastHoldEndedAtMs
+                        if (!currentIsTouchLocked &&
+                            currentHeldRate == null &&
+                            !currentIsSpeedLockHolding &&
+                            !isPinchZooming &&
+                            !currentIsScrubbing &&
+                            afterWaitSinceHold >= HOLD_TAP_SUPPRESS_MS
+                        ) {
+                            if (currentSingleTapToPause) {
+                                val wasPlaying = currentIsPlaying
+                                currentOnTogglePlayPause()
+                                if (wasPlaying && !currentChromeVisible) {
+                                    currentOnToggleChrome()
+                                }
+                            } else {
+                                currentOnToggleChrome()
+                            }
                         }
-                    },
-                    onDoubleTap = { offset ->
-                        // Left / right thirds seek ±10s, center double-tap likes.
-                        val activeDurationSec = currentDurationSec
-                        val seekDeltaSec = when {
-                            activeDurationSec > 0f && offset.x < size.width / 3f -> -10f
-                            activeDurationSec > 0f && offset.x > size.width * 2f / 3f -> 10f
-                            else -> 0f
-                        }
-                        if (seekDeltaSec != 0f) {
+                    } else {
+                        val secondUp = awaitTapUpOrNull(secondDown, touchSlop) ?: return@awaitEachGesture
+                        if (currentIsTouchLocked) return@awaitEachGesture
+                        secondUp.consume()
+                        val tapOffset = secondUp.position
+                        if (ReelsZoom.isZoomed(zoomScale.value)) {
                             hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            seekBy(seekDeltaSec, showNotice = true)
+                            animateZoomTo(1f, true)
                         } else {
-                            // Set-like, not toggle: the second double-tap on an already liked
-                            // reel must stay a like.
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
-                            currentOnLike()
-                            heartBurstSequence++
-                            val burst = HeartBurst(
-                                id = heartBurstSequence,
-                                position = offset,
-                                rotationDeg = Random.nextFloat() * 36f - 18f,
-                            )
-                            heartBursts.add(burst)
+                            // Consistent double-tap zones in both portrait and landscape:
+                            // left/right thirds seek (±10s, or ±5s on clips shorter than 20s),
+                            // and the center third always likes.
+                            val activeDurationSec = currentDurationSec
+                            val seekStepSec = if (activeDurationSec in 0.1f..19.9f) 5f else 10f
+                            val seekDeltaSec = when {
+                                activeDurationSec > 0f && tapOffset.x < size.width / 3f -> -seekStepSec
+                                activeDurationSec > 0f && tapOffset.x > size.width * 2f / 3f -> seekStepSec
+                                else -> 0f
+                            }
+                            if (seekDeltaSec != 0f) {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                seekBy(seekDeltaSec, showNotice = true)
+                            } else {
+                                // Set-like, not toggle: the second double-tap on an already liked
+                                // reel must stay a like.
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                                currentOnLike()
+                                heartBurstSequence++
+                                val burst = HeartBurst(
+                                    id = heartBurstSequence,
+                                    position = tapOffset,
+                                    rotationDeg = Random.nextFloat() * 36f - 18f,
+                                )
+                                heartBursts.add(burst)
+                            }
                         }
-                    },
-                )
+                    }
+                }
             },
     ) {
         val effectiveChromeVisible = chromeVisible && !isPinchZooming
-        // 1. Video Player & Poster layer (supports pinch-to-zoom via graphicsLayer)
-        ReelsPlayerView(
-            videoUrl = videoUrl,
-            posterUrl = item.posterUrlVertical ?: item.posterUrl,
-            isActive = isActive,
-            isPreload = isPreload,
-            isMuted = isMuted,
-            isPlaying = isPlaying,
-            isAutoAdvance = isAutoAdvance,
-            isCropMode = isCropMode,
-            isStill = declaredStill,
-            isMediaUnplayable = mediaPlan == ReelMediaPlan.UNPLAYABLE,
-            isLastPage = isLastPage,
-            cacheKey = cacheKey,
-            clipIdentity = clipIdentity,
-            mediaIdentity = mediaIdentity,
-            videoDescription = listOfNotNull(item.author, item.title).joinToString(" — ").ifBlank { null },
-            seekRequest = seekRequest,
-            seekToPositionMs = if (isActive && !initialSeekPositionApplied) initialSeekPositionMs else null,
-            onSeekPositionConsumed = {
-                initialSeekPositionApplied = true
-                onInitialSeekPositionConsumed()
-            },
-            isScrubbing = scrubUiState.isActive,
-            onScrubFrameCaptured = { capturedFraction, bitmap ->
-                scrubThumbnailCache.put(capturedFraction, currentDurationSec, bitmap)
-                scrubThumbVersion++
-            },
-            onRenderedFirstFrame = {
-                if (currentIsActive) currentOnFirstFramePresented(currentItemId)
-            },
-            onProgressUpdate = {
-                if (!scrubUiState.isActive) {
-                    progressState.floatValue = it
-                }
-            },
-            onBufferUpdate = { bufferFractionState.floatValue = it },
-            onVideoCompleted = onVideoCompleted,
-            // The player-reported duration is authoritative; the server value is only a
-            // placeholder until STATE_READY (wrong server durations must not stick).
-            knownDurationSec = item.durationSec ?: 0f,
-            onDurationKnown = { durationSec = it },
-            onVideoLandscapeKnown = { landscape ->
-                isLandscapeVideo = landscape
-                onVideoLandscapeKnown(landscape)
-            },
-            onVideoSizeKnown = { width, height ->
-                videoSize = width to height
-                onVideoSizeKnown(width, height)
-            },
-            onPlaybackError = { msg ->
-                onPlaybackError(msg) {
-                    if (qualityModeEnabled) onRetryQuality()
-                    retrySignal++
-                }
-            },
-            onBufferingChanged = { isBuffering = it },
-            onPlaybackRunningChanged = { playing ->
-                actuallyPlaying = playing
-                if (currentIsActive) currentOnPlayingStateChanged(playing)
-            },
-            onRefreshExpiredUrl = {
-                when {
-                    qualityModeEnabled -> {
-                        onRetryQuality()
-                        true
-                    }
-                    resolveUrl != null -> {
-                        urlRefreshSignal++
-                        true
-                    }
-                    else -> onRefreshExpiredUrl?.invoke() == true
-                }
-            },
-            onCodecFallback = {
-                when {
-                    !qualityModeEnabled && pinnedHd && item.videoUrl.isNotBlank() && item.videoUrl != videoUrl -> {
-                        pinnedHd = false
-                        true
-                    }
-                    else -> onCodecFallback?.invoke() == true
-                }
-            },
-            isInPictureInPicture = isInPictureInPicture,
-            isMeteredNetwork = isMeteredNetwork,
-            playbackSpeed = heldRate ?: effectivePlaybackSpeed,
-            zoomScale = zoomScale.value,
-            zoomOffsetX = zoomOffsetX.value,
-            zoomOffsetY = zoomOffsetY.value,
-            retrySignal = retrySignal,
-            headers = headers,
-            playbackHeadersProvider = playbackHeadersProvider,
-            webUrl = item.webUrl,
-            modifier = Modifier.fillMaxSize(),
+        val isEInk = AuroraTheme.colors.isEInk
+        val deckScale by animateFloatAsState(
+            targetValue = if (!isLandscape && !isEInk && isDeckOpen) 0.94f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "deck_stage_scale",
         )
+        val deckOffsetDp by animateFloatAsState(
+            targetValue = if (!isLandscape && !isEInk && isDeckOpen) -72f else 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            ),
+            label = "deck_stage_offset",
+        )
+        // 1. Video Player & Poster layer (supports pinch-to-zoom and Aperture Deck stage shrink via graphicsLayer)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (!isLandscape && !isEInk) {
+                        scaleX = deckScale
+                        scaleY = deckScale
+                        translationY = deckOffsetDp.dp.toPx()
+                        shape = RoundedCornerShape(if (isDeckOpen) 20.dp else 0.dp)
+                        clip = isDeckOpen
+                    }
+                },
+        ) {
+            ReelsPlayerView(
+                videoUrl = videoUrl,
+                posterUrl = item.posterUrlVertical ?: item.posterUrl,
+                isActive = isActive,
+                isPreload = isPreload,
+                isMuted = isMuted,
+                isPlaying = isPlaying,
+                isAutoAdvance = isAutoAdvance &&
+                    !scrubMetaState.isActive &&
+                    !effectiveDrawerOpen &&
+                    qualityDialogMode == null &&
+                    !showHideDialog,
+                isCropMode = isCropMode,
+                isStill = declaredStill,
+                isMediaUnplayable = mediaPlan == ReelMediaPlan.UNPLAYABLE,
+                isLastPage = isLastPage,
+                cacheKey = cacheKey,
+                clipIdentity = clipIdentity,
+                mediaIdentity = mediaIdentity,
+                videoDescription = listOfNotNull(item.author, item.title).joinToString(" — ").ifBlank { null },
+                seekRequest = seekRequest,
+                seekToPositionMs = if (isActive && !initialSeekPositionApplied) initialSeekPositionMs else null,
+                onSeekPositionConsumed = {
+                    initialSeekPositionApplied = true
+                    onInitialSeekPositionConsumed()
+                },
+                isScrubbing = scrubMetaState.isActive,
+                onScrubFrameCaptured = { capturedFraction, bitmap ->
+                    scrubThumbnailCache.put(capturedFraction, currentDurationSec, bitmap)
+                    scrubThumbVersion++
+                },
+                onRenderedFirstFrame = {
+                    if (currentIsActive) currentOnFirstFramePresented(currentItemId)
+                },
+                onProgressUpdate = {
+                    if (!scrubMetaState.isActive) {
+                        progressState.floatValue = it
+                    }
+                },
+                onBufferUpdate = { bufferFractionState.floatValue = it },
+                onVideoCompleted = onVideoCompleted,
+                // The player-reported duration is authoritative; the server value is only a
+                // placeholder until STATE_READY (wrong server durations must not stick).
+                knownDurationSec = item.durationSec ?: 0f,
+                onDurationKnown = { durationSec = it },
+                onVideoLandscapeKnown = { landscape ->
+                    isLandscapeVideo = landscape
+                    onVideoLandscapeKnown(landscape)
+                },
+                onVideoSizeKnown = { width, height ->
+                    videoSize = width to height
+                    onVideoSizeKnown(width, height)
+                },
+                onPlaybackError = { msg ->
+                    onPlaybackError(msg) {
+                        if (qualityModeEnabled) onRetryQuality()
+                        retrySignal++
+                    }
+                },
+                onBufferingChanged = { isBuffering = it },
+                onPlaybackRunningChanged = { playing ->
+                    actuallyPlaying = playing
+                    if (currentIsActive) currentOnPlayingStateChanged(playing)
+                },
+                onRefreshExpiredUrl = {
+                    when {
+                        qualityModeEnabled -> {
+                            onRetryQuality()
+                            true
+                        }
+                        resolveUrl != null -> {
+                            urlRefreshSignal++
+                            true
+                        }
+                        else -> onRefreshExpiredUrl?.invoke() == true
+                    }
+                },
+                onCodecFallback = {
+                    when {
+                        !qualityModeEnabled && pinnedHd && item.videoUrl.isNotBlank() && item.videoUrl != videoUrl -> {
+                            pinnedHd = false
+                            true
+                        }
+                        else -> onCodecFallback?.invoke() == true
+                    }
+                },
+                isInPictureInPicture = isInPictureInPicture,
+                isMeteredNetwork = isMeteredNetwork,
+                playbackSpeed = heldRate ?: lockedPlaybackSpeed ?: effectivePlaybackSpeed,
+                zoomScaleProvider = { zoomScale.value },
+                zoomOffsetXProvider = { zoomOffsetX.value },
+                zoomOffsetYProvider = { zoomOffsetY.value },
+                retrySignal = retrySignal,
+                headers = headers,
+                playbackHeadersProvider = playbackHeadersProvider,
+                webUrl = item.webUrl,
+                isLandscape = isLandscape,
+                preferredAudioLanguage = preferredAudioLanguage,
+                preferredSubtitleMode = preferredSubtitleMode,
+                trackSelectionCommand = trackSelectionCommand,
+                onTrackCommandConsumed = onTrackCommandConsumed,
+                onTracksChanged = { snapshot ->
+                    tracksSnapshot = snapshot
+                    onTracksChanged(snapshot)
+                },
+                subtitleBottomPadding = run {
+                    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                    val safeBottom = maxOf(navBottom, 26.dp)
+                    val densityLocal = LocalDensity.current
+                    val hudVisible = effectiveChromeVisible && !scrubMetaState.isActive && !effectiveDrawerOpen
+                    when {
+                        isInPictureInPicture -> 8.dp
+                        isLandscape && hudVisible -> {
+                            val metaDp = with(densityLocal) { landscapeMetaHeightPx.toDp() }
+                            if (metaDp > 0.dp) (86.dp + metaDp + 10.dp).coerceAtMost(168.dp) else 118.dp
+                        }
+                        isLandscape -> 24.dp
+                        hudVisible -> {
+                            val metaDp = with(densityLocal) { portraitMetaHeightPx.toDp() }
+                            safeBottom + 48.dp + metaDp + 12.dp
+                        }
+                        else -> safeBottom + 20.dp
+                    }
+                },
+                subtitleEndPadding = if (!isLandscape && effectiveChromeVisible && !scrubMetaState.isActive &&
+                    !effectiveDrawerOpen
+                ) {
+                    80.dp
+                } else if (isLandscape) {
+                    56.dp
+                } else {
+                    16.dp
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
 
-        // Buffering spinner on the active page.
-        if (isBuffering && isActive) {
+        // Delayed buffering spinner on the active page (1200ms gate so brief buffers show only the Living Aurora Hairline).
+        var showCenterBufferingSpinner by remember(item.id) { mutableStateOf(false) }
+        LaunchedEffect(isBuffering, isActive) {
+            if (isBuffering && isActive) {
+                delay(1200L)
+                showCenterBufferingSpinner = true
+            } else {
+                showCenterBufferingSpinner = false
+            }
+        }
+        if (showCenterBufferingSpinner && isActive) {
             androidx.compose.material3.CircularProgressIndicator(
                 color = AuroraTheme.colors.accent,
-                modifier = Modifier.align(androidx.compose.ui.Alignment.Center),
+                modifier = Modifier.align(Alignment.Center),
             )
         }
 
         // 2. Cinema edge scrims for readable bare icons & text. The scrim is part of the
         // chrome: in clean fullscreen / auto-hidden state the video stays untouched, and
         // e-ink uses solid high-contrast backplates instead of translucent gradients.
-        val isEInk = AuroraTheme.colors.isEInk
         AnimatedVisibility(
             visible = effectiveChromeVisible && !isInPictureInPicture && !isEInk,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(200)),
             modifier = Modifier.fillMaxSize(),
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
@@ -1220,18 +1519,25 @@ fun ReelsVideoPage(
         }
 
         // 3. Center transport / Play-Pause overlay
+        // When singleTapToPause is OFF, tapping the video toggles HUD instead of pausing, so
+        // the center Play/Pause lens MUST appear alongside the visible chrome to pause playback.
+        // When singleTapToPause is ON in portrait, show strictly when paused and no overlay is open.
         AnimatedVisibility(
-            visible = if (isLandscape) {
-                (chromeVisible || !isPlaying) &&
-                    heldRate == null &&
-                    !drawerOpen &&
-                    qualityDialogMode == null &&
-                    !isInPictureInPicture
-            } else {
-                !isPlaying && !isInPictureInPicture
-            },
-            enter = fadeIn() + scaleIn(initialScale = 0.8f),
-            exit = fadeOut() + scaleOut(targetScale = 0.8f),
+            visible = (
+                if (isLandscape || !singleTapToPause) {
+                    effectiveChromeVisible || !isPlaying
+                } else {
+                    !isPlaying
+                }
+                ) &&
+                heldRate == null &&
+                !effectiveDrawerOpen &&
+                !isSearchBarOpen &&
+                qualityDialogMode == null &&
+                !isInPictureInPicture &&
+                !scrubMetaState.isActive,
+            enter = fadeIn(tween(150)),
+            exit = fadeOut(tween(200)),
             modifier = Modifier.align(Alignment.Center),
         ) {
             if (isLandscape) {
@@ -1250,9 +1556,10 @@ fun ReelsVideoPage(
             } else {
                 Box(
                     modifier = Modifier
-                        .size(72.dp)
+                        .size(64.dp)
+                        .clip(CircleShape)
                         .clickable(role = Role.Button, onClick = currentOnTogglePlayPause)
-                        .background(Color.Black.copy(alpha = 0.55f), shape = CircleShape),
+                        .background(Color.Black.copy(alpha = 0.48f), shape = CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -1260,8 +1567,8 @@ fun ReelsVideoPage(
                         contentDescription = stringResource(
                             if (!isPlaying) MR.strings.action_play else MR.strings.action_pause,
                         ),
-                        tint = Color.White.copy(alpha = 0.9f),
-                        modifier = Modifier.size(40.dp),
+                        tint = Color.White.copy(alpha = 0.94f),
+                        modifier = Modifier.size(36.dp),
                     )
                 }
             }
@@ -1283,8 +1590,10 @@ fun ReelsVideoPage(
         // 5. Speed pill + 5b. Pro-player Zoom HUD pill.
         ReelsTopSpeedAndZoomHud(
             holdingRate = heldRate,
+            lockedPlaybackSpeed = lockedPlaybackSpeed,
             effectivePlaybackSpeed = effectivePlaybackSpeed,
-            zoomScale = zoomScale.value,
+            isZoomed = isZoomed,
+            zoomScaleProvider = { zoomScale.value },
             isPinchZooming = isPinchZooming,
             isCropMode = isCropMode,
             isActive = isActive,
@@ -1294,9 +1603,10 @@ fun ReelsVideoPage(
             effectiveChromeVisible = effectiveChromeVisible,
             isSearchBarOpen = isSearchBarOpen,
             searchQuery = searchQuery,
-            drawerOpen = drawerOpen,
+            drawerOpen = effectiveDrawerOpen,
             qualityDialogOpen = qualityDialogMode != null,
-            isScrubbing = scrubUiState.isActive,
+            isScrubbing = scrubMetaState.isActive,
+            onClearLockedSpeed = { lockedPlaybackSpeed = null },
             onToggleCropMode = onToggleCropMode,
             onAnimateZoomTo = ::animateZoomTo,
         )
@@ -1347,7 +1657,8 @@ fun ReelsVideoPage(
                     ReelsLandscapeControlsOverlay(
                         item = item,
                         effectiveChromeVisible = effectiveChromeVisible,
-                        scrubUiState = scrubUiState,
+                        scrubMetaState = scrubMetaState,
+                        scrubProgressState = scrubProgressState,
                         progressState = progressState,
                         bufferFractionState = bufferFractionState,
                         durationSec = durationSec,
@@ -1387,13 +1698,28 @@ fun ReelsVideoPage(
                         landscapeVolumeGestureEnabled = landscapeVolumeGestureEnabled,
                         landscapePullUpSeekEnabled = landscapePullUpSeekEnabled,
                         drawerOpen = drawerOpen,
+                        effectiveDrawerOpen = effectiveDrawerOpen,
                         drawerTab = drawerTab,
                         onOpenDrawer = { tab ->
-                            drawerTab = tab
-                            drawerOpen = true
+                            if (onOpenDeck != null) {
+                                val deckTab = when (tab) {
+                                    2 -> ReelsApertureDeckTab.STREAM
+                                    1 -> ReelsApertureDeckTab.VAULT
+                                    else -> ReelsApertureDeckTab.NOW
+                                }
+                                onOpenDeck(deckTab)
+                            } else {
+                                drawerTab = tab
+                                drawerOpen = true
+                            }
                         },
                         onCloseDrawer = { drawerOpen = false },
                         onOpenQualityDialog = { mode -> qualityDialogMode = mode },
+                        tracks = tracksSnapshot,
+                        preferredAudioLanguage = preferredAudioLanguage,
+                        preferredSubtitleMode = preferredSubtitleMode,
+                        onOpenTracks = { tab -> onOpenTracks?.invoke(tab) },
+                        onLandscapeMetaHeightPxChanged = { landscapeMetaHeightPx = it },
                         onOpenHideDialog = {
                             drawerOpen = false
                             showHideDialog = true
@@ -1421,7 +1747,13 @@ fun ReelsVideoPage(
                         onShare = onShare,
                         onRequestSeek = ::requestSeek,
                         onScrubStart = onScrubStart,
-                        onScrubStateChange = { state -> scrubUiState = state },
+                        onScrubStateChange = { state ->
+                            scrubProgressState.floatValue = state.progress
+                            val nextMeta = state.copy(progress = 0f)
+                            if (nextMeta != scrubMetaState) {
+                                scrubMetaState = nextMeta
+                            }
+                        },
                         onToggleQuality = onToggleQuality,
                         onToggleAutoAdvance = onToggleAutoAdvance,
                         onToggleLandscapeBrightnessGesture = onToggleLandscapeBrightnessGesture,
@@ -1438,11 +1770,21 @@ fun ReelsVideoPage(
                 } else {
                     ReelsPortraitControlsOverlay(
                         item = item,
+                        showUnmuteCue = showUnmuteCue,
                         effectiveChromeVisible = effectiveChromeVisible,
-                        scrubUiState = scrubUiState,
+                        effectiveDrawerOpen = effectiveDrawerOpen,
+                        isPinchZooming = isPinchZooming,
+                        isZoomed = isZoomed,
+                        scrubMetaState = scrubMetaState,
+                        scrubProgressState = scrubProgressState,
                         progressState = progressState,
                         bufferFractionState = bufferFractionState,
                         durationSec = durationSec,
+                        isBuffering = isBuffering,
+                        playbackSpeed = heldRate ?: lockedPlaybackSpeed ?: effectivePlaybackSpeed,
+                        isIncognito = isIncognito,
+                        isLandscapeVideo = isLandscapeVideo,
+                        videoSize = videoSize,
                         isLiked = isLiked,
                         isMuted = isMuted,
                         showFollowAction = showFollowAction,
@@ -1458,6 +1800,8 @@ fun ReelsVideoPage(
                         downloadProgress = downloadProgress,
                         sourceBadgeName = sourceBadgeName,
                         sourceBadgeIcon = sourceBadgeIcon,
+                        onOpenDeck = onOpenDeck,
+                        deckBadgeActive = deckBadgeActive,
                         onToggleLike = onToggleLike,
                         onToggleMute = onToggleMute,
                         onShare = onShare,
@@ -1472,17 +1816,25 @@ fun ReelsVideoPage(
                         onCreatorClick = onCreatorClick,
                         onSourceBadgeClick = onSourceBadgeClick,
                         onRequestSeek = ::requestSeek,
+                        onBottomMetaHeightPxChanged = { portraitMetaHeightPx = it },
                         onScrubStart = onScrubStart,
-                        onScrubStateChange = { state -> scrubUiState = state },
+                        onScrubStateChange = { state ->
+                            scrubProgressState.floatValue = state.progress
+                            val nextMeta = state.copy(progress = 0f)
+                            if (nextMeta != scrubMetaState) {
+                                scrubMetaState = nextMeta
+                            }
+                        },
                     )
                 }
             }
         }
 
         // Unclipped Full-Page Scrub Thumbnail Preview & YouTube Fine-Scrubbing Filmstrip
-        if (isActive && !isInPictureInPicture && scrubUiState.isActive) {
+        if (isActive && !isInPictureInPicture && scrubMetaState.isActive) {
             ReelsScrubOverlayHost(
-                scrubUiState = scrubUiState,
+                scrubMetaState = scrubMetaState,
+                scrubProgressState = scrubProgressState,
                 scrubThumbVersion = scrubThumbVersion,
                 scrubThumbnailCache = scrubThumbnailCache,
                 durationSec = durationSec,
@@ -1515,8 +1867,10 @@ fun ReelsVideoPage(
 @Composable
 private fun BoxScope.ReelsTopSpeedAndZoomHud(
     holdingRate: Float?,
+    lockedPlaybackSpeed: Float?,
     effectivePlaybackSpeed: Float,
-    zoomScale: Float,
+    isZoomed: Boolean,
+    zoomScaleProvider: () -> Float,
     isPinchZooming: Boolean,
     isCropMode: Boolean,
     isActive: Boolean,
@@ -1529,15 +1883,16 @@ private fun BoxScope.ReelsTopSpeedAndZoomHud(
     drawerOpen: Boolean,
     qualityDialogOpen: Boolean,
     isScrubbing: Boolean,
+    onClearLockedSpeed: () -> Unit,
     onToggleCropMode: () -> Unit,
     onAnimateZoomTo: (Float, Boolean) -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
-    val pillRate = holdingRate ?: effectivePlaybackSpeed
+    val pillRate = holdingRate ?: lockedPlaybackSpeed ?: effectivePlaybackSpeed
+    val isLockedSpeed = holdingRate == null && lockedPlaybackSpeed != null
     val pillFast = pillRate > 1f
     val auroraColors = AuroraTheme.colors
     val showSpeedPill = pillRate != 1f && !isInPictureInPicture
-    val isZoomed = ReelsZoom.isZoomed(zoomScale)
     val showZoomHud = !isInPictureInPicture &&
         isActive &&
         !isSearchBarOpen &&
@@ -1577,6 +1932,11 @@ private fun BoxScope.ReelsTopSpeedAndZoomHud(
             val holdLabel = stringResource(
                 if (pillFast) MR.strings.reels_hold_fast else MR.strings.reels_hold_slow,
             )
+            val speedText = if (isLockedSpeed) {
+                stringResource(MR.strings.reels_speed_locked, reelsSpeedLabel(pillRate))
+            } else {
+                reelsSpeedLabel(pillRate)
+            }
             Row(
                 modifier = Modifier
                     .reelsFrostPill(
@@ -1585,6 +1945,16 @@ private fun BoxScope.ReelsTopSpeedAndZoomHud(
                         solid = auroraColors.cardBackground,
                         strong = true,
                     )
+                    .then(
+                        if (isLockedSpeed) {
+                            Modifier.clickable(role = Role.Button) {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onClearLockedSpeed()
+                            }
+                        } else {
+                            Modifier
+                        },
+                    )
                     .padding(horizontal = 13.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1592,21 +1962,31 @@ private fun BoxScope.ReelsTopSpeedAndZoomHud(
                 if (holdingRate != null) {
                     Text(
                         text = if (pillFast) "»" else "«",
-                        color = if (pillFast) auroraColors.accent else Color.White.copy(alpha = 0.75f),
+                        color = if (pillFast) {
+                            auroraColors.accent
+                        } else {
+                            auroraColors.textPrimary.copy(alpha = if (auroraColors.isEInk) 1f else 0.75f)
+                        },
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
                 }
                 Text(
-                    text = reelsSpeedLabel(pillRate),
-                    color = if (pillFast && holdingRate != null) auroraColors.accent else Color.White,
+                    text = speedText,
+                    color = if (pillFast && (holdingRate != null || isLockedSpeed)) {
+                        auroraColors.accent
+                    } else {
+                        auroraColors.textPrimary
+                    },
                     style = TextStyle(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         fontFeatureSettings = "tnum",
                     ),
-                    modifier = Modifier.semantics {
-                        contentDescription = holdLabel
+                    modifier = if (!isLockedSpeed) {
+                        Modifier.semantics { contentDescription = holdLabel }
+                    } else {
+                        Modifier
                     },
                 )
             }
@@ -1620,78 +2000,99 @@ private fun BoxScope.ReelsTopSpeedAndZoomHud(
             exit = fadeOut() + scaleOut(targetScale = 0.92f),
         ) {
             Row(
-                modifier = Modifier
-                    .reelsFrostPill(
-                        rim = auroraMenuRimLightBrush(auroraColors),
-                        eInk = auroraColors.isEInk,
-                        solid = auroraColors.cardBackground,
-                        strong = true,
-                    )
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = ReelsZoom.formatScaleLabel(zoomScale),
-                    color = auroraColors.accent,
-                    style = TextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFeatureSettings = "tnum",
-                    ),
-                )
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(CircleShape)
+                        .then(
+                            if (!isPinchZooming && isZoomed) {
+                                Modifier.clickable(
+                                    role = Role.Button,
+                                    onClickLabel = stringResource(MR.strings.action_reset),
+                                ) {
+                                    hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onAnimateZoomTo(1f, true)
+                                }
+                            } else {
+                                Modifier
+                            },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .reelsFrostPill(
+                                rim = auroraMenuRimLightBrush(auroraColors),
+                                eInk = auroraColors.isEInk,
+                                solid = auroraColors.cardBackground,
+                                strong = true,
+                            )
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        ReelsZoomBadgeText(
+                            zoomScaleProvider = zoomScaleProvider,
+                            color = auroraColors.accent,
+                        )
+                        if (!isPinchZooming && isZoomed) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = stringResource(MR.strings.action_reset),
+                                tint = auroraColors.textSecondary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
+                }
                 if (!isPinchZooming && isZoomed) {
                     val fitLabel = stringResource(MR.strings.reels_aspect_fit)
                     val fillLabel = stringResource(MR.strings.reels_aspect_fill)
-                    ReelsZoomPresetChip(
-                        label = fitLabel,
-                        selected = false,
-                        accent = auroraColors.accent,
-                        onClick = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (isCropMode) onToggleCropMode()
-                            onAnimateZoomTo(1f, true)
-                        },
-                    )
-                    ReelsZoomPresetChip(
-                        label = fillLabel,
-                        selected = false,
-                        accent = auroraColors.accent,
-                        onClick = {
-                            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            if (!isCropMode) onToggleCropMode()
-                            onAnimateZoomTo(1f, true)
-                        },
-                    )
-                    ReelsZoom.SCALE_PRESETS.forEach { preset ->
-                        val activePreset = abs(zoomScale - preset) < 0.08f
+                    Row(
+                        modifier = Modifier
+                            .height(32.dp)
+                            .reelsFrostPill(
+                                rim = auroraMenuRimLightBrush(auroraColors),
+                                eInk = auroraColors.isEInk,
+                                solid = auroraColors.cardBackground,
+                                strong = true,
+                            )
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
                         ReelsZoomPresetChip(
-                            label = ReelsZoom.formatScaleLabel(preset),
-                            selected = activePreset,
+                            label = fitLabel,
+                            selected = false,
                             accent = auroraColors.accent,
                             onClick = {
                                 hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onAnimateZoomTo(preset, false)
-                            },
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f))
-                            .clickable(role = Role.Button) {
-                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (isCropMode) onToggleCropMode()
                                 onAnimateZoomTo(1f, true)
                             },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = stringResource(MR.strings.action_reset),
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp),
+                        )
+                        ReelsZoomPresetChip(
+                            label = fillLabel,
+                            selected = false,
+                            accent = auroraColors.accent,
+                            onClick = {
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (!isCropMode) onToggleCropMode()
+                                onAnimateZoomTo(1f, true)
+                            },
+                        )
+                        ReelsZoomPresetChips(
+                            zoomScaleProvider = zoomScaleProvider,
+                            accent = auroraColors.accent,
+                            onSelectPreset = { preset ->
+                                hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onAnimateZoomTo(preset, false)
+                            },
                         )
                     }
                 }
@@ -1752,11 +2153,15 @@ private fun BoxScope.ReelsSeekNoticeOverlay(
                 )
             }.orEmpty(),
             style = TextStyle(
-                color = Color.White,
+                color = auroraColors.textPrimary,
                 fontSize = if (isLandscape) 18.sp else 12.sp,
                 fontWeight = FontWeight.Bold,
                 fontFeatureSettings = "tnum",
-                shadow = Shadow(color = Color.Black, offset = Offset(0f, 1f), blurRadius = 4f),
+                shadow = if (!auroraColors.isEInk && auroraColors.isDark) {
+                    Shadow(color = Color.Black, offset = Offset(0f, 1f), blurRadius = 4f)
+                } else {
+                    null
+                },
             ),
             maxLines = 1,
             modifier = Modifier
@@ -1775,7 +2180,8 @@ private fun BoxScope.ReelsSeekNoticeOverlay(
 private fun BoxScope.ReelsLandscapeControlsOverlay(
     item: ShortVideoItem,
     effectiveChromeVisible: Boolean,
-    scrubUiState: ReelsScrubUiState,
+    scrubMetaState: ReelsScrubUiState,
+    scrubProgressState: State<Float>,
     progressState: State<Float>,
     bufferFractionState: State<Float>,
     durationSec: Float,
@@ -1815,10 +2221,16 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
     landscapeVolumeGestureEnabled: Boolean,
     landscapePullUpSeekEnabled: Boolean,
     drawerOpen: Boolean,
+    effectiveDrawerOpen: Boolean,
     drawerTab: Int,
     onOpenDrawer: (Int) -> Unit,
     onCloseDrawer: () -> Unit,
     onOpenQualityDialog: (ReelsQualityDialogMode) -> Unit,
+    tracks: ReelsTracksSnapshot,
+    preferredAudioLanguage: String,
+    preferredSubtitleMode: String,
+    onOpenTracks: (ReelsTracksDialogTab) -> Unit,
+    onLandscapeMetaHeightPxChanged: (Int) -> Unit,
     onOpenHideDialog: () -> Unit,
     onBack: () -> Unit,
     onToggleChrome: () -> Unit,
@@ -1860,9 +2272,9 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
     val hapticFeedback = LocalHapticFeedback.current
     // Landscape TopBar
     AnimatedVisibility(
-        visible = effectiveChromeVisible || isSearchBarOpen,
-        enter = fadeIn() + slideInVertically { -it },
-        exit = fadeOut() + slideOutVertically { -it },
+        visible = (effectiveChromeVisible || isSearchBarOpen) && !effectiveDrawerOpen,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(200)),
         modifier = Modifier.align(Alignment.TopCenter),
     ) {
         ReelsLandscapeTopBar(
@@ -1895,9 +2307,9 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
 
     // Landscape Compact Bottom Meta (bottom-start, above the 2-row Unified Cinema Console)
     AnimatedVisibility(
-        visible = effectiveChromeVisible && !scrubUiState.isActive,
-        enter = fadeIn() + slideInVertically { it },
-        exit = fadeOut() + slideOutVertically { it },
+        visible = effectiveChromeVisible && !scrubMetaState.isActive && !effectiveDrawerOpen,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(200)),
         modifier = Modifier.align(Alignment.BottomStart),
     ) {
         ReelsBottomMeta(
@@ -1918,16 +2330,17 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
                 .fillMaxWidth(0.58f)
                 .padding(
                     start = 16.dp,
-                    bottom = 78.dp,
-                ),
+                    bottom = 86.dp,
+                )
+                .onSizeChanged { onLandscapeMetaHeightPxChanged(it.height) },
         )
     }
 
     // Landscape Bottom Unified Cinema Console (Seekbar + 36dp Unified Control Deck)
     AnimatedVisibility(
-        visible = effectiveChromeVisible,
-        enter = fadeIn() + slideInVertically { it },
-        exit = fadeOut() + slideOutVertically { it },
+        visible = effectiveChromeVisible && !effectiveDrawerOpen,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(200)),
         modifier = Modifier.align(Alignment.BottomCenter),
     ) {
         ReelsLandscapeScrubberDock(
@@ -1943,6 +2356,42 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
                     onOpenQualityDialog(ReelsQualityDialogMode.VIDEO)
                 }
             },
+            audioLabel = if (tracks.hasMultipleAudio || preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO) {
+                tracks.selectedAudio?.compactBadgeCode()
+                    ?: preferredAudioLanguage
+                        .takeIf { it != SourcePreferences.REELS_TRACK_AUTO }
+                        ?.substringBefore('-')
+                        ?.take(3)
+                        ?.uppercase(Locale.ROOT)
+                    ?: stringResource(MR.strings.reels_cc_auto_short)
+            } else {
+                null
+            },
+            audioActive = preferredAudioLanguage != SourcePreferences.REELS_TRACK_AUTO ||
+                tracks.hasManualAudioOverride,
+            onAudioClick = { onOpenTracks(ReelsTracksDialogTab.AUDIO) },
+            subtitleLabel = if (tracks.hasSubtitles || preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO) {
+                if (preferredSubtitleMode == SourcePreferences.REELS_TRACK_OFF || tracks.isTextDisabled) {
+                    stringResource(MR.strings.reels_off_short)
+                } else {
+                    tracks.selectedText?.compactBadgeCode()
+                        ?: preferredSubtitleMode
+                            .takeIf { it != SourcePreferences.REELS_TRACK_AUTO }
+                            ?.substringBefore('-')
+                            ?.take(3)
+                            ?.uppercase(Locale.ROOT)
+                        ?: stringResource(MR.strings.reels_cc_auto_short)
+                }
+            } else {
+                null
+            },
+            subtitleActive = preferredSubtitleMode != SourcePreferences.REELS_TRACK_OFF &&
+                !tracks.isTextDisabled && (
+                    tracks.selectedText != null ||
+                        preferredSubtitleMode != SourcePreferences.REELS_TRACK_AUTO ||
+                        tracks.hasManualTextOverride
+                    ),
+            onSubtitlesClick = { onOpenTracks(ReelsTracksDialogTab.SUBTITLES) },
             isCropMode = isCropMode,
             onToggleCropMode = {
                 onScrubStart()
@@ -1977,8 +2426,8 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
             onScrubPreview = { frac -> onRequestSeek(frac, true) },
             onScrubStart = onScrubStart,
             onScrubStateChange = onScrubStateChange,
-            externalScrubFraction = if (scrubUiState.isActive && scrubUiState.fromScreenGesture) {
-                scrubUiState.progress
+            externalScrubFraction = if (scrubMetaState.isActive && scrubMetaState.fromScreenGesture) {
+                scrubProgressState.value
             } else {
                 null
             },
@@ -2001,6 +2450,13 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
             qualityLabel = qualityEntryLabel,
             onOpenQualityVideo = { onOpenQualityDialog(ReelsQualityDialogMode.VIDEO) },
             onOpenQualityDefault = { onOpenQualityDialog(ReelsQualityDialogMode.GLOBAL) },
+            tracks = tracks,
+            preferredAudioLanguage = preferredAudioLanguage,
+            preferredSubtitleMode = preferredSubtitleMode,
+            onOpenTracks = { tab ->
+                onCloseDrawer()
+                onOpenTracks(tab)
+            },
             isCropMode = isCropMode,
             onToggleCropMode = {
                 onScrubStart()
@@ -2051,11 +2507,21 @@ private fun BoxScope.ReelsLandscapeControlsOverlay(
 @Composable
 private fun BoxScope.ReelsPortraitControlsOverlay(
     item: ShortVideoItem,
+    showUnmuteCue: Boolean = false,
     effectiveChromeVisible: Boolean,
-    scrubUiState: ReelsScrubUiState,
+    effectiveDrawerOpen: Boolean,
+    isPinchZooming: Boolean,
+    isZoomed: Boolean = false,
+    scrubMetaState: ReelsScrubUiState,
+    scrubProgressState: State<Float>,
     progressState: State<Float>,
     bufferFractionState: State<Float>,
     durationSec: Float,
+    isBuffering: Boolean,
+    playbackSpeed: Float,
+    isIncognito: Boolean,
+    isLandscapeVideo: Boolean?,
+    videoSize: Pair<Int, Int>? = null,
     isLiked: Boolean,
     isMuted: Boolean,
     showFollowAction: Boolean,
@@ -2071,6 +2537,8 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
     downloadProgress: Float?,
     sourceBadgeName: String?,
     sourceBadgeIcon: ImageBitmap?,
+    onOpenDeck: ((ReelsApertureDeckTab) -> Unit)?,
+    deckBadgeActive: Boolean,
     onToggleLike: () -> Unit,
     onToggleMute: () -> Unit,
     onShare: (Float) -> Unit,
@@ -2085,18 +2553,31 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
     onCreatorClick: ((String) -> Unit)?,
     onSourceBadgeClick: (() -> Unit)?,
     onRequestSeek: (Float, Boolean) -> Unit,
+    onBottomMetaHeightPxChanged: (Int) -> Unit = {},
     onScrubStart: () -> Unit,
     onScrubStateChange: (ReelsScrubUiState) -> Unit,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
+    val isEInk = AuroraTheme.colors.isEInk
+    val density = LocalDensity.current
     val navBarsBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     // Guarantee a safe margin of at least 26.dp even when system gesture bar is hidden (navBars == 0dp)
     val safeBottomInset = maxOf(navBarsBottomPadding, 26.dp)
     val controlsBottomPadding = safeBottomInset + 48.dp
+    var bottomMetaHeightPx by remember(item.id) { mutableIntStateOf(0) }
+    var isSmartRotatePillPressed by remember(item.id) { mutableStateOf(false) }
+    val smartRotatePillScale by animateFloatAsState(
+        targetValue = if (isSmartRotatePillPressed && !isEInk) 0.968f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.75f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "smartRotatePillPressScale",
+    )
     AnimatedVisibility(
-        visible = effectiveChromeVisible,
-        enter = fadeIn() + slideInHorizontally { it },
-        exit = fadeOut() + slideOutHorizontally { it },
+        visible = effectiveChromeVisible && !scrubMetaState.isActive && !effectiveDrawerOpen,
+        enter = if (isEInk) EnterTransition.None else fadeIn(tween(110)),
+        exit = if (isEInk) ExitTransition.None else fadeOut(tween(110)),
         modifier = Modifier.align(Alignment.BottomEnd),
     ) {
         ReelsActionsColumn(
@@ -2126,43 +2607,154 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
             isPartial = isPartial,
             downloadSizeText = downloadSizeText,
             downloadProgress = downloadProgress,
+            onOpenDeck = onOpenDeck?.let { cb -> { cb(ReelsApertureDeckTab.NOW) } },
+            deckBadgeActive = deckBadgeActive,
+            compactApertureMode = onOpenDeck != null,
+            showUnmuteCue = showUnmuteCue,
             modifier = Modifier.padding(end = 8.dp, bottom = controlsBottomPadding),
         )
     }
 
-    // Portrait Bottom Meta info
-    AnimatedVisibility(
-        visible = effectiveChromeVisible && !scrubUiState.isActive,
-        enter = fadeIn() + slideInVertically { it },
-        exit = fadeOut() + slideOutVertically { it },
-        modifier = Modifier.align(Alignment.BottomStart),
-    ) {
-        ReelsBottomMeta(
-            item = item,
-            onTagClick = onTagClick,
-            onAuthorClick = onAuthorClick,
-            authorDisplayLabel = authorDisplayLabel,
-            onCreatorClick = onCreatorClick,
-            showFollowAction = showFollowAction,
-            isFollowingCreator = isFollowingCreator,
-            onToggleFollowCreator = onToggleFollowCreator,
-            sourceBadgeName = sourceBadgeName,
-            sourceBadgeIcon = sourceBadgeIcon,
-            onSourceBadgeClick = onSourceBadgeClick,
+    // Smart Rotate Pill: centered 12.dp below the real letterboxed video frame, clamped above ReelsBottomMeta
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val videoWidth = videoSize?.first ?: 0
+        val videoHeight = videoSize?.second ?: 0
+        val videoAspectRatio = if (videoWidth > 0 && videoHeight > 0) {
+            (videoWidth.toFloat() / videoHeight.toFloat()).coerceIn(1.15f, 2.5f)
+        } else {
+            16f / 9f
+        }
+        val videoHeightDp = maxWidth / videoAspectRatio
+        val videoBottomEdge = (maxHeight + videoHeightDp) / 2f
+        val bottomMetaHeightDp = if (bottomMetaHeightPx > 0) {
+            with(density) { bottomMetaHeightPx.toDp() }
+        } else {
+            116.dp
+        }
+        val maxTopPadding = (maxHeight - controlsBottomPadding - bottomMetaHeightDp - 52.dp)
+            .coerceAtLeast(96.dp)
+        val topPadding = (videoBottomEdge + 12.dp).coerceAtMost(maxTopPadding)
+        AnimatedVisibility(
+            visible = onOpenDeck != null &&
+                isLandscapeVideo == true &&
+                effectiveChromeVisible &&
+                !scrubMetaState.isActive &&
+                !effectiveDrawerOpen &&
+                !isZoomed,
+            enter = if (isEInk) EnterTransition.None else fadeIn(tween(110)),
+            exit = if (isEInk) ExitTransition.None else fadeOut(tween(110)),
             modifier = Modifier
-                .padding(
-                    start = 16.dp,
-                    end = 80.dp,
-                    bottom = controlsBottomPadding,
-                ),
-        )
+                .align(Alignment.TopCenter)
+                .padding(top = topPadding),
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(IntrinsicSize.Max)
+                    .graphicsLayer {
+                        if (!isEInk) {
+                            scaleX = smartRotatePillScale
+                            scaleY = smartRotatePillScale
+                        }
+                    }
+                    .pointerInput(isEInk) {
+                        if (isEInk) {
+                            isSmartRotatePillPressed = false
+                            return@pointerInput
+                        }
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            isSmartRotatePillPressed = true
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val active = event.changes.any {
+                                        it.pressed &&
+                                            it.position.x in 0f..size.width.toFloat() &&
+                                            it.position.y in 0f..size.height.toFloat()
+                                    }
+                                    if (!active) break
+                                }
+                            } finally {
+                                isSmartRotatePillPressed = false
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                ReelsSmartRotatePill(
+                    onClick = onToggleLandscape,
+                )
+                if (!isEInk) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .fillMaxWidth()
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(999.dp)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(0.5.dp)
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            Color.Transparent,
+                                            Color.White.copy(alpha = 0.42f),
+                                            Color.Transparent,
+                                        ),
+                                    ),
+                                ),
+                        )
+                    }
+                }
+            }
+        }
     }
 
-    // Portrait Interactive Scrubber / Seek Bar (Aurora style)
+    // Portrait Bottom Meta info
+    Column(
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(
+                start = 16.dp,
+                end = 80.dp,
+                bottom = controlsBottomPadding,
+            )
+            .onSizeChanged {
+                bottomMetaHeightPx = it.height
+                onBottomMetaHeightPxChanged(it.height)
+            },
+    ) {
+        AnimatedVisibility(
+            visible = effectiveChromeVisible && !scrubMetaState.isActive && !effectiveDrawerOpen,
+            enter = if (isEInk) EnterTransition.None else fadeIn(tween(110)),
+            exit = if (isEInk) ExitTransition.None else fadeOut(tween(110)),
+        ) {
+            ReelsBottomMeta(
+                item = item,
+                onTagClick = onTagClick,
+                onAuthorClick = onAuthorClick,
+                authorDisplayLabel = authorDisplayLabel,
+                onCreatorClick = onCreatorClick,
+                showFollowAction = showFollowAction,
+                isFollowingCreator = isFollowingCreator,
+                onToggleFollowCreator = onToggleFollowCreator,
+                sourceBadgeName = sourceBadgeName,
+                sourceBadgeIcon = sourceBadgeIcon,
+                onSourceBadgeClick = onSourceBadgeClick,
+                modifier = Modifier,
+            )
+        }
+    }
+
+    // Portrait Interactive Scrubber / Seek Bar: stays as a 2dp hairline when HUD is hidden
+    // so playback progress remains visible and immediately scrubbable without pausing.
     AnimatedVisibility(
-        visible = effectiveChromeVisible,
-        enter = fadeIn() + slideInVertically { it },
-        exit = fadeOut() + slideOutVertically { it },
+        visible = !isPinchZooming,
+        enter = fadeIn(tween(150)),
+        exit = fadeOut(tween(200)),
         modifier = Modifier.align(Alignment.BottomCenter),
     ) {
         ReelsProgressBar(
@@ -2171,12 +2763,15 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
             bufferFractionState = bufferFractionState,
             posterUrl = item.posterUrlVertical ?: item.posterUrl,
             chromeVisible = effectiveChromeVisible,
+            isBuffering = isBuffering,
+            playbackSpeed = playbackSpeed,
+            isIncognito = isIncognito,
             onSeek = { frac -> onRequestSeek(frac, false) },
             onScrubPreview = { frac -> onRequestSeek(frac, true) },
             onScrubStart = onScrubStart,
             onScrubStateChange = onScrubStateChange,
-            externalScrubFraction = if (scrubUiState.isActive && scrubUiState.fromScreenGesture) {
-                scrubUiState.progress
+            externalScrubFraction = if (scrubMetaState.isActive && scrubMetaState.fromScreenGesture) {
+                scrubProgressState.value
             } else {
                 null
             },
@@ -2188,7 +2783,8 @@ private fun BoxScope.ReelsPortraitControlsOverlay(
 
 @Composable
 private fun BoxScope.ReelsScrubOverlayHost(
-    scrubUiState: ReelsScrubUiState,
+    scrubMetaState: ReelsScrubUiState,
+    scrubProgressState: State<Float>,
     scrubThumbVersion: Int,
     scrubThumbnailCache: ReelsScrubThumbnailCache<ImageBitmap>,
     durationSec: Float,
@@ -2197,12 +2793,13 @@ private fun BoxScope.ReelsScrubOverlayHost(
     chromeVisible: Boolean,
     fineScrubEnabled: Boolean,
 ) {
-    val previewFrame = remember(scrubThumbVersion, scrubUiState.progress, durationSec) {
-        scrubThumbnailCache.getBestFrame(scrubUiState.progress, durationSec)
+    val currentProgress = scrubProgressState.value
+    val previewFrame = remember(scrubThumbVersion, currentProgress, durationSec) {
+        scrubThumbnailCache.getBestFrame(currentProgress, durationSec)
     }
-    val filmstripFrames = remember(scrubThumbVersion, scrubUiState.progress, scrubUiState.isFineMode, durationSec) {
-        if (scrubUiState.isFineMode && isLandscape) {
-            val centerSec = scrubUiState.progress.coerceIn(0f, 1f) * durationSec.coerceAtLeast(0f)
+    val filmstripFrames = remember(scrubThumbVersion, currentProgress, scrubMetaState.isFineMode, durationSec) {
+        if (scrubMetaState.isFineMode) {
+            val centerSec = currentProgress.coerceIn(0f, 1f) * durationSec.coerceAtLeast(0f)
             val halfWindow = (
                 min(
                     durationSec.coerceAtLeast(12f),
@@ -2217,7 +2814,7 @@ private fun BoxScope.ReelsScrubOverlayHost(
     val portraitNavBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val portraitAnchorPadding = maxOf(portraitNavBottom, 26.dp) + 18.dp
     ReelsScrubPreviewOverlay(
-        scrubState = scrubUiState,
+        scrubState = scrubMetaState,
         durationSec = durationSec,
         previewFrame = previewFrame,
         filmstripFrames = filmstripFrames,
@@ -2226,6 +2823,7 @@ private fun BoxScope.ReelsScrubOverlayHost(
         chromeVisible = chromeVisible,
         fineScrubEnabled = fineScrubEnabled,
         bottomAnchorPadding = if (isLandscape) 66.dp else portraitAnchorPadding,
+        progressProvider = { scrubProgressState.value },
     )
 }
 
@@ -2238,6 +2836,10 @@ internal fun ReelsHideVideoDialog(
     onSourceBadgeClick: (() -> Unit)?,
     onExcludeSourceFromMix: (() -> Unit)?,
 ) {
+    val auroraColors = AuroraTheme.colors
+    val isEInk = auroraColors.isEInk
+    val containerShape = RoundedCornerShape(16.dp)
+    val dividerColor = if (isEInk) auroraColors.textPrimary else auroraColors.divider.copy(alpha = 0.5f)
     AuroraFrostDialog(
         onDismiss = onDismiss,
         title = stringResource(MR.strings.reels_hide_dialog_title),
@@ -2248,128 +2850,158 @@ internal fun ReelsHideVideoDialog(
             )
         },
     ) {
+        Text(
+            text = stringResource(MR.strings.reels_hide_dialog_subtitle),
+            color = auroraColors.textSecondary,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.padding(bottom = 12.dp),
+        )
         Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(containerShape)
+                .background(if (isEInk) auroraColors.surface else auroraColors.cardBackground)
+                .then(
+                    if (isEInk) {
+                        Modifier.border(1.5.dp, auroraColors.textPrimary, containerShape)
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFFEF4444).copy(alpha = 0.15f))
-                    .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                    .clickable {
-                        onDismiss()
-                        onHideVideo()
-                    }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Filled.VisibilityOff,
-                    contentDescription = null,
-                    tint = Color(0xFFF87171),
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = stringResource(MR.strings.reels_hide_video),
-                    color = Color.White,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
+            ReelsHideDialogRow(
+                icon = Icons.Filled.VisibilityOff,
+                label = stringResource(MR.strings.reels_hide_video),
+                subtitle = stringResource(MR.strings.reels_hide_video_subtitle),
+                isDanger = true,
+                onClick = {
+                    onDismiss()
+                    onHideVideo()
+                },
+            )
 
             if (onHideAuthor != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFFEF4444).copy(alpha = 0.15f))
-                        .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                        .clickable {
-                            onDismiss()
-                            onHideAuthor()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Person,
-                        contentDescription = null,
-                        tint = Color(0xFFF87171),
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = stringResource(MR.strings.reels_hide_author),
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+                ReelsHideDialogRow(
+                    icon = Icons.Filled.Person,
+                    label = stringResource(MR.strings.reels_hide_author),
+                    subtitle = stringResource(MR.strings.reels_hide_author_subtitle),
+                    isDanger = true,
+                    onClick = {
+                        onDismiss()
+                        onHideAuthor()
+                    },
+                )
             }
 
             if (!sourceBadgeName.isNullOrBlank() && onSourceBadgeClick != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(AuroraTheme.colors.accent.copy(alpha = 0.14f))
-                        .border(1.dp, AuroraTheme.colors.accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                        .clickable {
-                            onDismiss()
-                            onSourceBadgeClick()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                        contentDescription = null,
-                        tint = AuroraTheme.colors.accent,
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = stringResource(MR.strings.reels_mix_open_plugin, sourceBadgeName),
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+                ReelsHideDialogRow(
+                    icon = Icons.AutoMirrored.Filled.OpenInNew,
+                    label = stringResource(MR.strings.reels_mix_open_plugin, sourceBadgeName),
+                    isDanger = false,
+                    onClick = {
+                        onDismiss()
+                        onSourceBadgeClick()
+                    },
+                )
             }
 
             if (!sourceBadgeName.isNullOrBlank() && onExcludeSourceFromMix != null) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(Color.White.copy(alpha = 0.08f))
-                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(14.dp))
-                        .clickable {
-                            onDismiss()
-                            onExcludeSourceFromMix()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.VisibilityOff,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.85f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                    Text(
-                        text = stringResource(MR.strings.reels_mix_exclude_plugin),
-                        color = Color.White,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
+                HorizontalDivider(thickness = 0.5.dp, color = dividerColor)
+                ReelsHideDialogRow(
+                    icon = Icons.Filled.VisibilityOff,
+                    label = stringResource(MR.strings.reels_mix_exclude_plugin),
+                    isDanger = true,
+                    onClick = {
+                        onDismiss()
+                        onExcludeSourceFromMix()
+                    },
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun ReelsHideDialogRow(
+    icon: ImageVector,
+    label: String,
+    isDanger: Boolean,
+    subtitle: String? = null,
+    onClick: () -> Unit,
+) {
+    val auroraColors = AuroraTheme.colors
+    val isEInk = auroraColors.isEInk
+    val iconShape = RoundedCornerShape(10.dp)
+    val iconTint = if (isDanger) auroraColors.error else auroraColors.accent
+    val iconBg = if (isEInk) {
+        auroraColors.cardBackground
+    } else if (isDanger) {
+        auroraColors.error.copy(alpha = 0.12f)
+    } else {
+        auroraColors.accent.copy(alpha = 0.12f)
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(iconShape)
+                .background(iconBg)
+                .then(
+                    if (isEInk) {
+                        Modifier.border(1.dp, auroraColors.textPrimary, iconShape)
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                color = auroraColors.textPrimary,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = auroraColors.textSecondary,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = if (isEInk) auroraColors.textSecondary else auroraColors.textSecondary.copy(alpha = 0.7f),
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 
@@ -2380,9 +3012,14 @@ private fun ReelsZoomPresetChip(
     accent: Color,
     onClick: () -> Unit,
 ) {
+    val colors = AuroraTheme.colors
     Text(
         text = label,
-        color = if (selected) Color.Black else Color.White.copy(alpha = 0.9f),
+        color = if (selected) {
+            colors.textOnAccent
+        } else {
+            colors.textPrimary.copy(alpha = if (colors.isEInk) 1f else 0.9f)
+        },
         style = TextStyle(
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
@@ -2390,15 +3027,83 @@ private fun ReelsZoomPresetChip(
         ),
         modifier = Modifier
             .clip(CircleShape)
-            .background(if (selected) accent else Color.White.copy(alpha = 0.12f))
+            .background(
+                when {
+                    selected -> accent
+                    colors.isEInk -> colors.surface
+                    else -> colors.textPrimary.copy(alpha = 0.12f)
+                },
+            )
+            .then(
+                if (colors.isEInk) {
+                    Modifier.border(1.dp, if (selected) colors.textPrimary else colors.divider, CircleShape)
+                } else {
+                    Modifier
+                },
+            )
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 8.dp, vertical = 3.dp),
     )
 }
 
+@Composable
+private fun ReelsZoomBadgeText(
+    zoomScaleProvider: () -> Float,
+    color: Color,
+) {
+    val quantizedTenths by remember(zoomScaleProvider) {
+        derivedStateOf { (zoomScaleProvider() * 10f).roundToInt() }
+    }
+    Text(
+        text = ReelsZoom.formatScaleLabel(quantizedTenths / 10f),
+        color = color,
+        style = TextStyle(
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            fontFeatureSettings = "tnum",
+        ),
+    )
+}
+
+@Composable
+private fun ReelsZoomPresetChips(
+    zoomScaleProvider: () -> Float,
+    accent: Color,
+    onSelectPreset: (Float) -> Unit,
+) {
+    val quantizedTenths by remember(zoomScaleProvider) {
+        derivedStateOf { (zoomScaleProvider() * 10f).roundToInt() }
+    }
+    val quantizedScale = quantizedTenths / 10f
+    ReelsZoom.SCALE_PRESETS.forEach { preset ->
+        val activePreset = abs(quantizedScale - preset) < 0.08f
+        ReelsZoomPresetChip(
+            label = ReelsZoom.formatScaleLabel(preset),
+            selected = activePreset,
+            accent = accent,
+            onClick = { onSelectPreset(preset) },
+        )
+    }
+}
+
+private suspend fun AwaitPointerEventScope.awaitTapUpOrNull(
+    down: PointerInputChange,
+    touchSlop: Float,
+): PointerInputChange? {
+    while (true) {
+        val event = awaitPointerEvent()
+        if (event.changes.count { it.pressed } >= 2) return null
+        val change = event.changes.firstOrNull { it.id == down.id } ?: return null
+        if (change.isConsumed) return null
+        if ((change.position - down.position).getDistance() > touchSlop) return null
+        if (!change.pressed) return change
+    }
+}
+
 internal const val REELS_HOLD_SLOW_RATE = 0.5f
 internal const val REELS_HOLD_FAST_RATE = 2f
 private const val HOLD_TAP_SUPPRESS_MS = 160L
+private const val DOUBLE_TAP_WINDOW_MS = 210L
 
 private data class HeartBurst(
     val id: Long,
@@ -2463,21 +3168,12 @@ internal fun reelsSpeedLabel(rate: Float): String {
     return "$digits×"
 }
 
-private val REELS_FROST_STRONG = listOf(
-    0f to Color(0xFF2E2740).copy(alpha = 0.78f),
-    0.45f to Color(0xFF171221).copy(alpha = 0.72f),
-    1f to Color(0xFF0E0C13).copy(alpha = 0.74f),
-)
-private val REELS_FROST_LIGHT = listOf(
-    0f to Color(0xFF2A2438).copy(alpha = 0.46f),
-    0.45f to Color(0xFF15111F).copy(alpha = 0.40f),
-    1f to Color(0xFF0E0C13).copy(alpha = 0.44f),
-)
-
 /**
- * The Aurora frost plate: rim light comes from the shared token so light/dark/AMOLED/e-ink all
- * stay correct, and e-ink gets a solid surface instead of translucency.
+ * The Aurora frost plate: derives its gradient from [AuroraTheme.colors] (`cardBackground`,
+ * `surface`, `background`) and shared rim light so light/dark/AMOLED/e-ink all stay correct,
+ * while e-ink gets a solid surface instead of translucency.
  */
+@Composable
 internal fun Modifier.reelsFrostPill(
     rim: Brush,
     eInk: Boolean,
@@ -2485,9 +3181,25 @@ internal fun Modifier.reelsFrostPill(
     strong: Boolean,
 ): Modifier {
     if (eInk) return clip(CircleShape).background(solid).border(1.dp, rim, CircleShape)
-    val stops = (if (strong) REELS_FROST_STRONG else REELS_FROST_LIGHT).map { it.second }
+    val colors = AuroraTheme.colors
+    val topColor = colors.cardBackground.compositeOver(colors.surface)
+    val midColor = colors.surface
+    val bottomColor = colors.background
+    val gradient = if (strong) {
+        Brush.verticalGradient(
+            0f to topColor.copy(alpha = 0.78f),
+            0.45f to midColor.copy(alpha = 0.72f),
+            1f to bottomColor.copy(alpha = 0.74f),
+        )
+    } else {
+        Brush.verticalGradient(
+            0f to topColor.copy(alpha = 0.46f),
+            0.45f to midColor.copy(alpha = 0.40f),
+            1f to bottomColor.copy(alpha = 0.44f),
+        )
+    }
     return clip(CircleShape)
-        .background(Brush.verticalGradient(stops), CircleShape)
+        .background(gradient, CircleShape)
         .border(1.dp, rim, CircleShape)
 }
 

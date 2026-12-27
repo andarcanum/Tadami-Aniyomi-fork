@@ -28,18 +28,40 @@ data class LibraryNovelSeries(
     val latestUpload: Long
         get() = entries.maxOfOrNull { it.latestUpload } ?: 0L
 
+    val inProgressCount: Long
+        get() = entries.sumOf { it.inProgressCount }
+
     val hasStarted: Boolean
-        get() = readCount > 0
+        get() = entries.any { it.hasStarted }
 
     val activeNovel: Novel?
         get() {
             if (entries.isEmpty()) return null
 
+            val mostRecentIndex = entries.indices
+                .filter { entries[it].lastRead > 0L }
+                .maxByOrNull { entries[it].lastRead }
+            if (mostRecentIndex != null) {
+                val activeEntry = entries[mostRecentIndex]
+                val bookStillInProgress = activeEntry.bookEnabled &&
+                    (activeEntry.bookTotalChars <= 0L || activeEntry.bookCharOffset < activeEntry.bookTotalChars)
+                if (activeEntry.readCount < activeEntry.totalChapters || activeEntry.inProgressCount > 0L ||
+                    bookStillInProgress
+                ) {
+                    return activeEntry.novel
+                }
+                return entries.getOrNull(mostRecentIndex + 1)?.novel ?: activeEntry.novel
+            }
+
             val lastProgressedIndex = entries.indexOfLast { it.hasStarted }
             if (lastProgressedIndex == -1) return entries.first().novel
 
             val activeEntry = entries[lastProgressedIndex]
-            if (activeEntry.readCount < activeEntry.totalChapters) {
+            val bookStillInProgress = activeEntry.bookEnabled &&
+                (activeEntry.bookTotalChars <= 0L || activeEntry.bookCharOffset < activeEntry.bookTotalChars)
+            if (activeEntry.readCount < activeEntry.totalChapters || activeEntry.inProgressCount > 0L ||
+                bookStillInProgress
+            ) {
                 return activeEntry.novel
             }
 

@@ -9,6 +9,7 @@ import eu.kanade.domain.items.chapter.model.toSChapter
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.download.DownloadNetworkStatus
+import eu.kanade.tachiyomi.data.download.DownloadRetryPolicy
 import eu.kanade.tachiyomi.data.download.engine.DownloadCompletionTracker
 import eu.kanade.tachiyomi.data.download.engine.DownloadSection
 import eu.kanade.tachiyomi.data.download.engine.DownloadTelemetryEmitter
@@ -650,10 +651,10 @@ class MangaDownloader(
             }
             emit(completedFile)
         }
-            // Retry 3 times, waiting 2, 4 and 8 seconds between attempts.
-            .retryWhen { _, attempt ->
-                if (attempt < 3) {
-                    delay((2L shl attempt.toInt()) * 1000)
+            .retryWhen { cause, attempt ->
+                val retryPolicy = DownloadRetryPolicy.from(downloadPreferences)
+                if (retryPolicy.shouldRetry(attempt, cause)) {
+                    delay(retryPolicy.backoffDelayMs(attempt))
                     true
                 } else {
                     false

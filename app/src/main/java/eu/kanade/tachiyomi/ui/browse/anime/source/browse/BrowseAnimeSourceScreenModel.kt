@@ -21,8 +21,10 @@ import eu.kanade.domain.track.anime.interactor.AddAnimeTracks
 import eu.kanade.presentation.util.ioCoroutineScope
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
+import eu.kanade.tachiyomi.animesource.online.AnimeHttpSource
 import eu.kanade.tachiyomi.data.cache.AnimeBackgroundCache
 import eu.kanade.tachiyomi.data.cache.AnimeCoverCache
+import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.ui.browse.search.SavedSearchFilterSerializer
 import eu.kanade.tachiyomi.util.removeBackgrounds
 import eu.kanade.tachiyomi.util.removeCovers
@@ -39,6 +41,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import tachiyomi.core.common.preference.CheckboxState
 import tachiyomi.core.common.preference.mapAsCheckboxState
 import tachiyomi.core.common.util.lang.launchIO
@@ -93,6 +96,7 @@ class BrowseAnimeSourceScreenModel(
     private val insertSavedSearch: InsertSavedSearch = Injekt.get(),
     private val deleteSavedSearchById: DeleteSavedSearchById = Injekt.get(),
     private val getAnimeFavorites: GetAnimeFavorites = Injekt.get(),
+    private val networkHelper: NetworkHelper? = runCatching { Injekt.get<NetworkHelper>() }.getOrNull(),
 ) : StateScreenModel<BrowseAnimeSourceScreenModel.State>(State(Listing.valueOf(listingQuery))) {
 
     var displayMode by sourcePreferences.sourceDisplayMode().asState(screenModelScope)
@@ -101,6 +105,7 @@ class BrowseAnimeSourceScreenModel(
     private var defaultFiltersSerialized: String? = null
 
     init {
+        prewarmSourceDns()
         if (source is AnimeCatalogueSource) {
             mutableState.update {
                 it.copy(
@@ -131,6 +136,15 @@ class BrowseAnimeSourceScreenModel(
                         toolbarQuery = savedSearch.sanitizedQuery(),
                     )
                 }
+            }
+        }
+    }
+
+    private fun prewarmSourceDns() {
+        runCatching {
+            val host = (source as? AnimeHttpSource)?.baseUrl?.toHttpUrlOrNull()?.host
+            if (host != null) {
+                networkHelper?.smartDns?.preResolveAsync(host)
             }
         }
     }
@@ -296,7 +310,7 @@ class BrowseAnimeSourceScreenModel(
                 PagingConfig(
                     pageSize = 25,
                     initialLoadSize = 25,
-                    prefetchDistance = 6,
+                    prefetchDistance = 3,
                 ),
             ) {
                 getRemoteAnime.subscribe(sourceId, listing.query ?: "", listing.filters)

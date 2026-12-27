@@ -5,15 +5,19 @@ import eu.kanade.tachiyomi.novelsource.NovelCatalogueSource
 import eu.kanade.tachiyomi.novelsource.model.NovelFilterList
 import eu.kanade.tachiyomi.novelsource.model.NovelsPage
 import eu.kanade.tachiyomi.novelsource.model.SNovel
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import logcat.LogPriority
 import tachiyomi.core.common.source.IncompatibleExtensionException
 import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.entries.novel.interactor.NetworkToLocalNovel
 import tachiyomi.domain.entries.novel.model.Novel
 import tachiyomi.domain.items.chapter.model.NoChaptersException
 import tachiyomi.domain.source.novel.repository.SourcePagingSourceType
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.coroutines.cancellation.CancellationException
 
 class NovelSourceSearchPagingSource(
     source: NovelCatalogueSource,
@@ -91,11 +95,24 @@ abstract class NovelSourcePagingSource(
                     }
                 }
             }
+        } catch (e: TimeoutCancellationException) {
+            logcat(LogPriority.WARN, e) {
+                "Timed out loading page $page from ${source.name} (${source.id})"
+            }
+            LoadResult.Error(e)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: LinkageError) {
             // An extension compiled against different app APIs: contain it as a load error for
             // this source instead of letting the LinkageError kill the process.
+            logcat(LogPriority.ERROR, e) {
+                "Incompatible extension loading page $page from ${source.name} (${source.id})"
+            }
             LoadResult.Error(IncompatibleExtensionException(e))
         } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) {
+                "Failed to load page $page from ${source.name} (${source.id})"
+            }
             LoadResult.Error(e)
         }
     }
@@ -124,4 +141,4 @@ private fun SNovel.toDomainNovel(sourceId: Long): Novel {
     )
 }
 
-internal const val NOVEL_SOURCE_PAGE_REQUEST_TIMEOUT_MS = 30_000L
+internal const val NOVEL_SOURCE_PAGE_REQUEST_TIMEOUT_MS = 45_000L

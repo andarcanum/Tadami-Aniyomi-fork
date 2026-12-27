@@ -1,7 +1,14 @@
 package eu.kanade.tachiyomi.ui.reels.components
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -22,10 +29,8 @@ import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.StayCurrentPortrait
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -38,8 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -52,6 +60,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -59,7 +68,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 /**
  * Top Navigation Bar for native landscape reels (Variant V1).
  *
- * Uses 48dp minimum touch targets around compact 38dp glass controls arranged in a
+ * Uses 48dp minimum touch targets around compact 36dp optical glass controls arranged in a
  * two-sided header:
  * - Left: Back, Source switcher pill (or unified Source/Feed pill), Feed section pill,
  *   active `#tag` clear chip, or inline search input when expanded.
@@ -72,7 +81,8 @@ fun ReelsLandscapeTopBar(
     sourceName: String,
     onBackClick: () -> Unit,
     onOpenPlaylist: () -> Unit,
-    onClearDisplay: () -> Unit,
+    @Suppress("UNUSED_PARAMETER")
+    onClearDisplay: () -> Unit = {},
     playbackSpeed: Float = 1f,
     isCropMode: Boolean = false,
     onCycleSpeed: () -> Unit = {},
@@ -90,7 +100,8 @@ fun ReelsLandscapeTopBar(
     modifier: Modifier = Modifier,
 ) {
     val auroraColors = AuroraTheme.colors
-    val contentTint = if (auroraColors.isEInk) MaterialTheme.colorScheme.onSurface else Color.White
+    val isEInk = auroraColors.isEInk
+    val contentTint = if (isEInk) auroraColors.textPrimary else Color.White
     val sectionTitle = feedSectionLabel ?: stringResource(MR.strings.reels_menu_section_for_you)
 
     Row(
@@ -146,7 +157,7 @@ fun ReelsLandscapeTopBar(
                         Icon(
                             imageVector = Icons.Filled.ArrowDropDown,
                             contentDescription = null,
-                            tint = contentTint.copy(alpha = 0.8f),
+                            tint = if (isEInk) contentTint else contentTint.copy(alpha = 0.8f),
                             modifier = Modifier.size(16.dp),
                         )
                     }
@@ -156,7 +167,7 @@ fun ReelsLandscapeTopBar(
                     ) {
                         Text(
                             text = sectionTitle,
-                            color = contentTint.copy(alpha = 0.92f),
+                            color = if (isEInk) contentTint else contentTint.copy(alpha = 0.92f),
                             fontSize = 12.sp,
                             lineHeight = 16.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -166,7 +177,7 @@ fun ReelsLandscapeTopBar(
                         Icon(
                             imageVector = Icons.Filled.ArrowDropDown,
                             contentDescription = null,
-                            tint = contentTint.copy(alpha = 0.75f),
+                            tint = if (isEInk) contentTint else contentTint.copy(alpha = 0.75f),
                             modifier = Modifier.size(15.dp),
                         )
                     }
@@ -189,22 +200,22 @@ fun ReelsLandscapeTopBar(
                         Icon(
                             imageVector = Icons.Filled.ArrowDropDown,
                             contentDescription = null,
-                            tint = contentTint.copy(alpha = 0.8f),
+                            tint = if (isEInk) contentTint else contentTint.copy(alpha = 0.8f),
                             modifier = Modifier.size(16.dp),
                         )
                     }
                 }
 
                 if (searchQuery.isNotBlank()) {
+                    val chipTint = if (isEInk) auroraColors.textPrimary else auroraColors.accent
                     LandscapeTopPill(
-                        active = true,
                         contentDescription = stringResource(MR.strings.action_clear),
                         onClick = onClearSearch,
                         modifier = Modifier.widthIn(max = 156.dp),
                     ) {
                         Text(
                             text = "#$searchQuery",
-                            color = AuroraTheme.colors.accent,
+                            color = chipTint,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
@@ -214,7 +225,7 @@ fun ReelsLandscapeTopBar(
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = null,
-                            tint = AuroraTheme.colors.accent,
+                            tint = chipTint,
                             modifier = Modifier.size(14.dp),
                         )
                     }
@@ -232,7 +243,13 @@ fun ReelsLandscapeTopBar(
                     icon = Icons.Filled.Search,
                     contentDescription = stringResource(MR.strings.action_search),
                     isActive = isSearchOpen,
-                    tint = if (isSearchOpen) auroraColors.accent else contentTint,
+                    tint = if (isEInk) {
+                        auroraColors.textPrimary
+                    } else if (isSearchOpen) {
+                        auroraColors.accent
+                    } else {
+                        contentTint
+                    },
                     onClick = onToggleSearch,
                 )
             }
@@ -252,24 +269,18 @@ fun ReelsLandscapeTopBar(
                     onClick = onExitLandscape,
                 )
             }
-
-            LandscapeTopCircleButton(
-                icon = Icons.Filled.VisibilityOff,
-                contentDescription = stringResource(MR.strings.reels_clear_display),
-                tint = contentTint,
-                onClick = onClearDisplay,
-            )
         }
     }
 }
 
 @Composable
 private fun ActiveSourceDot() {
+    val auroraColors = AuroraTheme.colors
     Box(
         modifier = Modifier
             .size(8.dp)
             .clip(CircleShape)
-            .background(Color(0xFF10B981)),
+            .background(if (auroraColors.isEInk) auroraColors.textPrimary else auroraColors.success),
     )
 }
 
@@ -280,92 +291,47 @@ private fun LandscapeTopCircleButton(
     tint: Color,
     onClick: () -> Unit,
     isActive: Boolean = false,
-    iconSize: androidx.compose.ui.unit.Dp = 22.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 20.dp,
 ) {
-    val auroraColors = AuroraTheme.colors
-    val isEInk = auroraColors.isEInk
-    Box(
-        modifier = Modifier
-            .size(48.dp)
-            .semantics {
-                role = Role.Button
-                this.contentDescription = contentDescription
-            }
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (isEInk) {
-            Box(
-                modifier = Modifier
-                    .size(REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp)
-                    .reelsGlassSurface(
-                        active = isActive,
-                        eInk = true,
-                        eInkColor = auroraColors.cardBackground,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+    val cinema = rememberReelsCinemaPalette()
+    ReelsSpatialIconButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        onClick = onClick,
+        cinema = cinema,
+        active = isActive,
+        tint = if (isActive) {
+            null
+        } else if (cinema.isEInk) {
+            cinema.textPrimary
         } else {
-            ReelsChromeIcon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                size = iconSize,
-                eInk = false,
-            )
-        }
-    }
+            tint
+        },
+        touchSize = 48.dp,
+        visualSize = REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp,
+        iconSize = if (cinema.isEInk) 18.dp else iconSize,
+        showDot = isActive,
+        dotAlignment = Alignment.BottomCenter,
+    )
 }
 
 @Composable
 private fun LandscapeTopPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    active: Boolean = false,
     contentDescription: String? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val auroraColors = AuroraTheme.colors
-    Box(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .then(
-                if (contentDescription != null) {
-                    Modifier.semantics {
-                        this.contentDescription = contentDescription
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .clip(CircleShape)
-            .clickable(role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            modifier = Modifier
-                .height(32.dp)
-                .reelsGlassSurface(
-                    shape = CircleShape,
-                    active = active,
-                    eInk = auroraColors.isEInk,
-                    eInkColor = auroraColors.cardBackground,
-                    subtle = true,
-                )
-                .padding(horizontal = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            content = content,
-        )
-    }
+    val cinema = rememberReelsCinemaPalette()
+    ReelsSpatialPillButton(
+        onClick = onClick,
+        modifier = modifier,
+        cinema = cinema,
+        visualHeight = REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp,
+        horizontalPadding = 11.dp,
+        contentDescription = contentDescription,
+        content = content,
+    )
 }
 
 @Composable
@@ -377,7 +343,7 @@ private fun LandscapeInlineSearchCluster(
     onCloseSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val auroraColors = AuroraTheme.colors
+    val cinema = rememberReelsCinemaPalette()
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
     var textInput by remember(searchQuery) { mutableStateOf(searchQuery) }
@@ -401,11 +367,14 @@ private fun LandscapeInlineSearchCluster(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(REELS_LANDSCAPE_CONTROL_VISUAL_HEIGHT_DP.dp)
-                    .reelsGlassSurface(
+                    .spatialOpticalSurface(
+                        cinema = cinema,
                         shape = CircleShape,
-                        active = true,
-                        eInk = auroraColors.isEInk,
-                        eInkColor = auroraColors.cardBackground,
+                        baseColor = cinema.hudLensBg,
+                        topHighlightAlpha = 0.14f,
+                        rimTopAlpha = 0.28f,
+                        rimBottomAlpha = 0.05f,
+                        elevation = 0.dp,
                     )
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -414,7 +383,7 @@ private fun LandscapeInlineSearchCluster(
                 Icon(
                     imageVector = Icons.Filled.Search,
                     contentDescription = null,
-                    tint = auroraColors.accent,
+                    tint = if (cinema.isMonochromeEInk) cinema.textPrimary else cinema.accent,
                     modifier = Modifier.size(16.dp),
                 )
                 Box(
@@ -424,7 +393,7 @@ private fun LandscapeInlineSearchCluster(
                     if (textInput.isEmpty()) {
                         Text(
                             text = stringResource(MR.strings.reels_search_hint),
-                            color = contentTint.copy(alpha = 0.55f),
+                            color = cinema.textSecondary,
                             fontSize = 13.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -435,11 +404,11 @@ private fun LandscapeInlineSearchCluster(
                         onValueChange = { textInput = it },
                         singleLine = true,
                         textStyle = TextStyle(
-                            color = contentTint,
+                            color = cinema.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                         ),
-                        cursorBrush = SolidColor(auroraColors.accent),
+                        cursorBrush = SolidColor(if (cinema.isMonochromeEInk) cinema.textPrimary else cinema.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(
                             onSearch = {

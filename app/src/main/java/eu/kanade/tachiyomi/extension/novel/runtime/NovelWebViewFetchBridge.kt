@@ -15,6 +15,7 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.interceptor.CloudflareChallengeDetector
 import eu.kanade.tachiyomi.network.interceptor.HttpErrorPageDetector
 import eu.kanade.tachiyomi.network.interceptor.attachWebViewToWindow
+import eu.kanade.tachiyomi.network.interceptor.detachWebViewFromWindow
 import eu.kanade.tachiyomi.util.system.setDefaultSettings
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -34,6 +35,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Executes plugin fetches through a WebView's own network stack for hosts whose Cloudflare
@@ -58,7 +60,13 @@ internal object NovelWebViewFetchBridge {
     private const val CHUNK_SIZE = 256 * 1024
     private const val MAX_CACHED_RESPONSES = 128
     private const val MAX_CACHED_BODY_CHARS = 512 * 1024
-    private const val MIN_HOST_INTERVAL_MS = 600L
+    private const val MIN_HOST_INTERVAL_MS = 0L
+    private const val NOVELUPDATES_MIN_HOST_INTERVAL_MS = 1_500L
+    private const val RATE_LIMITED_HOST_INTERVAL_MS = 1_000L
+    private const val RATE_LIMITED_HOST_COOLDOWN_MS = 120_000L
+    private const val IDLE_DETACH_DELAY_MS = 10_000L
+    private const val NAVIGATION_POLL_INTERVAL_MS = 120L
+    private const val SPA_GRACE_MS = 600L
 
     // Lazy: unit tests touch the pure helpers without an Android looper present.
     private val handler by lazy { Handler(Looper.getMainLooper()) }
@@ -66,6 +74,8 @@ internal object NovelWebViewFetchBridge {
     private val cacheLock = Any()
     private val pendingCalls = ConcurrentHashMap<String, BridgeCall>()
     private val lastRequestTimeByHost = ConcurrentHashMap<String, Long>()
+    private val rateLimitedUntilByHost = ConcurrentHashMap<String, Long>()
+    private val idleDetachGeneration = AtomicLong(0L)
     private val json = Json { ignoreUnknownKeys = true }
 
     private var webView: WebView? = null
@@ -145,68 +155,80 @@ internal object NovelWebViewFetchBridge {
         url: String,
         options: NovelJsRuntimeFactory.JsFetchRequest,
     ): NovelJsRuntimeFactory.JsFetchResponse? {
-        val targetOrigin = url.toHttpUrlOrNull()?.let { "${it.scheme}://${it.host}" } ?: return null
-        val host = url.toHttpUrlOrNull()?.host
+        val parsedUrl = url.toHttpUrlOrNull() ?: return null
+        val targetOrigin = "${parsedUrl.scheme}://${parsedUrl.host}"
+        val host = parsedUrl.host
         val isGet = options.method.equals("GET", ignoreCase = true)
 
+        cancelIdleDetach()
         if (isGet) {
-            cachedBridgeResponse(url)?.let { return it }
+            cachedBridgeResponse(url)?.let {
+                scheduleIdleDetach()
+                return it
+            }
         }
 
         synchronized(bridgeLock) {
-            logBridgeCookiePresence(url)
+            cancelIdleDetach()
+            try {
+                logBridgeCookiePresence(url)
 
-            if (isGet && isRedirectUrl(url)) {
+                if (isGet && isRedirectUrl(url)) {
+                    try {
+                        navigateAndExtractPage(url)?.let { payload ->
+                            maybeMarkRateLimited(host, payload)
+                            if (payload.status in 200..299) {
+                                lastPageUrl = payload.url
+                                val ttl = bridgeCacheTtlMs(url)
+                                cacheBridgeResponse(url, payload, ttl)
+                                cacheBridgeResponse(payload.url, payload, ttl)
+                            }
+                            return toFetchResponse(payload)
+                        }
+                    } finally {
+                        markHostDone(host)
+                    }
+                    return null
+                }
+
+                paceHost(host)
                 try {
-                    navigateAndExtractPage(url)?.let { payload ->
+                    if (!prepareOnMain(targetOrigin)) return null
+                    if (loadedOrigin != targetOrigin) return null
+
+                    runBridgeFetchWithRateLimitRetry(url, options)?.let { payload ->
+                        if (isGet && payload.status in 200..299) {
+                            lastPageUrl = url
+                            cacheBridgeResponse(url, payload, bridgeCacheTtlMs(url))
+                        }
+                        return toFetchResponse(payload)
+                    }
+
+                    // Same-origin fetch above may fail if a non-/extnu/ endpoint redirects cross-origin.
+                    // Navigate directly and extract DOM.
+                    if (!isGet) return null
+                    val finalUrl = navigateToUrl(url) ?: return null
+                    val originRoot = "$targetOrigin/"
+                    if (finalUrl == originRoot && url != originRoot) return null
+
+                    extractDomFromWebView(finalUrl)?.let { payload ->
+                        maybeMarkRateLimited(host, payload)
                         if (payload.status in 200..299) {
                             lastPageUrl = payload.url
                             val ttl = bridgeCacheTtlMs(url)
                             cacheBridgeResponse(url, payload, ttl)
-                            cacheBridgeResponse(payload.url, payload, ttl)
+                            if (payload.url != url) {
+                                cacheBridgeResponse(payload.url, payload, ttl)
+                            }
                         }
                         return toFetchResponse(payload)
                     }
+                    return null
                 } finally {
                     markHostDone(host)
                 }
-                return null
-            }
-
-            paceHost(host)
-            try {
-                if (!prepareOnMain(targetOrigin)) return null
-                if (loadedOrigin != targetOrigin) return null
-
-                runBridgeFetchWithRateLimitRetry(url, options)?.let { payload ->
-                    if (isGet && payload.status in 200..299) {
-                        lastPageUrl = url
-                        cacheBridgeResponse(url, payload, bridgeCacheTtlMs(url))
-                    }
-                    return toFetchResponse(payload)
-                }
-
-                // Same-origin fetch above may fail if a non-/extnu/ endpoint redirects cross-origin.
-                // Navigate directly and extract DOM.
-                if (!isGet) return null
-                val finalUrl = navigateToUrl(url) ?: return null
-                val originRoot = "$targetOrigin/"
-                if (finalUrl == originRoot && url != originRoot) return null
-
-                extractDomFromWebView(finalUrl)?.let { payload ->
-                    if (payload.status in 200..299) {
-                        lastPageUrl = payload.url
-                        val ttl = bridgeCacheTtlMs(url)
-                        cacheBridgeResponse(url, payload, ttl)
-                        if (payload.url != url) {
-                            cacheBridgeResponse(payload.url, payload, ttl)
-                        }
-                    }
-                    return toFetchResponse(payload)
-                }
-                return null
             } finally {
-                markHostDone(host)
+                scheduleIdleDetach()
             }
         }
     }
@@ -223,9 +245,32 @@ internal object NovelWebViewFetchBridge {
 
     internal fun minHostIntervalMs(host: String?): Long {
         if (host != null && host.contains("novelupdates.com", ignoreCase = true)) {
-            return 1_500L
+            return NOVELUPDATES_MIN_HOST_INTERVAL_MS
         }
         return MIN_HOST_INTERVAL_MS
+    }
+
+    internal fun pacingIntervalMs(host: String?, nowMs: Long = System.currentTimeMillis()): Long {
+        val baseInterval = minHostIntervalMs(host)
+        if (host == null) return baseInterval
+        val key = host.lowercase(Locale.US)
+        val rateLimitedUntil = rateLimitedUntilByHost[key] ?: return baseInterval
+        if (nowMs >= rateLimitedUntil) {
+            rateLimitedUntilByHost.remove(key, rateLimitedUntil)
+            return baseInterval
+        }
+        return maxOf(baseInterval, RATE_LIMITED_HOST_INTERVAL_MS)
+    }
+
+    internal fun markHostRateLimited(host: String?, nowMs: Long = System.currentTimeMillis()) {
+        if (host == null) return
+        rateLimitedUntilByHost[host.lowercase(Locale.US)] = nowMs + RATE_LIMITED_HOST_COOLDOWN_MS
+    }
+
+    private fun maybeMarkRateLimited(host: String?, payload: BridgePayload?) {
+        if (payload?.status == 429) {
+            markHostRateLimited(host)
+        }
     }
 
     /**
@@ -237,7 +282,7 @@ internal object NovelWebViewFetchBridge {
         val now = System.currentTimeMillis()
         val lastTime = lastRequestTimeByHost[host] ?: 0L
         val elapsed = now - lastTime
-        val minInterval = minHostIntervalMs(host)
+        val minInterval = pacingIntervalMs(host, now)
         if (elapsed < minInterval) {
             val sleepMs = minInterval - elapsed
             try {
@@ -335,8 +380,10 @@ internal object NovelWebViewFetchBridge {
         url: String,
         options: NovelJsRuntimeFactory.JsFetchRequest,
     ): BridgePayload? {
+        val host = url.toHttpUrlOrNull()?.host
         var attempt = runBridgeFetch(url, options) ?: return null
         if (attempt.status != 429) return attempt
+        maybeMarkRateLimited(host, attempt)
         for (backoff in longArrayOf(2_500L, 6_000L)) {
             val waitMs = retryAfterMs(attempt.headers).coerceIn(1_000L, 8_000L).coerceAtLeast(backoff)
             logcat(priority = LogPriority.WARN, tag = TAG) {
@@ -350,6 +397,7 @@ internal object NovelWebViewFetchBridge {
             }
             attempt = runBridgeFetch(url, options) ?: return attempt
             if (attempt.status != 429) return attempt
+            maybeMarkRateLimited(host, attempt)
         }
         return attempt
     }
@@ -381,7 +429,12 @@ internal object NovelWebViewFetchBridge {
         pendingCalls[token] = call
         try {
             val script = FETCH_SCRIPT.replace("__CFG__", buildBridgeConfigJson(token, url, options))
-            handler.post { webView?.evaluateJavascript(script, null) }
+            handler.post {
+                webView?.let { view ->
+                    attachWebViewToWindow(view)
+                    view.evaluateJavascript(script, null)
+                }
+            }
             if (!call.finished.await(FETCH_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                 logcat(priority = LogPriority.WARN, tag = TAG) { "fetch timed out url=$url" }
                 return null
@@ -447,7 +500,12 @@ internal object NovelWebViewFetchBridge {
         pendingCalls[token] = call
         try {
             val script = EXTRACT_PAGE_SCRIPT.replace("__TOKEN__", token)
-            handler.post { webView?.evaluateJavascript(script, null) }
+            handler.post {
+                webView?.let { view ->
+                    attachWebViewToWindow(view)
+                    view.evaluateJavascript(script, null)
+                }
+            }
             if (!call.finished.await(FETCH_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
                 logcat(priority = LogPriority.WARN, tag = TAG) { "dom extraction timed out url=$landedUrl" }
                 return null
@@ -533,7 +591,7 @@ internal object NovelWebViewFetchBridge {
                     } else {
                         0L
                     }
-                    val requiresSpaGrace = expectRedirect && timeSinceFinished < 1_500L
+                    val requiresSpaGrace = expectRedirect && timeSinceFinished < SPA_GRACE_MS
                     val probeJs = if (requiresSpaGrace) {
                         """
                         (function() {
@@ -583,12 +641,12 @@ internal object NovelWebViewFetchBridge {
                         if (latch.count == 0L) return
                         checkComplete()
                         if (latch.count > 0L) {
-                            handler.postDelayed(this, 350L)
+                            handler.postDelayed(this, NAVIGATION_POLL_INTERVAL_MS)
                         }
                     }
                 }
                 checkRunnable = poller
-                handler.postDelayed(poller, 350L)
+                handler.postDelayed(poller, NAVIGATION_POLL_INTERVAL_MS)
 
                 view.loadUrl(url)
             }.onFailure { e ->
@@ -608,6 +666,23 @@ internal object NovelWebViewFetchBridge {
             "navigation completed=$completed landed=$landed from=$url expectRedirect=$expectRedirect"
         }
         return landed
+    }
+
+    private fun cancelIdleDetach() {
+        idleDetachGeneration.incrementAndGet()
+    }
+
+    /**
+     * Debounced detach: bursts of fetches keep the hidden WebView attached (avoiding per-request
+     * DecorView add/remove churn) and it detaches 10s after the last request if no new one arrives.
+     */
+    private fun scheduleIdleDetach() {
+        val token = idleDetachGeneration.incrementAndGet()
+        handler.postDelayed({
+            if (idleDetachGeneration.get() != token) return@postDelayed
+            val view = webView ?: return@postDelayed
+            detachWebViewFromWindow(view)
+        }, IDLE_DETACH_DELAY_MS)
     }
 
     /** Creates the hidden WebView when needed and parks it on [targetOrigin]. Main-thread safe. */

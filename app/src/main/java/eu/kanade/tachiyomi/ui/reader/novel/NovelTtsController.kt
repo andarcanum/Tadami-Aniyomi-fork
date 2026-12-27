@@ -14,6 +14,7 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderSettings
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelTtsHighlightMode
 import eu.kanade.tachiyomi.ui.reader.novel.translation.NovelReaderTranslationCacheResolver
 import eu.kanade.tachiyomi.ui.reader.novel.translation.NovelReaderTranslationDiskCacheStore
+import eu.kanade.tachiyomi.ui.reader.novel.translation.isPartialTranslationArtifactForSource
 import eu.kanade.tachiyomi.ui.reader.novel.translation.toTranslationCacheRequirements
 import eu.kanade.tachiyomi.ui.reader.novel.translation.translationArtifactForSource
 import eu.kanade.tachiyomi.ui.reader.novel.tts.AndroidNovelTtsAudioFocusBridge
@@ -42,11 +43,11 @@ import eu.kanade.tachiyomi.ui.reader.novel.tts.SharedNovelTtsSessionStore
 import eu.kanade.tachiyomi.ui.reader.novel.tts.resolveActiveTtsHighlightMode
 import eu.kanade.tachiyomi.ui.reader.novel.tts.resolveNovelTtsVoiceSelection
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -431,13 +432,59 @@ internal class NovelTtsController(
         // Only a controller without a live session may be resurrected from the checkpoint: the
         // seamless-switch path already speaks the new chapter itself (restoring here would flush
         // and re-speak it), and a pause issued during the handoff must survive the switch.
-        if (ttsSessionController.state.value.session != null) return
-        if (!ttsAudioFocusManager.requestPlaybackFocus()) return
-        if (!NovelReaderTtsChapterHandoffPolicy.consumePendingRestore(chapterId)) return
-        ttsSessionController.restoreFromCheckpoint()
+        if (ttsSessionController.state.value.session != null) {
+            NovelReaderTtsChapterHandoffPolicy.consumePendingRestore(chapterId)
+            return
+        }
+        val checkpoint = ttsSessionStore.loadCheckpoint()
+        if (checkpoint == null) {
+            NovelReaderTtsChapterHandoffPolicy.consumePendingRestore(chapterId)
+            return
+        }
+        val requestedFocus = shouldRequestAudioFocusForTtsRestore(checkpoint)
+        if (requestedFocus && !ttsAudioFocusManager.requestPlaybackFocus()) return
+        try {
+            if (!NovelReaderTtsChapterHandoffPolicy.consumePendingRestore(chapterId)) {
+                return
+            }
+            ttsSessionController.restoreFromCheckpoint()
+        } finally {
+            if (requestedFocus && ttsSessionController.state.value.playbackState != NovelTtsPlaybackState.PLAYING) {
+                ttsAudioFocusManager.abandonPlaybackFocus()
+            }
+        }
     }
 
     internal suspend fun resolveTtsChapter(targetChapterId: Long): NovelTtsResolvedChapter? {
+        return try {
+            resolveTtsChapterUnsafe(targetChapterId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleResolveTtsChapterFailure(targetChapterId, e)
+            null
+        } catch (e: LinkageError) {
+            handleResolveTtsChapterFailure(targetChapterId, e)
+            null
+        } catch (e: OutOfMemoryError) {
+            handleResolveTtsChapterFailure(targetChapterId, e)
+            null
+        }
+    }
+
+    private fun handleResolveTtsChapterFailure(targetChapterId: Long, error: Throwable) {
+        logcat(LogPriority.ERROR, error) { "Failed to resolve TTS chapter $targetChapterId" }
+        val fallbackMessage = runCatching { application.stringResource(MR.strings.novel_tts_error_speak) }
+            .getOrNull()
+            ?.takeIf { it.isNotBlank() }
+            ?: error.javaClass.simpleName
+        ttsUiState = ttsUiState.copy(
+            errorMessage = error.message?.takeIf { it.isNotBlank() } ?: fallbackMessage,
+        )
+        refreshTtsUiState()
+    }
+
+    private suspend fun resolveTtsChapterUnsafe(targetChapterId: Long): NovelTtsResolvedChapter? {
         val snapshot = ttsChapterRepository.loadChapterSnapshot(targetChapterId)
         val source = sourceManager.getOrStub(snapshot.novel.source)
         val enabledReplaceRules = novelReaderPreferences.enabledReplaceRules()
@@ -509,6 +556,11 @@ internal class NovelTtsController(
             richContentBlocks = richBlocks,
             settings = currentSettings,
         )
+        val hasPartialTranslation = translatedModel == null && hasPartialGeminiTranslationForSource(
+            chapterId = targetChapterId,
+            originalContentBlocks = parsedBlocks,
+            settings = currentSettings,
+        )
         val nextChapterId = snapshot.chapterOrderList
             .indexOfFirst { it.id == snapshot.chapter.id }
             .takeIf { it >= 0 }
@@ -518,6 +570,7 @@ internal class NovelTtsController(
             nextChapterId = nextChapterId,
             originalModel = originalModel,
             translatedModel = translatedModel,
+            hasPartialTranslation = hasPartialTranslation,
         )
     }
 
@@ -599,6 +652,9 @@ internal class NovelTtsController(
             activeWordRange = activeUtterance?.wordRanges?.getOrNull(session.wordIndex),
         )
         refreshTtsUiState()
+        if (sessionState.playbackState == NovelTtsPlaybackState.COMPLETED) {
+            ttsAudioFocusManager.abandonPlaybackFocus()
+        }
     }
 
     private suspend fun handleTtsUtteranceStarted(utteranceId: String) {
@@ -731,17 +787,33 @@ internal class NovelTtsController(
                 NovelTtsPlaybackState.PAUSED -> {
                     val pendingRequest = pendingTtsStartRequest
                     if (!ttsAudioFocusManager.requestPlaybackFocus()) return@launch
-                    if (pendingRequest != null) {
-                        startTtsFromRequest(pendingRequest, settings)
-                    } else {
-                        ttsSessionController.resume()
+                    try {
+                        if (pendingRequest != null) {
+                            val started = startTtsFromRequest(pendingRequest, settings)
+                            if (started && pendingTtsStartRequest === pendingRequest) {
+                                pendingTtsStartRequest = null
+                            }
+                        } else {
+                            ttsSessionController.resume()
+                        }
+                    } finally {
+                        if (ttsSessionController.state.value.playbackState != NovelTtsPlaybackState.PLAYING) {
+                            ttsAudioFocusManager.abandonPlaybackFocus()
+                        }
                     }
-                    pendingTtsStartRequest = null
                 }
                 else -> {
                     if (!ttsAudioFocusManager.requestPlaybackFocus()) return@launch
-                    startTtsFromRequest(startRequest, settings)
-                    pendingTtsStartRequest = null
+                    try {
+                        val started = startTtsFromRequest(startRequest, settings)
+                        if (started && pendingTtsStartRequest === startRequest) {
+                            pendingTtsStartRequest = null
+                        }
+                    } finally {
+                        if (ttsSessionController.state.value.playbackState != NovelTtsPlaybackState.PLAYING) {
+                            ttsAudioFocusManager.abandonPlaybackFocus()
+                        }
+                    }
                 }
             }
         }
@@ -769,6 +841,7 @@ internal class NovelTtsController(
         ttsWordProgressJob?.cancel()
         ttsWordProgressJob = null
         cancelTtsSleepTimer()
+        NovelReaderTtsChapterHandoffPolicy.clear()
         ttsAudioFocusManager.abandonPlaybackFocus()
         ttsSessionController.stop()
     }
@@ -976,32 +1049,48 @@ internal class NovelTtsController(
     private suspend fun startTtsFromRequest(
         startRequest: NovelTtsPlaybackStartRequest,
         settings: NovelReaderSettings,
-    ) {
-        val requestedChapterId = host.ttsBookChapterAtReadingPosition()?.id ?: host.ttsCurrentChapter()?.id ?: return
+    ): Boolean {
+        val requestedChapterId = host.ttsBookChapterAtReadingPosition()?.id ?: host.ttsCurrentChapter()?.id
+            ?: return false
         if (shouldPreferTranslatedTts(settings) && host.ttsIsGeminiTranslating()) {
             val ready = withTimeoutOrNull(5_000) { host.ttsAwaitGeminiTranslation(requestedChapterId) } == true
             if (!ready) {
                 withUIContext { application.toast(AYMR.strings.novel_ai_translation_not_ready) }
-                return // Never silently switch a pending translated playback request to the original.
+                return false // Never silently switch a pending translated playback request to the original.
             }
         }
-        if (requestedChapterId != (host.ttsBookChapterAtReadingPosition()?.id ?: host.ttsCurrentChapter()?.id)) return
+        if (requestedChapterId != (host.ttsBookChapterAtReadingPosition()?.id ?: host.ttsCurrentChapter()?.id)) {
+            return false
+        }
         // Over a compiled book `currentChapter` is only the session entry point, so playback has to
         // start from the chapter under the reading position instead of the one the reader opened.
-        val ttsStartChapterId = host.ttsBookChapterAtReadingPosition()?.id ?: host.ttsCurrentChapter()?.id ?: return
-        val resolvedChapter = resolveTtsChapter(targetChapterId = ttsStartChapterId) ?: return
-        if (shouldPreferTranslatedTts(settings) && resolvedChapter.translatedModel == null) {
-            withUIContext { application.toast(AYMR.strings.novel_ai_translation_not_ready) }
-            return
+        val ttsStartChapterId = host.ttsBookChapterAtReadingPosition()?.id ?: host.ttsCurrentChapter()?.id
+            ?: return false
+        val resolvedChapter = resolveTtsChapter(targetChapterId = ttsStartChapterId) ?: run {
+            val errorText = ttsUiState.errorMessage?.takeIf { it.isNotBlank() }
+                ?: application.stringResource(MR.strings.novel_tts_error_speak)
+            withUIContext { application.toast(errorText) }
+            return false
         }
-        val useTranslatedText = shouldPreferTranslatedTts(settings) &&
-            resolvedChapter.translatedModel != null
+        val preferTranslated = shouldPreferTranslatedTts(settings)
+        if (
+            shouldBlockTtsForMissingTranslation(
+                preferTranslated = preferTranslated,
+                hasTranslatedModel = resolvedChapter.translatedModel != null,
+                isTranslating = host.ttsIsGeminiTranslating(),
+                isTranslationVisible = host.ttsIsGeminiTranslationVisible(),
+                hasPartialTranslation = resolvedChapter.hasPartialTranslation,
+            )
+        ) {
+            withUIContext { application.toast(AYMR.strings.novel_ai_translation_not_ready) }
+            return false
+        }
+        val useTranslatedText = preferTranslated && resolvedChapter.translatedModel != null
         val sessionModel = if (useTranslatedText) {
             resolvedChapter.translatedModel
         } else {
             resolvedChapter.originalModel
         }
-        ttsSessionController.setPreferredTranslatedText(useTranslatedText)
         val utteranceId = startRequest.pageReaderPosition?.let { pageReaderPosition ->
             val utteranceAnchors = eu.kanade.tachiyomi.ui.reader.novel.tts.resolvePlainPageReaderTtsAnchors(
                 textBlocks = pageReaderPosition.blockTexts,
@@ -1024,6 +1113,7 @@ internal class NovelTtsController(
             preferTranslatedText = useTranslatedText,
             autoAdvanceChapter = settings.ttsAutoAdvanceChapter,
         )
+        return ttsSessionController.state.value.playbackState == NovelTtsPlaybackState.PLAYING
     }
 
     private fun shouldPreferTranslatedTts(settings: NovelReaderSettings): Boolean {
@@ -1032,9 +1122,26 @@ internal class NovelTtsController(
             host.ttsIsGoogleTranslationVisible()
     }
 
-    private fun hasCurrentTranslatedTtsContent(settings: NovelReaderSettings): Boolean {
-        return (settings.geminiEnabled && !host.ttsTranslationHolderEmpty("gemini")) ||
-            (settings.googleTranslationEnabled && !host.ttsTranslationHolderEmpty("google"))
+    private fun hasPartialGeminiTranslationForSource(
+        chapterId: Long,
+        originalContentBlocks: List<NovelReaderScreenModel.ContentBlock>,
+        settings: NovelReaderSettings,
+    ): Boolean {
+        if (!settings.geminiEnabled) return false
+        val entry = if (settings.geminiDisableCache) {
+            TranslationSessionResults.store.result(chapterId)
+        } else {
+            NovelReaderTranslationDiskCacheStore.get(chapterId)
+        } ?: return false
+        val source = originalContentBlocks
+            .filterIsInstance<NovelReaderScreenModel.ContentBlock.Text>()
+            .map { it.text }
+        return isPartialTranslationArtifactForSource(
+            entry = entry,
+            settings = settings,
+            replaceRulesFingerprint = replaceRulesFingerprint(novelReaderPreferences.enabledReplaceRules()),
+            source = source,
+        )
     }
 
     private fun maybeSyncActiveTtsSessionOptions(settings: NovelReaderSettings) {
@@ -1046,21 +1153,25 @@ internal class NovelTtsController(
     }
 
     private fun maybeSwitchActiveTtsTextSource(settings: NovelReaderSettings) {
-        val session = ttsSessionController.state.value.session ?: return
+        val initialSession = ttsSessionController.state.value.session ?: return
         // The TTS session is started for the chapter under the reading position (book mode included),
         // so comparing it against `currentChapter` silently skipped every original/translated switch
         // while reading a book.
         val activeChapterId = host.ttsActiveTranslationChapterId() ?: return
-        if (session.chapterId != activeChapterId) return
-        val preferTranslated = shouldPreferTranslatedTts(settings) && hasCurrentTranslatedTtsContent(settings)
-        val targetTextSource = if (preferTranslated) {
-            NovelTtsTextSource.TRANSLATED
-        } else {
-            NovelTtsTextSource.ORIGINAL
-        }
-        if (session.textSource == targetTextSource) return
+        if (initialSession.chapterId != activeChapterId) return
+        val wantsTranslated = shouldPreferTranslatedTts(settings)
         host.ttsScope.launch {
-            ttsSessionController.switchToPreferredTextSource(preferTranslated)
+            val resolvedChapter = resolveTtsChapter(targetChapterId = activeChapterId) ?: return@launch
+            val liveSession = ttsSessionController.state.value.session ?: return@launch
+            if (liveSession.chapterId != activeChapterId) return@launch
+            val useTranslated = wantsTranslated && resolvedChapter.translatedModel != null
+            val targetTextSource = if (useTranslated) {
+                NovelTtsTextSource.TRANSLATED
+            } else {
+                NovelTtsTextSource.ORIGINAL
+            }
+            if (liveSession.textSource == targetTextSource) return@launch
+            ttsSessionController.switchToPreferredTextSource(useTranslated)
         }
     }
 
@@ -1121,7 +1232,9 @@ internal class NovelTtsController(
     }
 
     /** Tears the TTS runtime down on reader disposal. */
-    fun shutdown() {
+    fun shutdown(
+        preserveHandoffSession: Boolean = NovelReaderTtsChapterHandoffPolicy.hasAnyPendingRestore(),
+    ) {
         ttsPlaybackRequestJob?.cancel()
         ttsPlaybackRequestJob = null
         ttsWordProgressJob?.cancel()
@@ -1129,21 +1242,34 @@ internal class NovelTtsController(
         pendingTtsStartRequest = null
         cancelTtsSleepTimer()
         ttsAudioFocusManager.abandonPlaybackFocus()
+        ttsEngine.stop()
         ttsEngine.shutdown()
         initializedTtsEnginePackage = null
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            runCatching { ttsSessionController.stop() }
+        if (shouldClearTtsSessionOnShutdown(preserveHandoffSession)) {
+            // Clear the shared checkpoint and emit IDLE synchronously so a subsequent screen
+            // cannot race against a background IO stop, while an active chapter handoff keeps
+            // its checkpoint and foreground service alive for the incoming screen.
+            ttsSessionController.stopSyncWithoutSpeaker()
         }
     }
 
     /** Resets TTS state that must not survive a chapter switch. */
-    fun resetTransientState() {
+    fun resetTransientState(preserveActivePlayback: Boolean = false) {
         ttsPlaybackRequestJob?.cancel()
         ttsPlaybackRequestJob = null
-        ttsWordProgressJob?.cancel()
-        ttsWordProgressJob = null
+        if (!preserveActivePlayback) {
+            ttsWordProgressJob?.cancel()
+            ttsWordProgressJob = null
+        }
         pendingTtsStartRequest = null
     }
+
+    fun hasActiveSession(): Boolean = ttsSessionController.state.value.session != null
+
+    fun acknowledgeChapterHandoff(chapterId: Long) =
+        ttsSessionController.acknowledgeChapterHandoff(chapterId)
+
+    fun clearPendingChapterHandoff() = ttsSessionController.clearPendingChapterHandoff()
 
     companion object {
         private const val TTS_BASE_MILLIS_PER_WORD = 360f
@@ -1171,3 +1297,26 @@ internal fun mapTtsEngineRangeStartToWordIndex(
  */
 internal fun shouldPauseAndAnnounceSleepTimerExpiry(playbackState: NovelTtsPlaybackState): Boolean =
     playbackState == NovelTtsPlaybackState.PLAYING
+
+/**
+ * TTS missing-translation gate: only block playback when translation for this chapter is actively
+ * in progress or the user is viewing a partial/incomplete translation. When no translation exists
+ * at all (untranslated chapter, AI disabled, invalidated cache), allow safe fallback to original.
+ */
+internal fun shouldRequestAudioFocusForTtsRestore(
+    checkpoint: eu.kanade.tachiyomi.ui.reader.novel.tts.NovelTtsSessionCheckpoint?,
+): Boolean = checkpoint != null && !checkpoint.paused
+
+internal fun shouldClearTtsSessionOnShutdown(preserveHandoffSession: Boolean): Boolean =
+    !preserveHandoffSession
+
+internal fun shouldBlockTtsForMissingTranslation(
+    preferTranslated: Boolean,
+    hasTranslatedModel: Boolean,
+    isTranslating: Boolean,
+    isTranslationVisible: Boolean,
+    hasPartialTranslation: Boolean,
+): Boolean {
+    if (!preferTranslated || hasTranslatedModel) return false
+    return isTranslating || (isTranslationVisible && hasPartialTranslation)
+}

@@ -11,6 +11,11 @@ data class LibraryManga(
     val latestUpload: Long,
     val chapterFetchedAt: Long,
     val lastRead: Long,
+    val inProgressCount: Long = 0L,
+    val lastReadChapterId: Long? = null,
+    val lastReadChapterNumber: Double? = null,
+    val lastReadChapterRead: Boolean = false,
+    val lastReadChapterLastPage: Long = 0L,
 ) {
     val id: Long = manga.id
     val pinned: Boolean = manga.pinned
@@ -21,5 +26,9 @@ data class LibraryManga(
     val hasBookmarks
         get() = bookmarkCount > 0
 
-    val hasStarted = readCount > 0
+    val hasStarted: Boolean
+        get() = readCount > 0 || inProgressCount > 0 || lastRead > 0
+
+    val activeChapterNumber: Double?
+        get() = lastReadChapterNumber?.takeIf { !lastReadChapterRead && it.isFinite() && it >= 0.0 }
 }

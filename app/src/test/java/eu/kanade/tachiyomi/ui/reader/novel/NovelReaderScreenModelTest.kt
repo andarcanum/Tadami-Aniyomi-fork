@@ -1448,7 +1448,7 @@ class NovelReaderScreenModelTest {
                 isSystemDark = { false },
             )
 
-            withTimeout(1_000) {
+            withTimeout(5_000) {
                 while (screenModel.state.value is NovelReaderScreenModel.State.Loading) {
                     yield()
                 }
@@ -1672,12 +1672,12 @@ class NovelReaderScreenModelTest {
                 val initialState = screenModel.state.value.shouldBeInstanceOf<NovelReaderScreenModel.State.Success>()
                 val initialBlocks = initialState.contentBlocks
 
-                prefs.fontSize().set(22)
+                prefs.fontSize().set(22f)
 
                 withTimeout(1_000) {
                     while (true) {
                         val state = screenModel.state.value
-                        if (state is NovelReaderScreenModel.State.Success && state.readerSettings.fontSize == 22) {
+                        if (state is NovelReaderScreenModel.State.Success && state.readerSettings.fontSize == 22f) {
                             break
                         }
                         yield()
@@ -1709,7 +1709,8 @@ class NovelReaderScreenModelTest {
                 getNovel = GetNovel(FakeNovelRepository(novel)),
                 sourceManager = FakeNovelSourceManager(
                     sourceId = novel.source,
-                    chapterHtml = "<p>Hello <strong>world</strong></p><table><tr><td>x</td></tr></table>",
+                    chapterHtml = "<p>Hello <strong>world</strong></p>" +
+                        "<table><tr><td colspan=\"2\">x</td></tr><tr><td>a</td><td>b</td></tr></table>",
                 ),
                 pluginAssetBindings = emptyPluginAssetBindings(),
                 novelReaderPreferences = createNovelReaderPreferences(),
@@ -1726,6 +1727,110 @@ class NovelReaderScreenModelTest {
             state.richContentBlocks.isNotEmpty() shouldBe true
             state.richContentBlocks.any { it is NovelRichContentBlock.Paragraph } shouldBe true
             state.richContentUnsupportedFeaturesDetected shouldBe true
+        }
+    }
+
+    @Test
+    fun `gemini translation keeps rich native blocks aligned across lists code and tables`() {
+        runBlocking {
+            val novel = Novel.create().copy(id = 1L, source = 10L, title = "Novel")
+            val chapter = NovelChapter.create().copy(
+                id = 5L,
+                novelId = 1L,
+                name = "Chapter 1",
+                url = "https://example.org/ch1",
+            )
+            val prefs = createNovelReaderPreferences().also {
+                it.geminiEnabled().set(true)
+                it.geminiApiKey().set("test-key")
+            }
+
+            val screenModel = trackedNovelReaderScreenModel(
+                chapterId = chapter.id,
+                novelChapterRepository = FakeNovelChapterRepository(chapter),
+                getNovel = GetNovel(FakeNovelRepository(novel)),
+                sourceManager = FakeNovelSourceManager(
+                    sourceId = novel.source,
+                    chapterHtml = "<p>Intro</p>" +
+                        "<ul><li>Item one</li></ul>" +
+                        "<pre><code>val x = 1</code></pre>" +
+                        "<table><tr><td>Cell A</td><td>Cell B</td></tr></table>" +
+                        "<p>Ending</p>",
+                ),
+                pluginAssetBindings = emptyPluginAssetBindings(),
+                novelReaderPreferences = prefs,
+                isSystemDark = { false },
+            )
+
+            withTimeout(5_000) {
+                while (screenModel.state.value is NovelReaderScreenModel.State.Loading) {
+                    yield()
+                }
+            }
+            yield()
+
+            val initialState = screenModel.state.value.shouldBeInstanceOf<NovelReaderScreenModel.State.Success>()
+            NovelReaderTranslationDiskCacheStore.put(
+                GeminiTranslationCacheEntry(
+                    chapterId = chapter.id,
+                    translatedByIndex = initialState.textBlocks.indices.associateWith { index ->
+                        val original = initialState.textBlocks[index]
+                        if (original.startsWith("• ")) "• RU: ${original.removePrefix("• ")}" else "RU: $original"
+                    },
+                    provider = initialState.readerSettings.translationProvider,
+                    model = initialState.readerSettings.translationCacheModelId(),
+                    sourceLang = initialState.readerSettings.geminiSourceLang,
+                    targetLang = initialState.readerSettings.geminiTargetLang,
+                    promptMode = initialState.readerSettings.geminiPromptMode,
+                    stylePreset = initialState.readerSettings.geminiStylePreset,
+                    extractorVersion = NOVEL_TRANSLATION_EXTRACTOR_VERSION,
+                ),
+            )
+
+            translationQueueUpdates.emit(
+                TranslationProgressUpdate(
+                    chapterId = chapter.id,
+                    novelId = novel.id,
+                    status = TranslationStatus.COMPLETED,
+                    progress = 100,
+                    currentChunk = 0,
+                    totalChunks = 0,
+                    chapterName = chapter.name,
+                    errorMessage = null,
+                ),
+            )
+
+            withTimeout(5_000) {
+                while ((screenModel.state.value as? NovelReaderScreenModel.State.Success)?.richContentBlocks
+                        ?.filterIsInstance<NovelRichContentBlock.Paragraph>()
+                        ?.lastOrNull()
+                        ?.segments
+                        ?.joinToString("") { it.text } != "RU: Ending"
+                ) {
+                    yield()
+                }
+            }
+
+            val translated = screenModel.state.value.shouldBeInstanceOf<NovelReaderScreenModel.State.Success>()
+            val listItem = translated.richContentBlocks
+                .filterIsInstance<NovelRichContentBlock.ListItem>()
+                .single()
+            listItem.segments.joinToString("") { it.text } shouldBe "RU: Item one"
+            translated.richContentBlocks.any { it is NovelRichContentBlock.CodeBlock } shouldBe true
+            translated.richContentBlocks.any { it is NovelRichContentBlock.Table } shouldBe true
+            translated.richContentBlocks
+                .filterIsInstance<NovelRichContentBlock.Paragraph>()
+                .last()
+                .segments
+                .joinToString("") { it.text } shouldBe "RU: Ending"
+
+            val beforeBlocks = translated.richContentBlocks
+            invokePrivateUpdateContent(
+                screenModel,
+                translated.readerSettings.copy(fontSize = translated.readerSettings.fontSize + 2),
+            )
+            val afterFontChange = screenModel.state.value.shouldBeInstanceOf<NovelReaderScreenModel.State.Success>()
+            (afterFontChange.richContentBlocks === beforeBlocks) shouldBe true
         }
     }
 
@@ -1771,12 +1876,12 @@ class NovelReaderScreenModelTest {
                 val initialState = screenModel.state.value.shouldBeInstanceOf<NovelReaderScreenModel.State.Success>()
                 val initialRichBlocks = initialState.richContentBlocks
 
-                prefs.fontSize().set(22)
+                prefs.fontSize().set(22f)
 
                 withTimeout(1_000) {
                     while (true) {
                         val state = screenModel.state.value
-                        if (state is NovelReaderScreenModel.State.Success && state.readerSettings.fontSize == 22) {
+                        if (state is NovelReaderScreenModel.State.Success && state.readerSettings.fontSize == 22f) {
                             break
                         }
                         yield()

@@ -8,16 +8,19 @@ import java.util.Locale
 object AutoScrollControlLogic {
 
     const val MIN_SPEED = 1
-    const val MAX_SPEED = 100
+    const val MAX_SPEED = 200
     const val DEFAULT_STEP = 10
 
     const val MIN_DOUBLE_TAP_ZOOM_PERCENT = 125
     const val MAX_DOUBLE_TAP_ZOOM_PERCENT = 350
 
+    private const val BASE_MAX_SPEED = 100
+    private const val BASE_REFERENCE_DENSITY = 2.75f
+
     fun clampSpeed(speed: Int): Int = speed.coerceIn(MIN_SPEED, MAX_SPEED)
 
     /**
-     * Adjusts [current] auto-scroll speed by [delta] while staying strictly inside [1..100].
+     * Adjusts [current] auto-scroll speed by [delta] while staying strictly inside [1..200].
      */
     fun stepSpeed(current: Int, delta: Int): Int {
         return clampSpeed(clampSpeed(current) + delta)
@@ -25,11 +28,32 @@ object AutoScrollControlLogic {
 
     /**
      * Computes the page-turn delay in milliseconds for pager auto-scroll mode.
-     * Matches the reader's 10s (speed 1) down to 2s (speed 100) curve.
+     * Speeds 1..100 keep the classic 10.0s -> 2.08s curve; 101..200 extend smoothly down to 0.5s.
      */
     fun pagerDelayMs(speed: Int): Long {
         val clamped = clampSpeed(speed)
-        return (10_000L - (clamped - 1) * 80L).coerceIn(2_000L, 10_000L)
+        return if (clamped <= BASE_MAX_SPEED) {
+            (10_000L - (clamped - 1) * 80L).coerceIn(2_080L, 10_000L)
+        } else {
+            val turboSteps = clamped - BASE_MAX_SPEED
+            (2_080L - (turboSteps * 1_580L) / 100L).coerceIn(500L, 2_080L)
+        }
+    }
+
+    /**
+     * Computes webtoon scroll speed in physical pixels per second, normalized for high-DPI screens.
+     * Speeds 1..100 preserve the classic 90..600 px/s baseline; 101..200 extend smoothly up to
+     * 1800 px/s baseline (~655 dp/s on 3x screens) for fast manhwa/action reading.
+     */
+    fun webtoonSpeedPxPerSecond(speed: Int, density: Float = BASE_REFERENCE_DENSITY): Float {
+        val clamped = clampSpeed(speed)
+        val basePx = if (clamped <= BASE_MAX_SPEED) {
+            90f + (clamped - 1) * (510f / 99f)
+        } else {
+            600f + (clamped - BASE_MAX_SPEED) * 12f
+        }
+        val densityScale = (density / BASE_REFERENCE_DENSITY).coerceAtLeast(1f)
+        return basePx * densityScale
     }
 
     /**

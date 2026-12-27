@@ -1,5 +1,6 @@
 package eu.kanade.domain.entries.manga.model
 
+import eu.kanade.tachiyomi.source.model.SManga
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
@@ -52,26 +53,54 @@ class SourceMangaRatingParserTest {
     }
 
     @Test
-    fun `resolveIncomingSourceRating uses parser when source rating is unknown`() {
+    fun `resolveIncomingSourceRating uses parser when source rating is null`() {
         resolveIncomingSourceRating(
-            rawRating = -1f,
+            rawRating = null,
             description = "Rating: 8.6",
         ) shouldBe 8.6f
     }
 
     @Test
-    fun `resolveIncomingSourceRating treats zero source rating as unknown`() {
+    fun `resolveIncomingSourceRating uses parser when source rating is out of range`() {
         resolveIncomingSourceRating(
-            rawRating = 0f,
+            rawRating = SManga.Rating(score = -1),
+            description = "Рейтинг: 8.4",
+        ) shouldBe 8.4f
+        resolveIncomingSourceRating(
+            rawRating = SManga.Rating(score = 101),
             description = "Рейтинг: 8.4",
         ) shouldBe 8.4f
     }
 
     @Test
-    fun `resolveIncomingSourceRating keeps explicit source rating when present`() {
+    fun `resolveIncomingSourceRating treats zero placeholder rating as unknown`() {
         resolveIncomingSourceRating(
-            rawRating = 7.2f,
+            rawRating = SManga.Rating(score = 0, votes = null),
+            description = "Рейтинг: 8.4",
+        ) shouldBe 8.4f
+        resolveIncomingSourceRating(
+            rawRating = SManga.Rating(score = 0, votes = 0),
+            description = "Рейтинг: 8.4",
+        ) shouldBe 8.4f
+        resolveIncomingSourceRating(
+            rawRating = SManga.Rating(score = 85, votes = 0),
+            description = "Рейтинг: 8.4",
+        ) shouldBe 8.4f
+    }
+
+    @Test
+    fun `resolveIncomingSourceRating keeps explicit zero source rating when votes are positive`() {
+        resolveIncomingSourceRating(
+            rawRating = SManga.Rating(score = 0, votes = 5),
+            description = "Рейтинг: 8.4",
+        ) shouldBe 0f
+    }
+
+    @Test
+    fun `resolveIncomingSourceRating keeps explicit structured source rating`() {
+        resolveIncomingSourceRating(
+            rawRating = SManga.Rating(score = 72, votes = 123),
             description = "Rating: 8.9",
-        ) shouldBe 7.2f
+        ) shouldBe 0.72f
     }
 }

@@ -76,6 +76,8 @@ import eu.kanade.presentation.library.AURORA_LARGE_GRID_PERFORMANCE_THRESHOLD
 import eu.kanade.presentation.library.components.AuroraLibraryListBadgeData
 import eu.kanade.presentation.library.components.AuroraLibraryListRow
 import eu.kanade.presentation.library.components.AuroraLibraryListRowDivider
+import eu.kanade.presentation.library.components.AuroraSelectionCheckBadge
+import eu.kanade.presentation.library.components.AuroraSelectionCoverScrim
 import eu.kanade.presentation.library.components.EntryCompactGridItem
 import eu.kanade.presentation.library.components.GlobalSearchItem
 import eu.kanade.presentation.library.components.GlowContourLibraryGridItem
@@ -84,8 +86,10 @@ import eu.kanade.presentation.library.components.LazyLibraryGrid
 import eu.kanade.presentation.library.components.PinnedBadge
 import eu.kanade.presentation.library.components.PinnedSectionHeader
 import eu.kanade.presentation.library.components.UnviewedBadge
+import eu.kanade.presentation.library.components.auroraSelectionTransform
 import eu.kanade.presentation.library.components.containsAtLeastMatches
 import eu.kanade.presentation.library.components.idsToHashSet
+import eu.kanade.presentation.library.components.resolveAuroraLibrarySelectionVisualSpec
 import eu.kanade.presentation.library.components.resolveGlowContourCornerIndicatorState
 import eu.kanade.presentation.library.components.resolveGlowContourLibraryTextSpec
 import eu.kanade.presentation.library.components.shouldShowContinueViewingAction
@@ -96,6 +100,9 @@ import eu.kanade.presentation.library.resolveNovelLibraryCardProgressPercent
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.aurora.adaptive.auroraCenteredMaxWidth
 import eu.kanade.presentation.theme.aurora.adaptive.rememberAuroraAdaptiveSpec
+import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
+import eu.kanade.presentation.util.formatRecognizedChapterNumberOrNull
 import eu.kanade.tachiyomi.source.model.SManga
 import tachiyomi.domain.entries.novel.model.NovelCover
 import tachiyomi.domain.entries.novel.model.asNovelCover
@@ -190,9 +197,15 @@ fun NovelLibraryAuroraContent(
         )
     }
     val useLargeGridPerformanceMode = items.size > AURORA_LARGE_GRID_PERFORMANCE_THRESHOLD
-    val showDownloadBadge by libraryPreferences.downloadBadge().collectAsStateWithLifecycle()
-    val showUnreadBadge by libraryPreferences.unreadBadge().collectAsStateWithLifecycle()
-    val showLanguageBadge by libraryPreferences.languageBadge().collectAsStateWithLifecycle()
+    val showDownloadBadge by remember(libraryPreferences) {
+        libraryPreferences.downloadBadge()
+    }.collectAsStateWithLifecycle()
+    val showUnreadBadge by remember(libraryPreferences) {
+        libraryPreferences.unreadBadge()
+    }.collectAsStateWithLifecycle()
+    val showLanguageBadge by remember(libraryPreferences) {
+        libraryPreferences.languageBadge()
+    }.collectAsStateWithLifecycle()
     val isSearchActive = searchQuery != null
     val showPinnedSection = remember(items) { items.containsAtLeastMatches(requiredCount = 2) { it.pinned } }
     val isSelectionMode = selection.isNotEmpty() && onToggleSelection != null
@@ -370,6 +383,7 @@ fun NovelLibraryAuroraContent(
                             onLongClick = onLongClickNovelItem?.let { { it(item) } },
                             onClickContinueReading = onContinueReadingClicked?.let { { it(item) } },
                             isSelected = selectedIds.contains(item.id),
+                            isSelectionActive = selectedIds.isNotEmpty(),
                             cardStyle = AuroraLibraryCardStyle.Standard,
                             glowDisplayMode = LibraryDisplayMode.List,
                             gridColumns = null,
@@ -378,14 +392,25 @@ fun NovelLibraryAuroraContent(
                             performanceMode = useLargeGridPerformanceMode,
                         )
                     } else {
-                        val subtitle = if (item.totalChapters > 0) {
-                            stringResource(
+                        val activeNovel = (item as? NovelLibraryItem.Single)?.libraryNovel
+                            ?: (item as? NovelLibraryItem.Series)?.librarySeries?.let { s ->
+                                s.entries.firstOrNull { it.novel.id == s.activeNovel?.id } ?: s.entries.firstOrNull()
+                            }
+                        val activeChapterText = formatRecognizedChapterNumberOrNull(
+                            activeNovel?.activeChapterNumber,
+                        )?.let {
+                            stringResource(AYMR.strings.aurora_library_reading_chapter, it)
+                        }
+                        val subtitle = when {
+                            activeChapterText != null && item.totalChapters > 0 ->
+                                "$activeChapterText · ${item.readCount}/${item.totalChapters}"
+                            activeChapterText != null -> activeChapterText
+                            item.totalChapters > 0 -> stringResource(
                                 AYMR.strings.novel_series_chapters_progress,
                                 item.readCount,
                                 item.totalChapters,
                             )
-                        } else {
-                            null
+                            else -> null
                         }
                         val seriesHeaderText = if (item is NovelLibraryItem.Series) {
                             stringResource(AYMR.strings.series_caption_label)
@@ -419,6 +444,10 @@ fun NovelLibraryAuroraContent(
                                     resolveNovelLibraryCardProgressPercent(
                                         readCount = item.readCount,
                                         totalCount = item.totalChapters,
+                                        bookFraction = (item as? NovelLibraryItem.Single)
+                                            ?.libraryNovel?.bookProgressFraction,
+                                        lastPageRead = activeNovel?.lastReadChapterLastPage ?: 0L,
+                                        isActiveUnread = activeNovel?.activeChapterNumber != null,
                                     )
                                 } else {
                                     null
@@ -435,6 +464,7 @@ fun NovelLibraryAuroraContent(
                                 ),
                                 isPinned = item.pinned,
                                 isSelected = selectedIds.contains(item.id),
+                                isSelectionActive = selectedIds.isNotEmpty(),
                                 onClick = { onClickNovelItem(item) },
                                 onLongClick = onLongClickNovelItem?.let { { it(item) } },
                                 onClickContinueViewing = if (
@@ -553,6 +583,7 @@ fun NovelLibraryAuroraContent(
                             onLongClick = onLongClickNovelItem?.let { { it(item) } },
                             onClickContinueReading = onContinueReadingClicked?.let { { it(item) } },
                             isSelected = selectedIds.contains(item.id),
+                            isSelectionActive = selectedIds.isNotEmpty(),
 
                             cardStyle = auroraCardStyle,
                             glowDisplayMode = displayMode,
@@ -660,6 +691,7 @@ private fun NovelLibraryAuroraCard(
     onLongClick: (() -> Unit)?,
     onClickContinueReading: ((NovelLibraryItem) -> Unit)?,
     isSelected: Boolean,
+    isSelectionActive: Boolean = false,
     cardStyle: AuroraLibraryCardStyle,
     glowDisplayMode: LibraryDisplayMode,
     gridColumns: Int?,
@@ -668,12 +700,20 @@ private fun NovelLibraryAuroraCard(
     performanceMode: Boolean = false,
 ) {
     val useGlowContourCards = cardStyle == AuroraLibraryCardStyle.GlowContour
-    val progressText = if (showMetadata && item.totalChapters > 0) {
-        "${item.totalChapters - item.unreadCount}/${item.totalChapters} ${stringResource(
+    val activeNovel = (item as? NovelLibraryItem.Single)?.libraryNovel
+        ?: (item as? NovelLibraryItem.Series)?.librarySeries?.let { s ->
+            s.entries.firstOrNull { it.novel.id == s.activeNovel?.id } ?: s.entries.firstOrNull()
+        }
+    val activeChapterText = formatRecognizedChapterNumberOrNull(activeNovel?.activeChapterNumber)?.let {
+        stringResource(AYMR.strings.aurora_library_reading_chapter, it)
+    }
+    val progressText = when {
+        !showMetadata -> null
+        activeChapterText != null -> activeChapterText
+        item.totalChapters > 0 -> "${item.totalChapters - item.unreadCount}/${item.totalChapters} ${stringResource(
             MR.strings.chapters,
         )}"
-    } else {
-        null
+        else -> null
     }
     val seriesHeaderText = if (item is NovelLibraryItem.Series) {
         stringResource(AYMR.strings.series_caption_label)
@@ -683,6 +723,9 @@ private fun NovelLibraryAuroraCard(
     val progressPercent = resolveNovelLibraryCardProgressPercent(
         readCount = item.readCount,
         totalCount = item.totalChapters,
+        bookFraction = (item as? NovelLibraryItem.Single)?.libraryNovel?.bookProgressFraction,
+        lastPageRead = activeNovel?.lastReadChapterLastPage ?: 0L,
+        isActiveUnread = activeNovel?.activeChapterNumber != null,
     )
     // H8: was allocated per item; the anime side resolves it once at grid level.
     val textSpec = remember(glowDisplayMode) { resolveGlowContourLibraryTextSpec(glowDisplayMode) }
@@ -736,6 +779,7 @@ private fun NovelLibraryAuroraCard(
                 null
             },
             isSelected = isSelected,
+            isSelectionActive = isSelectionActive,
             gridColumns = gridColumns,
             seriesHeaderText = seriesHeaderText,
             customCover = if (item is NovelLibraryItem.Series &&
@@ -774,6 +818,8 @@ private fun NovelLibraryAuroraCard(
                 null
             },
             isSelected = isSelected,
+            isSelectionActive = isSelectionActive,
+            performanceMode = performanceMode,
             titleMaxLines = if (showMetadata) 1 else 2,
             gridColumns = gridColumns,
             seriesHeaderText = seriesHeaderText,
@@ -793,6 +839,8 @@ private fun NovelLibraryAuroraCard(
             badgeState = badgeState,
             modifier = modifier,
             isSelected = isSelected,
+            isSelectionActive = isSelectionActive,
+            performanceMode = performanceMode,
             gridColumns = gridColumns,
             onClickContinueViewing = if (onClickContinueReading != null && item.unreadCount > 0) {
                 { onClickContinueReading(item) }
@@ -866,6 +914,8 @@ private fun NovelLibraryAuroraCoverOnlyCard(
     badgeState: NovelLibraryBadgeState,
     modifier: Modifier,
     isSelected: Boolean,
+    isSelectionActive: Boolean = false,
+    performanceMode: Boolean = false,
     gridColumns: Int?,
     onClickContinueViewing: (() -> Unit)?,
     onClick: () -> Unit,
@@ -875,6 +925,12 @@ private fun NovelLibraryAuroraCoverOnlyCard(
     menuContent: (@Composable ColumnScope.(closeMenu: () -> Unit) -> Unit)? = null,
 ) {
     val colors = AuroraTheme.colors
+    val selectionSpec = resolveAuroraLibrarySelectionVisualSpec(
+        isSelected = isSelected,
+        isSelectionActive = isSelectionActive,
+        isEInk = colors.isEInk,
+        performanceMode = performanceMode,
+    )
     val appHaptics = LocalAppHaptics.current
     var showMenu by remember { mutableStateOf(false) }
     val tabContainerColor = if (colors.background.luminance() < 0.5f) {
@@ -885,14 +941,21 @@ private fun NovelLibraryAuroraCoverOnlyCard(
     val placeholderPainter = rememberAuroraCoverPlaceholderPainter()
     val context = LocalContext.current
     Card(
-        modifier = modifier.combinedClickable(
-            onClick = onClick,
-            onLongClick = onLongClick,
-        ),
+        modifier = modifier
+            .auroraSelectionTransform(
+                spec = selectionSpec,
+                isSelectionActive = isSelectionActive,
+                isSelected = isSelected,
+                animate = !colors.isEInk && !performanceMode,
+            )
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = tabContainerColor),
-        border = if (isSelected) {
-            BorderStroke(2.dp, colors.accent)
+        border = if (selectionSpec.useStrongBorder) {
+            BorderStroke(selectionSpec.borderWidthDp.dp, colors.accent)
         } else if (colors.isDark) {
             BorderStroke(1.dp, Color.Transparent)
         } else {
@@ -936,6 +999,13 @@ private fun NovelLibraryAuroraCoverOnlyCard(
                 )
             }
 
+            AuroraSelectionCoverScrim(
+                spec = selectionSpec,
+                modifier = Modifier
+                    .matchParentSize()
+                    .clip(RoundedCornerShape(12.dp)),
+            )
+
             if (badgeState.hasBadge()) {
                 BadgeGroup(
                     modifier = Modifier
@@ -970,7 +1040,7 @@ private fun NovelLibraryAuroraCoverOnlyCard(
                 }
             }
 
-            if (topEndBadge != null || menuContent != null) {
+            if (selectionSpec.showCheckmark || topEndBadge != null || menuContent != null) {
                 Column(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -978,7 +1048,11 @@ private fun NovelLibraryAuroraCoverOnlyCard(
                     horizontalAlignment = Alignment.End,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    topEndBadge?.invoke()
+                    if (selectionSpec.showCheckmark) {
+                        AuroraSelectionCheckBadge()
+                    } else {
+                        topEndBadge?.invoke()
+                    }
 
                     if (menuContent != null) {
                         Box {
@@ -1132,11 +1206,22 @@ private fun InlineNovelLibraryHeader(
                     IconButton(onClick = onSearchClick) {
                         Icon(Icons.Filled.Search, null, tint = colors.textPrimary)
                     }
-                    IconButton(onClick = onFilterClicked) {
+                    IconButton(
+                        onClick = onFilterClicked,
+                        modifier = if (hasActiveFilters) {
+                            Modifier.auroraHeaderIconSurface(colors = colors, isActive = true)
+                        } else {
+                            Modifier
+                        },
+                    ) {
                         Icon(
                             Icons.Filled.FilterList,
                             null,
-                            tint = if (hasActiveFilters) colors.accent else colors.textSecondary,
+                            tint = resolveAuroraHeaderIconTint(
+                                colors = colors,
+                                isActive = hasActiveFilters,
+                                inactiveTint = colors.textSecondary,
+                            ),
                         )
                     }
                     Box {

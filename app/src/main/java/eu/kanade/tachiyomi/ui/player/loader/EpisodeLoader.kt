@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.ui.player.controls.components.sheets.HosterState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.domain.entries.anime.model.Anime
 import tachiyomi.domain.items.episode.model.Episode
 import tachiyomi.source.local.entries.anime.LocalAnimeSource
@@ -33,12 +34,14 @@ class EpisodeLoader {
          * @param source the source of the anime.
          */
         suspend fun getHosters(episode: Episode, anime: Anime, source: AnimeSource): List<Hoster> {
-            val isDownloaded = isDownload(episode, anime)
-            return when {
-                isDownloaded -> getHostersOnDownloaded(episode, anime, source)
-                source is AnimeHttpSource -> getHostersOnHttp(episode, source)
-                source is LocalAnimeSource -> getHostersOnLocal(episode)
-                else -> getHostersOnGeneric(episode, source)
+            return withIOContext {
+                val isDownloaded = isDownload(episode, anime)
+                when {
+                    isDownloaded -> getHostersOnDownloaded(episode, anime, source)
+                    source is AnimeHttpSource -> getHostersOnHttp(episode, source)
+                    source is LocalAnimeSource -> getHostersOnLocal(episode)
+                    else -> getHostersOnGeneric(episode, source)
+                }
             }
         }
 
@@ -85,15 +88,18 @@ class EpisodeLoader {
          * @param episode the episode being parsed.
          * @param source the online source of the episode.
          */
-        private suspend fun getHostersOnHttp(episode: Episode, source: AnimeHttpSource): List<Hoster> {
+        internal suspend fun getHostersOnHttp(episode: Episode, source: AnimeHttpSource): List<Hoster> {
             // TODO(1.6): Remove else block when dropping support for ext lib <1.6
-            return if (checkHasHosters(source)) {
-                source.getHosterList(episode.toSEpisode())
-                    .let { source.run { it.sortHosters() } }
-            } else {
-                source.getVideoList(episode.toSEpisode())
-                    .let { source.run { it.sortVideos() } }
-                    .toHosterList()
+            val hasHosters = checkHasHosters(source)
+            return withIOContext {
+                if (hasHosters) {
+                    source.getHosterList(episode.toSEpisode())
+                        .let { source.run { it.sortHosters() } }
+                } else {
+                    source.getVideoList(episode.toSEpisode())
+                        .let { source.run { it.sortVideos() } }
+                        .toHosterList()
+                }
             }
         }
 
@@ -103,12 +109,16 @@ class EpisodeLoader {
          * This keeps playback resilient for wrapped/delegated sources that only implement
          * the generic [AnimeSource] API.
          */
-        private suspend fun getHostersOnGeneric(episode: Episode, source: AnimeSource): List<Hoster> {
-            return runCatching {
-                source.getHosterList(episode.toSEpisode()).ifEmpty {
-                    source.getVideoList(episode.toSEpisode()).toHosterList()
-                }
-            }.getOrDefault(emptyList())
+        internal suspend fun getHostersOnGeneric(episode: Episode, source: AnimeSource): List<Hoster> {
+            return withIOContext {
+                runCatching {
+                    source.getHosterList(episode.toSEpisode()).ifEmpty {
+                        source.getVideoList(episode.toSEpisode()).toHosterList()
+                    }
+                }.onFailure {
+                    if (it is CancellationException) throw it
+                }.getOrDefault(emptyList())
+            }
         }
 
         /**
@@ -167,19 +177,21 @@ class EpisodeLoader {
          * @param hoster the hoster.
          */
         private suspend fun getVideos(source: AnimeSource, hoster: Hoster): List<Video> {
-            val videos = when {
-                // Legacy ext-lib sources can already provide grouped videos, but some of them
-                // still resolve the final stream lazily. Keep those videos as-is here and resolve
-                // only the actually selected candidate later via HosterLoader.getResolvedVideo().
-                hoster.videoList != null -> hoster.videoList!!
-                source is AnimeHttpSource -> getVideosOnHttp(source, hoster)
-                else -> getVideosOnGeneric(source, hoster)
-            }
+            return withIOContext {
+                val videos = when {
+                    // Legacy ext-lib sources can already provide grouped videos, but some of them
+                    // still resolve the final stream lazily. Keep those videos as-is here and resolve
+                    // only the actually selected candidate later via HosterLoader.getResolvedVideo().
+                    hoster.videoList != null -> hoster.videoList!!
+                    source is AnimeHttpSource -> getVideosOnHttp(source, hoster)
+                    else -> getVideosOnGeneric(source, hoster)
+                }
 
-            return if (source is AnimeHttpSource) {
-                source.run { videos.sortVideos() }
-            } else {
-                videos
+                if (source is AnimeHttpSource) {
+                    source.run { videos.sortVideos() }
+                } else {
+                    videos
+                }
             }
         }
 
@@ -190,14 +202,20 @@ class EpisodeLoader {
          * @param hoster the hoster.
          */
         private suspend fun getVideosOnHttp(source: AnimeHttpSource, hoster: Hoster): List<Video> {
-            return source.getVideoList(hoster)
-                .parseVideoUrls(source)
+            return withIOContext {
+                source.getVideoList(hoster)
+                    .parseVideoUrls(source)
+            }
         }
 
         private suspend fun getVideosOnGeneric(source: AnimeSource, hoster: Hoster): List<Video> {
-            return runCatching {
-                source.getVideoList(hoster)
-            }.getOrDefault(emptyList())
+            return withIOContext {
+                runCatching {
+                    source.getVideoList(hoster)
+                }.onFailure {
+                    if (it is CancellationException) throw it
+                }.getOrDefault(emptyList())
+            }
         }
 
         // TODO(1.6): Remove after ext lib bump

@@ -11,6 +11,7 @@ import cafe.adriel.voyager.core.model.StateScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.animesource.AnimeAlbumSearchOrderSource
 import eu.kanade.tachiyomi.animesource.AnimeAlbumSearchSource
 import eu.kanade.tachiyomi.animesource.AnimeBlockedTagsSource
 import eu.kanade.tachiyomi.animesource.AnimeCategorizedSearchSource
@@ -37,6 +38,7 @@ import eu.kanade.tachiyomi.animesource.AnimeFeedWebLoginSource
 import eu.kanade.tachiyomi.animesource.AnimeReelsFeedbackSource
 import eu.kanade.tachiyomi.animesource.AnimeSearchHintsSource
 import eu.kanade.tachiyomi.animesource.AnimeSource
+import eu.kanade.tachiyomi.animesource.model.AlbumSearchOrder
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.ContentPreferenceOption
@@ -79,6 +81,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -211,6 +214,7 @@ class ReelsFeedScreenModel(
         resumeVideoId = resumeVideoId,
         isAutoAdvance = sourcePreferences.autoAdvanceReels().get(),
         isCropMode = sourcePreferences.reelsCropMode().get(),
+        singleTapToPause = sourcePreferences.reelsSingleTapToPause().get(),
         // Undecided session: always start muted (with the unmute hint); afterwards the
         // persisted preference wins.
         isMuted = if (sessionSound.decided) sourcePreferences.reelsMuted().get() else true,
@@ -224,9 +228,20 @@ class ReelsFeedScreenModel(
         landscapePullUpSeek = sourcePreferences.reelsLandscapePullUpSeek().get(),
         unseenOnly = sourcePreferences.reelsUnseenOnly().get(),
         mixUnseenOnly = sourcePreferences.reelsMixUnseenOnly().get(),
-        showUnmuteHint = !sessionSound.decided,
+        showUnmuteHint = !sessionSound.decided && !sourcePreferences.reelsMuted().get(),
+        audioPreferencesBySource = if (initialSourceId >= 0L) {
+            persistentHashMapOf(initialSourceId to sourcePreferences.reelsAudioLanguage(initialSourceId).get())
+        } else {
+            persistentHashMapOf()
+        },
+        subtitlePreferencesBySource = if (initialSourceId >= 0L) {
+            persistentHashMapOf(initialSourceId to sourcePreferences.reelsSubtitleMode(initialSourceId).get())
+        } else {
+            persistentHashMapOf()
+        },
     ),
 ) {
+    private val selectedAlbumSearchOrders = ConcurrentHashMap<Long, String>()
 
     companion object {
         val sharedSessionSound = ReelsSessionSoundState()
@@ -1753,6 +1768,7 @@ class ReelsFeedScreenModel(
             // buildFiltersAndStartFeed (arbitrary plugin code behind getFilterList); the
             // state carries a placeholder list until the real one replaces it.
 
+            val (albumSearchOrders, selectedAlbumSearchOrderId) = resolveAlbumSearchOrders(rawSource)
             mutableState.update {
                 it.copy(
                     currentSourceId = newSourceId,
@@ -1774,6 +1790,8 @@ class ReelsFeedScreenModel(
                     searchHints = persistentListOf(),
                     searchQuery = savedQuery,
                     albumSearchCapable = rawSource is AnimeAlbumSearchSource,
+                    albumSearchOrders = albumSearchOrders,
+                    selectedAlbumSearchOrderId = selectedAlbumSearchOrderId,
                     albumSearchResults = persistentListOf(),
                     albumSearchNextPage = 1,
                     albumSearchNextCursor = null,
@@ -1842,6 +1860,7 @@ class ReelsFeedScreenModel(
                     customFeedsError = null,
                     isSourcePickerOpen = false,
                     error = null,
+                    errorRequiresAuth = false,
                     errorRes = null,
                     errorCounts = null,
                     retryAfterSec = 0,
@@ -1944,6 +1963,8 @@ class ReelsFeedScreenModel(
                 searchQuery = "",
                 isSearchBarOpen = false,
                 albumSearchCapable = false,
+                albumSearchOrders = persistentListOf(),
+                selectedAlbumSearchOrderId = null,
                 albumSearchResults = persistentListOf(),
                 albumSearchNextPage = 1,
                 albumSearchNextCursor = null,
@@ -2005,6 +2026,7 @@ class ReelsFeedScreenModel(
                 mixQualityStates = persistentHashMapOf(),
                 qualityState = null,
                 error = null,
+                errorRequiresAuth = false,
                 errorRes = null,
                 errorCounts = null,
                 pageError = null,
@@ -3488,8 +3510,13 @@ class ReelsFeedScreenModel(
                 val rawSeed = seed.rawItems ?: seed.items
                 rawNicheItems = rawSeed
                 val initialFilter = seed.localFilter
+                val seedSource = seed.sourceId?.let(sourceManager::get)
                 val seededItems = if (initialFilter.isActive) {
-                    applyReelsLocalFilter(rawSeed, initialFilter)
+                    applyReelsLocalFilter(
+                        items = rawSeed,
+                        filter = initialFilter,
+                        isStillMedia = { isReelsStillMedia(it, seedSource) },
+                    )
                 } else {
                     seed.items
                 }
@@ -3558,6 +3585,7 @@ class ReelsFeedScreenModel(
                 current.copy(
                     isLoading = true,
                     error = null,
+                    errorRequiresAuth = false,
                     errorRes = null,
                     pageError = null,
                     nextPageIndex = 1,
@@ -3573,7 +3601,13 @@ class ReelsFeedScreenModel(
                     unseenScanStopped = false,
                 )
             } else {
-                current.copy(isLoading = true, error = null, errorRes = null, errorCounts = null)
+                current.copy(
+                    isLoading = true,
+                    error = null,
+                    errorRequiresAuth = false,
+                    errorRes = null,
+                    errorCounts = null,
+                )
             }
         }
         // Snapshot the per-request inputs on the calling (main) thread: the IO job below
@@ -3761,7 +3795,12 @@ class ReelsFeedScreenModel(
                             (rawNicheItems + newItems).distinctBy { it.id }
                         }
                         if (current.nicheLocalFilter.isActive) {
-                            applyReelsLocalFilter(rawNicheItems, current.nicheLocalFilter)
+                            val activeSrc = sourceManager.get(current.currentSourceId)
+                            applyReelsLocalFilter(
+                                items = rawNicheItems,
+                                filter = current.nicheLocalFilter,
+                                isStillMedia = { isReelsStillMedia(it, activeSrc) },
+                            )
                         } else {
                             rawNicheItems.toImmutableList()
                         }
@@ -4052,7 +4091,11 @@ class ReelsFeedScreenModel(
             }
             val page = pagination.nextPage
             val cursor = if (pagination.cursorMode) pagination.nextCursor else null
-            val pageData = src.searchAlbums(query, page, cursor)
+            val pageData = if (src is AnimeAlbumSearchOrderSource) {
+                src.searchAlbumsWithOrder(query, page, cursor, snapshot.selectedAlbumSearchOrderId)
+            } else {
+                src.searchAlbums(query, page, cursor)
+            }
             currentCoroutineContext().ensureActive()
             if (loadGeneration.get() != generation) return
             rateLimitRetries = 0
@@ -4313,6 +4356,10 @@ class ReelsFeedScreenModel(
             val legacyText = unclassifiedFailures.joinToString("; ")
             // Same self-healing as loadFeed: a Cloudflare/dead-session failure inside the
             // creator streams re-lifts the web session through the bootstrap WebView.
+            if (authRequired) {
+                syncLoggedInAccount()
+                mutableState.update { it.copy(errorRequiresAuth = true) }
+            }
             maybeBumpBootstrap(authRequired || HTTP_SESSION_ERROR_REGEX.containsMatchIn(legacyText))
             // B1: a rate-limited shutdown (every stream 429'd) schedules the capped auto-retry;
             // a fully clean fan-out resets the budget.
@@ -4494,6 +4541,29 @@ class ReelsFeedScreenModel(
                 val persisted = creators.filterNot { it in decidedFollows }
                 current.copy(followingCreators = (current.followingCreators + persisted).toImmutableSet())
             }
+        }
+    }
+
+    private fun resolveAlbumSearchOrders(
+        rawSource: AnimeFeedSource,
+    ): Pair<ImmutableList<AlbumSearchOrder>, String?> {
+        val orderSource = rawSource as? AnimeAlbumSearchOrderSource
+            ?: return persistentListOf<AlbumSearchOrder>() to null
+        val orders = runCatching { orderSource.albumSearchOrders() }.getOrDefault(emptyList())
+        if (orders.isEmpty()) return persistentListOf<AlbumSearchOrder>() to null
+        val saved = selectedAlbumSearchOrders[rawSource.id]?.takeIf { id -> orders.any { it.id == id } }
+        return orders.toImmutableList() to (saved ?: orders.first().id)
+    }
+
+    fun selectAlbumSearchOrder(orderId: String) {
+        val current = state.value
+        if (current.isOffline || current.isMixMode) return
+        if (current.albumSearchOrders.none { it.id == orderId }) return
+        if (current.selectedAlbumSearchOrderId == orderId) return
+        selectedAlbumSearchOrders[current.currentSourceId] = orderId
+        mutableState.update { it.copy(selectedAlbumSearchOrderId = orderId) }
+        if (current.searchQuery.isNotBlank() && current.albumSearchCapable) {
+            loadFeed(reset = true)
         }
     }
 
@@ -4722,7 +4792,12 @@ class ReelsFeedScreenModel(
             return
         }
         val filtered = if (filter.isActive) {
-            applyReelsLocalFilter(rawNicheItems, filter)
+            val activeSrc = sourceManager.get(state.value.currentSourceId)
+            applyReelsLocalFilter(
+                items = rawNicheItems,
+                filter = filter,
+                isStillMedia = { isReelsStillMedia(it, activeSrc) },
+            )
         } else {
             rawNicheItems.toImmutableList()
         }
@@ -4918,6 +4993,10 @@ class ReelsFeedScreenModel(
 
     fun toggleCropMode() = playbackSettingsController.toggleCropMode()
 
+    fun setSingleTapToPause(enabled: Boolean) = playbackSettingsController.setSingleTapToPause(enabled)
+
+    fun toggleSingleTapToPause() = playbackSettingsController.toggleSingleTapToPause()
+
     fun togglePreload() = playbackSettingsController.togglePreload()
 
     fun togglePreloadWifiOnly() = playbackSettingsController.togglePreloadWifiOnly()
@@ -4930,6 +5009,44 @@ class ReelsFeedScreenModel(
     fun toggleLandscapeVolumeGesture() = playbackSettingsController.toggleLandscapeVolumeGesture()
 
     fun toggleLandscapePullUpSeek() = playbackSettingsController.toggleLandscapePullUpSeek()
+
+    fun audioLanguageForSource(sourceId: Long): String {
+        state.value.audioPreferencesBySource[sourceId]?.let { return it }
+        if (sourceId < 0L) return SourcePreferences.REELS_TRACK_AUTO
+        return sourcePreferences.reelsAudioLanguage(sourceId).get()
+    }
+
+    fun subtitleModeForSource(sourceId: Long): String {
+        state.value.subtitlePreferencesBySource[sourceId]?.let { return it }
+        if (sourceId < 0L) return SourcePreferences.REELS_TRACK_AUTO
+        return sourcePreferences.reelsSubtitleMode(sourceId).get()
+    }
+
+    fun setAudioLanguageForSource(sourceId: Long, language: String) {
+        val normalized = language.trim().ifBlank { SourcePreferences.REELS_TRACK_AUTO }
+        if (sourceId >= 0L) {
+            sourcePreferences.reelsAudioLanguage(sourceId).set(normalized)
+        }
+        mutableState.update { current ->
+            current.copy(
+                audioPreferencesBySource =
+                (current.audioPreferencesBySource + (sourceId to normalized)).toImmutableMap(),
+            )
+        }
+    }
+
+    fun setSubtitleModeForSource(sourceId: Long, mode: String) {
+        val normalized = mode.trim().ifBlank { SourcePreferences.REELS_TRACK_AUTO }
+        if (sourceId >= 0L) {
+            sourcePreferences.reelsSubtitleMode(sourceId).set(normalized)
+        }
+        mutableState.update { current ->
+            current.copy(
+                subtitlePreferencesBySource =
+                (current.subtitlePreferencesBySource + (sourceId to normalized)).toImmutableMap(),
+            )
+        }
+    }
 
     /**
      * Reels-only incognito (product decision): the global incognito switch, the NSFW auto
@@ -4954,6 +5071,9 @@ class ReelsFeedScreenModel(
     // --- B2 sleep timer ---
 
     enum class SleepTimerOption { OFF, END_OF_VIDEO, M15, M30, M60 }
+
+    val sleepTimerRemainingSec: StateFlow<Int>
+        get() = playbackSettingsController.sleepTimerRemainingSec
 
     fun setSleepTimer(option: SleepTimerOption) = playbackSettingsController.setSleepTimer(option)
 
@@ -5322,7 +5442,7 @@ class ReelsFeedScreenModel(
                     null
                 }
             withContext(Dispatchers.Main.immediate) {
-                owner?.let { refreshPlaybackHeaders(it, effectiveSourceId ?: state.value.currentSourceId) }
+                refreshPlaybackHeaders(owner, effectiveSourceId ?: state.value.currentSourceId)
             }
             resolved
         } catch (e: CancellationException) {
@@ -5576,7 +5696,11 @@ class ReelsFeedScreenModel(
             // Expired cursors are handled by the caller (silent append stop); a reset load
             // has no cursor to expire and is surfaced as a regular terminal error.
             FeedError.ExpiredCursor -> Unit
-            FeedError.AuthRequired -> maybeBumpBootstrap(true)
+            FeedError.AuthRequired -> {
+                syncLoggedInAccount()
+                mutableState.update { it.copy(errorRequiresAuth = true) }
+                maybeBumpBootstrap(true)
+            }
             is FeedError.RateLimited -> scheduleRateLimitRetry(
                 seconds = verdict.retryAtEpochMillis
                     ?.let { ((it - System.currentTimeMillis() + 999) / 1000L).coerceIn(1L, 120L).toInt() }
@@ -5591,6 +5715,16 @@ class ReelsFeedScreenModel(
                 maybeBumpBootstrap(HTTP_SESSION_ERROR_REGEX.containsMatchIn(message))
                 maybeScheduleRateLimitRetry(message, reset)
             }
+        }
+    }
+
+    private fun syncLoggedInAccount() {
+        val loginSource = source as? AnimeFeedLoginSource ?: return
+        val account = runCatching {
+            loginSource.takeIf { it.isLoggedIn() }?.loggedInAccount()
+        }.getOrNull()
+        mutableState.update { current ->
+            if (current.loggedInAccount == account) current else current.copy(loggedInAccount = account)
         }
     }
 
@@ -6203,6 +6337,8 @@ class ReelsFeedScreenModel(
         // Contract v23 album search: the source answers search with a paginated album
         // directory; the screen renders album cards instead of the video pager.
         val albumSearchCapable: Boolean = false,
+        val albumSearchOrders: ImmutableList<AlbumSearchOrder> = persistentListOf(),
+        val selectedAlbumSearchOrderId: String? = null,
         val albumSearchResults: ImmutableList<FeedCategory> = persistentListOf(),
         val albumSearchNextPage: Int = 1,
         val albumSearchNextCursor: String? = null,
@@ -6239,6 +6375,9 @@ class ReelsFeedScreenModel(
         // Stage-2 orchestration: first SPA import success arms the upgrade, the second closes.
         val webLoginPendingClose: Boolean = false,
         val error: String? = null,
+        // True when the active error was classified as FeedError.AuthRequired so the error
+        // surface can offer a direct login/verification action alongside Retry.
+        val errorRequiresAuth: Boolean = false,
         // Static, localizable feed failure chosen by the model (capability missing etc.);
         // the UI resolves it to its MR string. Transport failures stay in [error] (raw text).
         val errorRes: StringResource? = null,
@@ -6247,8 +6386,9 @@ class ReelsFeedScreenModel(
         val errorCounts: Pair<Int, Int>? = null,
         // B1: seconds until the automatic rate-limit retry (0 = none); drives the snackbar.
         val retryAfterSec: Int = 0,
-        // B2 sleep timer: countdown seconds remaining (0 = off) / "pause after this video" flag.
-        val sleepTimerRemainingSec: Int = 0,
+        // B2 sleep timer: active flag (live countdown is exposed via [sleepTimerRemainingSec]) /
+        // "pause after this video" flag.
+        val sleepTimerActive: Boolean = false,
         val sleepAtVideoEnd: Boolean = false,
         // Transient append failure while the feed is non-empty; surfaced as a snackbar.
         val pageError: String? = null,
@@ -6272,6 +6412,9 @@ class ReelsFeedScreenModel(
         val landscapeBrightnessGesture: Boolean = true,
         val landscapeVolumeGesture: Boolean = true,
         val landscapePullUpSeek: Boolean = true,
+        val singleTapToPause: Boolean = false,
+        val audioPreferencesBySource: ImmutableMap<Long, String> = persistentHashMapOf(),
+        val subtitlePreferencesBySource: ImmutableMap<Long, String> = persistentHashMapOf(),
     ) {
         /** Resolves the owning plugin id for pager slot [itemIndex] (Mix / Offline / single-source). */
         fun slotSourceId(itemIndex: Int): Long =

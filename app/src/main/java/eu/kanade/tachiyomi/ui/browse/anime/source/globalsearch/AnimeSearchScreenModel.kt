@@ -30,7 +30,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import logcat.LogPriority
 import tachiyomi.core.common.preference.toggle
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.achievement.handler.AchievementHandler
 import tachiyomi.domain.achievement.model.AchievementEvent
 import tachiyomi.domain.entries.anime.interactor.GetAnime
@@ -59,9 +61,9 @@ abstract class AnimeSearchScreenModel(
         // close(), no onDispose - scope cancellation does not close executors): 5 non-daemon
         // threads leaked per global-search/migrate-search screen visit, inherited by all
         // Global*/Migrate* subclasses. A shared limited view of the IO pool keeps the
-        // "at most 5 parallel searches" semantics without owning threads (codebase precedent:
+        // "at most 10 parallel searches" semantics without owning threads (codebase precedent:
         // App.kt, NovelChapterImagePrefetcher, DiscordPresenceManager).
-        private val searchDispatcher = Dispatchers.IO.limitedParallelism(5)
+        private val searchDispatcher = Dispatchers.IO.limitedParallelism(10)
         private const val SOURCE_SEARCH_TIMEOUT_MS = 30_000L
     }
 
@@ -228,17 +230,22 @@ abstract class AnimeSearchScreenModel(
                             updateItem(source, AnimeSearchItemResult.Success(titles))
                         }
                     } catch (e: TimeoutCancellationException) {
+                        logcat(LogPriority.WARN) { "Global anime search timed out for ${source.name} (${source.id})" }
                         if (isActive) {
                             updateItem(source, AnimeSearchItemResult.Error(e))
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
+                        logcat(LogPriority.ERROR, e) { "Global anime search failed for ${source.name} (${source.id})" }
                         if (isActive) {
                             updateItem(source, AnimeSearchItemResult.Error(e))
                         }
                     } catch (e: LinkageError) {
                         // Incompatible extension bytecode or missing ABI method should not crash global search
+                        logcat(LogPriority.ERROR, e) {
+                            "Global anime search ABI error for ${source.name} (${source.id})"
+                        }
                         if (isActive) {
                             updateItem(source, AnimeSearchItemResult.Error(e))
                         }
@@ -246,6 +253,7 @@ abstract class AnimeSearchScreenModel(
                         // OOM — это Error, не Exception: без этого catch «тяжёлый» источник
                         // (напр. Hitomi с in-memory индексом всех галерей) убивает весь процесс.
                         // Буферы источника становятся мусором здесь, поиск продолжается без него.
+                        logcat(LogPriority.ERROR, e) { "Global anime search OOM for ${source.name} (${source.id})" }
                         if (isActive) {
                             updateItem(source, AnimeSearchItemResult.Error(e))
                         }

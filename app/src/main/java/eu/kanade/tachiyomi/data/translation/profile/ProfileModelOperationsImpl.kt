@@ -321,7 +321,7 @@ internal class ProfileModelOperationsImpl(
             if (publicGoogle) GeminiModelMetadataStore.recordCompletePublicCatalogue(descriptors)
             return descriptors.map { entry ->
                 val caps = resolveGeminiModelCapabilities(entry.id, entry)
-                val contract = when (val value = caps?.thinking) {
+                val contract = when (val value = caps.thinking) {
                     GeminiThinkingContract.Unsupported -> ReasoningContract.None
                     GeminiThinkingContract.Toggle -> ReasoningContract.Toggle
                     is GeminiThinkingContract.Levels -> ReasoningContract.Levels(value.options)

@@ -5,10 +5,13 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import androidx.core.content.FileProvider
+import eu.kanade.tachiyomi.data.download.novel.NovelChapterImageStore
 import eu.kanade.tachiyomi.source.novel.NovelPluginImage
 import eu.kanade.tachiyomi.source.novel.NovelPluginImageResolver
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.File
 
 internal object NovelImageActionHelper {
@@ -20,14 +23,35 @@ internal object NovelImageActionHelper {
         val trimmed = imageUrl.trim()
         if (trimmed.isBlank()) return@withContext null
 
+        val stored = runCatching { Injekt.get<NovelChapterImageStore>() }
+            .getOrNull()
+            ?.findByUrl(trimmed)
+        if (stored != null) {
+            val ext = extensionForMimeType(stored.mimeType)
+            val file = File(context.cacheDir, "shared_novel_img_${trimmed.hashCode()}$ext")
+            stored.file.copyTo(file, overwrite = true)
+            return@withContext file
+        }
+
         if (NovelPluginImage.isSupported(trimmed)) {
             val payload = NovelPluginImageResolver.resolve(trimmed) ?: return@withContext null
-            val ext = if (payload.mimeType.contains("png")) ".png" else ".jpg"
+            val ext = extensionForMimeType(payload.mimeType)
             val file = File(context.cacheDir, "shared_novel_img_${trimmed.hashCode()}$ext")
             file.writeBytes(payload.bytes)
             file
         } else {
             null
+        }
+    }
+
+    private fun extensionForMimeType(mimeType: String): String {
+        val normalized = mimeType.lowercase()
+        return when {
+            normalized.contains("png") -> ".png"
+            normalized.contains("webp") -> ".webp"
+            normalized.contains("gif") -> ".gif"
+            normalized.contains("svg") -> ".svg"
+            else -> ".jpg"
         }
     }
 

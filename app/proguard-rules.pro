@@ -64,6 +64,7 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
+-keep class eu.kanade.tachiyomi.network.interceptor.WebViewHttpFallback$Bridge { *; }
 -keep,allowoptimization class uy.kohesive.injekt.** { public protected *; }
 -keep,allowoptimization class is.xyz.mpv.** { public protected *; }
 -keep,allowoptimization class com.arthenica.** { public protected *; }
@@ -244,9 +245,14 @@
 # The novel reader screen contains Compose state machines for page reader,
 # page-curl renderer, WebView, TTS, translations, and chapter handoff. Keep it
 # non-optimized in release to avoid R8 lambda/enum switch specialization around
-# nullable preference-derived enum values.
+# nullable preference-derived enum values. NovelReaderContentHostKt was extracted
+# from NovelReaderScreenKt and must also remain non-optimized so R8 cannot inline
+# extracted composables back into the root Box lambda or misallocate high-register
+# boolean constants in release builds.
 -keep class eu.kanade.presentation.reader.novel.NovelReaderScreenKt { *; }
 -keep class eu.kanade.presentation.reader.novel.NovelReaderScreenKt$* { *; }
+-keep class eu.kanade.presentation.reader.novel.NovelReaderContentHostKt { *; }
+-keep class eu.kanade.presentation.reader.novel.NovelReaderContentHostKt$* { *; }
 -keep class eu.kanade.presentation.reader.novel.PageTurnPageRendererKt { *; }
 -keep class eu.kanade.presentation.reader.novel.PageTurnPageRendererKt$* { *; }
 -keep class eu.kanade.presentation.reader.novel.NovelReaderSystemUiPolicyKt { *; }
@@ -275,3 +281,8 @@
 -keep class com.squareup.zstd.** { *; }
 -keep class okhttp3.zstd.** { *; }
 -dontwarn com.squareup.zstd.**
+
+# Brotli content-encoding (okhttp-brotli -> org.brotli:dec).
+# Extensions that enable Brotli decompression resolve org.brotli.dec classes through the host
+# app classloader; keep them so R8 never strips the decoder.
+-keep class org.brotli.dec.** { *; }

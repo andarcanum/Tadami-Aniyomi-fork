@@ -1,20 +1,32 @@
 package eu.kanade.tachiyomi.ui.reels
 
 import androidx.compose.runtime.Immutable
+import eu.kanade.tachiyomi.animesource.AnimeFeedMediaDescriptorSource
+import eu.kanade.tachiyomi.animesource.AnimeSource
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.FeedCategory
+import eu.kanade.tachiyomi.animesource.model.FeedMediaKind
 import eu.kanade.tachiyomi.animesource.model.ShortVideoItem
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableSet
 import kotlinx.collections.immutable.persistentSetOf
 import kotlinx.collections.immutable.toImmutableList
 
+enum class ReelsMediaTypeFilter {
+    All,
+    VideoOnly,
+    PhotoOnly,
+}
+
 enum class ReelsDurationFilter {
     All,
     Short,
-    Medium,
-    Long,
+    AtLeast30s,
+    AtLeast1m,
+    AtLeast3m,
+    AtLeast5m,
+    AtLeast10m,
 }
 
 enum class ReelsVideoSort {
@@ -49,41 +61,46 @@ enum class ReelsNichesSort {
  */
 @Immutable
 data class ReelsLocalFilterState(
+    val mediaType: ReelsMediaTypeFilter = ReelsMediaTypeFilter.All,
     val duration: ReelsDurationFilter = ReelsDurationFilter.All,
     val sort: ReelsVideoSort = ReelsVideoSort.Default,
     val selectedTags: ImmutableSet<String> = persistentSetOf(),
     val watchFilter: ReelsWatchFilter = ReelsWatchFilter.All,
 ) {
     val isActive: Boolean
-        get() = duration != ReelsDurationFilter.All ||
+        get() = mediaType != ReelsMediaTypeFilter.All ||
+            duration != ReelsDurationFilter.All ||
             sort != ReelsVideoSort.Default ||
             selectedTags.isNotEmpty() ||
             watchFilter != ReelsWatchFilter.All
 
     val activeCount: Int
-        get() = (if (duration != ReelsDurationFilter.All) 1 else 0) +
+        get() = (if (mediaType != ReelsMediaTypeFilter.All) 1 else 0) +
+            (if (duration != ReelsDurationFilter.All) 1 else 0) +
             (if (sort != ReelsVideoSort.Default) 1 else 0) +
             selectedTags.size +
             (if (watchFilter != ReelsWatchFilter.All) 1 else 0)
 
     /**
-     * Serializes portable user preferences (`duration`, `sort`, `watchFilter`) for persistence
+     * Serializes portable user preferences (`media`, `duration`, `sort`, `watch`) for persistence
      * across albums/niches. Album-specific [selectedTags] are intentionally omitted so opening a
      * different album never filters down to an empty grid because of a stale tag.
      */
     fun serializePersistent(): String {
-        if (duration == ReelsDurationFilter.All &&
+        if (mediaType == ReelsMediaTypeFilter.All &&
+            duration == ReelsDurationFilter.All &&
             sort == ReelsVideoSort.Default &&
             watchFilter == ReelsWatchFilter.All
         ) {
             return ""
         }
-        return "duration=${duration.name}|sort=${sort.name}|watch=${watchFilter.name}"
+        return "media=${mediaType.name}|duration=${duration.name}|sort=${sort.name}|watch=${watchFilter.name}"
     }
 
     companion object {
         fun deserializePersistent(raw: String): ReelsLocalFilterState {
             if (raw.isBlank()) return ReelsLocalFilterState()
+            var media = ReelsMediaTypeFilter.All
             var duration = ReelsDurationFilter.All
             var sort = ReelsVideoSort.Default
             var watch = ReelsWatchFilter.All
@@ -93,10 +110,12 @@ data class ReelsLocalFilterState(
                 val key = token.substring(0, idx).trim()
                 val value = token.substring(idx + 1).trim()
                 when (key) {
-                    "duration" ->
-                        duration = ReelsDurationFilter.entries
+                    "media" ->
+                        media = ReelsMediaTypeFilter.entries
                             .firstOrNull { it.name.equals(value, ignoreCase = true) }
-                            ?: ReelsDurationFilter.All
+                            ?: ReelsMediaTypeFilter.All
+                    "duration" ->
+                        duration = parseDurationToken(value)
                     "sort" ->
                         sort = ReelsVideoSort.entries
                             .firstOrNull { it.name.equals(value, ignoreCase = true) }
@@ -108,16 +127,55 @@ data class ReelsLocalFilterState(
                 }
             }
             return ReelsLocalFilterState(
+                mediaType = media,
                 duration = duration,
                 sort = sort,
                 watchFilter = watch,
             )
         }
+
+        private fun parseDurationToken(value: String): ReelsDurationFilter {
+            ReelsDurationFilter.entries.firstOrNull { it.name.equals(value, ignoreCase = true) }?.let { return it }
+            // Legacy buckets from before threshold-based durations
+            return when {
+                value.equals("Medium", ignoreCase = true) -> ReelsDurationFilter.AtLeast1m
+                value.equals("Long", ignoreCase = true) -> ReelsDurationFilter.AtLeast5m
+                else -> ReelsDurationFilter.All
+            }
+        }
     }
 }
 
 internal const val REELS_DURATION_SHORT_MAX_SEC = 60f
-internal const val REELS_DURATION_MEDIUM_MAX_SEC = 300f
+internal const val REELS_DURATION_30S_MIN_SEC = 30f
+internal const val REELS_DURATION_1M_MIN_SEC = 60f
+internal const val REELS_DURATION_3M_MIN_SEC = 180f
+internal const val REELS_DURATION_5M_MIN_SEC = 300f
+internal const val REELS_DURATION_10M_MIN_SEC = 600f
+
+private val STILL_EXT_REGEX = Regex("""\.(?:jpe?g|png|webp|gif|bmp|heic|heif)(?:[?#]|$)""", RegexOption.IGNORE_CASE)
+
+/**
+ * Classifies whether [item] is a still image/photo rather than a video clip.
+ * Prefers [AnimeFeedMediaDescriptorSource.mediaDescriptor] when supported by [source] (works
+ * accurately for lazy placeholders such as Erome/BAlbums photo slugs), with an extension fallback.
+ */
+internal fun isReelsStillMedia(
+    item: ShortVideoItem,
+    source: AnimeSource? = null,
+): Boolean {
+    if (source is AnimeFeedMediaDescriptorSource) {
+        val kind = runCatching { source.mediaDescriptor(item).kind }.getOrNull()
+        if (kind != null) return kind == FeedMediaKind.STILL
+    }
+    return isDefaultStillMediaItem(item)
+}
+
+internal fun isDefaultStillMediaItem(item: ShortVideoItem): Boolean {
+    if (item.videoUrl.isNotBlank() && STILL_EXT_REGEX.containsMatchIn(item.videoUrl)) return true
+    if (item.id.contains(":p:")) return true
+    return false
+}
 
 /**
  * Normalizes a niche, album, or creator identifier (`"channel:foo"`, `"@foo"`, `"foo"`) into a
@@ -137,8 +195,11 @@ internal fun matchesDurationFilter(durationSec: Float?, filter: ReelsDurationFil
     return when (filter) {
         ReelsDurationFilter.All -> true
         ReelsDurationFilter.Short -> dur < REELS_DURATION_SHORT_MAX_SEC
-        ReelsDurationFilter.Medium -> dur in REELS_DURATION_SHORT_MAX_SEC..REELS_DURATION_MEDIUM_MAX_SEC
-        ReelsDurationFilter.Long -> dur > REELS_DURATION_MEDIUM_MAX_SEC
+        ReelsDurationFilter.AtLeast30s -> dur >= REELS_DURATION_30S_MIN_SEC
+        ReelsDurationFilter.AtLeast1m -> dur >= REELS_DURATION_1M_MIN_SEC
+        ReelsDurationFilter.AtLeast3m -> dur >= REELS_DURATION_3M_MIN_SEC
+        ReelsDurationFilter.AtLeast5m -> dur >= REELS_DURATION_5M_MIN_SEC
+        ReelsDurationFilter.AtLeast10m -> dur >= REELS_DURATION_10M_MIN_SEC
     }
 }
 
@@ -173,9 +234,9 @@ internal fun extractAvailableTags(
 }
 
 /**
- * Applies text search, duration, tag/category, watch-status filters and stable sorting to [items].
- * Items missing the sort key (e.g. null timestamp or null duration) are placed at the end in their
- * original relative order.
+ * Applies text search, media type, duration, tag/category, watch-status filters and stable sorting
+ * to [items]. Items missing the sort key (e.g. null timestamp or null duration) are placed at the
+ * end in their original relative order.
  */
 internal fun applyReelsLocalFilter(
     items: List<ShortVideoItem>,
@@ -183,6 +244,7 @@ internal fun applyReelsLocalFilter(
     query: String = "",
     watchedIds: Set<String> = emptySet(),
     progressMap: Map<String, Float> = emptyMap(),
+    isStillMedia: (ShortVideoItem) -> Boolean = ::isDefaultStillMediaItem,
 ): ImmutableList<ShortVideoItem> {
     val needle = query.trim()
     val normalizedTags = filter.selectedTags.map { it.trim().removePrefix("#").lowercase() }.toSet()
@@ -196,6 +258,14 @@ internal fun applyReelsLocalFilter(
                     item.author.orEmpty().contains(needle, ignoreCase = true) ||
                     item.tags.any { it.contains(needle, ignoreCase = true) }
                 if (!matchesQuery) return@filter false
+            }
+            if (filter.mediaType != ReelsMediaTypeFilter.All) {
+                val still = isStillMedia(item)
+                when (filter.mediaType) {
+                    ReelsMediaTypeFilter.All -> Unit
+                    ReelsMediaTypeFilter.VideoOnly -> if (still) return@filter false
+                    ReelsMediaTypeFilter.PhotoOnly -> if (!still) return@filter false
+                }
             }
             if (!matchesDurationFilter(item.durationSec, filter.duration)) {
                 return@filter false
@@ -299,27 +369,37 @@ internal fun syncCategoryFiltersWithLocalFilter(
             nameLower.contains("order")
 
         if (isDuration) {
+            val unboundedIdx = labels.indexOfFirst {
+                it.contains("без огранич") || it.contains("любая") || it == "все" ||
+                    it.contains("unbounded") || it.contains("all") || it.contains("any")
+            }
             val targetIndex = when (localFilter.duration) {
-                ReelsDurationFilter.All -> labels.indexOfFirst {
-                    it.contains("без огранич") || it.contains("любая") || it == "все" ||
-                        it.contains("unbounded") || it.contains("all") || it.contains("any")
-                }
+                ReelsDurationFilter.All -> unboundedIdx
                 ReelsDurationFilter.Short -> labels.indexOfFirst {
                     it.contains("до 1 мин") || it.contains("< 1") || it.contains("short")
                 }
-                ReelsDurationFilter.Medium -> {
-                    val exact = labels.indexOfFirst {
-                        it.contains("1 до 5") || it.contains("1-5") || it.contains("1–5") || it.contains("medium")
-                    }
-                    if (exact >= 0) {
-                        exact
-                    } else {
-                        labels.indexOfFirst { it.contains("до 5 мин") || it.contains("<= 5") }
-                    }
-                }
-                ReelsDurationFilter.Long -> labels.indexOfFirst {
-                    it.contains("от 5 мин") || it.contains("> 5") || it.contains("5+") || it.contains("long")
-                }
+                // Lower-bound thresholds (>= 30s / >= 1m / >= 3m) must NOT narrow to a capped
+                // upper-bound bucket like "1-5 min" (would drop >5 min videos); prefer unbounded
+                // unless the source explicitly offers an open-ended lower bound.
+                ReelsDurationFilter.AtLeast30s -> labels.indexOfFirst {
+                    it.contains("от 30") || it.contains("30+") || it.contains("≥ 30")
+                }.takeIf { it >= 0 } ?: unboundedIdx
+                ReelsDurationFilter.AtLeast1m -> labels.indexOfFirst {
+                    (it.contains("от 1 мин") && !it.contains("до 5")) || it.contains("1+") || it.contains("≥ 1")
+                }.takeIf { it >= 0 } ?: unboundedIdx
+                ReelsDurationFilter.AtLeast3m -> labels.indexOfFirst {
+                    it.contains("от 3 мин") || it.contains("3+") || it.contains("≥ 3")
+                }.takeIf { it >= 0 } ?: unboundedIdx
+                ReelsDurationFilter.AtLeast5m -> labels.indexOfFirst {
+                    it.contains("от 5 мин") || it.contains("> 5") || it.contains("5+") || it.contains("≥ 5") ||
+                        it.contains("long")
+                }.takeIf { it >= 0 } ?: unboundedIdx
+                ReelsDurationFilter.AtLeast10m -> labels.indexOfFirst {
+                    it.contains("от 10 мин") || it.contains("> 10") || it.contains("10+") || it.contains("≥ 10")
+                }.takeIf { it >= 0 }
+                    ?: labels.indexOfFirst { it.contains("от 5 мин") || it.contains("> 5") || it.contains("long") }
+                        .takeIf { it >= 0 }
+                    ?: unboundedIdx
             }
             if (targetIndex >= 0 && filter.state != targetIndex) {
                 filter.state = targetIndex

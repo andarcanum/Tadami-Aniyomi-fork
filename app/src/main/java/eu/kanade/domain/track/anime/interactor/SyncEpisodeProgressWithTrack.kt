@@ -29,9 +29,9 @@ class SyncEpisodeProgressWithTrack(
             .sortedBy { it.episodeNumber }
             .filter { it.isRecognizedNumber }
 
-        val localLastSeen = sortedEpisodes.takeWhile { it.seen }
-            .lastOrNull()
-            ?.episodeNumber
+        val localLastSeen = sortedEpisodes
+            .filter { it.seen }
+            .maxOfOrNull { it.episodeNumber }
             ?: 0.0
         val action = resolveTrackProgressSync.resolve(
             local = localLastSeen,

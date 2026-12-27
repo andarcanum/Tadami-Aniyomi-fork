@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.FormatAlignJustify
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Public
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,11 +54,19 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.domain.ui.UiPreferences
+import eu.kanade.presentation.components.AuroraFrostCancel
+import eu.kanade.presentation.components.AuroraFrostConfirm
+import eu.kanade.presentation.components.AuroraFrostDialog
 import eu.kanade.presentation.more.settings.widget.EditTextPreferenceWidget
 import eu.kanade.presentation.reader.settings.AuroraFieldLabel
 import eu.kanade.presentation.reader.settings.AuroraGlassSection
 import eu.kanade.presentation.reader.settings.AuroraToggleRow
 import eu.kanade.presentation.reader.settings.auroraRimColor
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterEventPhase
+import eu.kanade.presentation.seasonal.winter.WinterRelicKey
+import eu.kanade.presentation.seasonal.winter.addOwnedWinterRelics
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderAppearanceMode
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderBackgroundSource
@@ -70,10 +77,16 @@ import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderPreferences
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderTheme
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderTypographyPreset
 import eu.kanade.tachiyomi.ui.reader.novel.setting.TextAlign
+import eu.kanade.tachiyomi.ui.reader.novel.setting.formatNovelFontSize
+import eu.kanade.tachiyomi.ui.reader.novel.setting.snapNovelFontSize
+import eu.kanade.tachiyomi.ui.reader.novel.setting.snapNovelLineHeight
 import kotlinx.collections.immutable.ImmutableMap
 import kotlinx.collections.immutable.persistentMapOf
 import tachiyomi.i18n.aniyomi.AYMR
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.collectAsState
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import kotlin.math.roundToInt
 import androidx.compose.ui.text.style.TextAlign as ComposeTextAlign
 
@@ -87,8 +100,14 @@ fun ReadingTab(
     currentWebViewActive: Boolean = false,
     currentPageReaderActive: Boolean = false,
     bookModeActive: Boolean = false,
+    lastCustomJsError: String? = null,
+    onDismissCustomJsError: () -> Unit = {},
+    onReRunCustomJs: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val uiPreferences = remember { Injekt.get<UiPreferences>() }
+    val winterNovelLampEnabled by uiPreferences.winterNovelLampEnabled().collectAsState()
+    val winterState = LocalWinterSeasonState.current
 
     fun <T> update(
         value: T,
@@ -314,21 +333,23 @@ fun ReadingTab(
             )
             LnReaderSliderRow(
                 label = stringResource(AYMR.strings.novel_reader_font_size),
-                valueText = { "${it.roundToInt()}sp" },
-                committedValue = settings.fontSize.toFloat(),
+                valueText = { "${formatNovelFontSize(it)}sp" },
+                committedValue = settings.fontSize,
                 range = 12f..28f,
-                steps = 15,
+                steps = 31,
                 onCommit = {
-                    update(it.roundToInt(), { o, v -> o.copy(fontSize = v) }, { preferences.fontSize().set(it) })
+                    val snapped = snapNovelFontSize(it)
+                    update(snapped, { o, v -> o.copy(fontSize = v) }, { preferences.fontSize().set(it) })
                 },
             )
             LnReaderSliderRow(
                 label = stringResource(AYMR.strings.novel_reader_line_height),
-                valueText = { String.format("%.2f", it) },
+                valueText = { String.format("%.2f", snapNovelLineHeight(it)) },
                 committedValue = settings.lineHeight,
-                range = 1.2f..2f,
-                steps = 16,
+                range = 1.0f..2.0f,
+                steps = 19,
                 onCommit = {
+                    val snapped = snapNovelLineHeight(it)
                     if (settings.typographyPreset != NovelReaderTypographyPreset.CUSTOM) {
                         update(
                             NovelReaderTypographyPreset.CUSTOM,
@@ -336,7 +357,7 @@ fun ReadingTab(
                             { preferences.typographyPreset().set(it) },
                         )
                     }
-                    update(it, { o, v -> o.copy(lineHeight = v) }, { preferences.lineHeight().set(it) })
+                    update(snapped, { o, v -> o.copy(lineHeight = v) }, { preferences.lineHeight().set(it) })
                 },
             )
             LnReaderSliderRow(
@@ -621,9 +642,14 @@ fun ReadingTab(
                     },
                 )
 
+                val textureOptions = NovelReaderBackgroundTexture.entries.filter { option ->
+                    option != NovelReaderBackgroundTexture.WINTER_PAPER ||
+                        winterState.isWashiAvailable() ||
+                        settings.backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER
+                }
                 AuroraFieldLabel(stringResource(AYMR.strings.novel_reader_background_texture))
                 NovelChipStrip(
-                    options = NovelReaderBackgroundTexture.entries.map { option ->
+                    options = textureOptions.map { option ->
                         val label = when (option) {
                             NovelReaderBackgroundTexture.NONE ->
                                 stringResource(AYMR.strings.novel_reader_background_texture_none)
@@ -633,11 +659,19 @@ fun ReadingTab(
                                 stringResource(AYMR.strings.novel_reader_background_texture_linen)
                             NovelReaderBackgroundTexture.PARCHMENT ->
                                 stringResource(AYMR.strings.novel_reader_background_texture_parchment)
+                            NovelReaderBackgroundTexture.WINTER_PAPER ->
+                                stringResource(AYMR.strings.novel_reader_background_texture_winter_paper)
                         }
                         label to (settings.backgroundTexture == option)
                     },
                     onSelectIndex = { index ->
-                        val option = NovelReaderBackgroundTexture.entries[index]
+                        val option = textureOptions.getOrNull(index) ?: return@NovelChipStrip
+                        if (
+                            option == NovelReaderBackgroundTexture.WINTER_PAPER &&
+                            winterState.eventPhase == WinterEventPhase.IN_SEASON
+                        ) {
+                            addOwnedWinterRelics(uiPreferences, WinterRelicKey.WASHI)
+                        }
                         update(
                             option,
                             { o, v -> o.copy(backgroundTexture = v) },
@@ -645,6 +679,17 @@ fun ReadingTab(
                         )
                     },
                 )
+
+                if (settings.backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER) {
+                    AuroraToggleRow(
+                        label = stringResource(AYMR.strings.winter_novel_lamp_label),
+                        subtitle = stringResource(AYMR.strings.winter_novel_lamp_summary),
+                        checked = winterNovelLampEnabled,
+                        onClick = {
+                            uiPreferences.winterNovelLampEnabled().set(!winterNovelLampEnabled)
+                        },
+                    )
+                }
 
                 LnReaderSliderRow(
                     label = stringResource(AYMR.strings.novel_reader_native_texture_strength),
@@ -982,18 +1027,16 @@ fun ReadingTab(
         }
 
         renameTarget?.let { target ->
-            AlertDialog(
-                onDismissRequest = { renameTarget = null },
-                title = { Text(text = stringResource(AYMR.strings.editor_action_rename)) },
-                text = {
-                    TextField(
-                        value = renameInput,
-                        onValueChange = { renameInput = it },
-                        singleLine = true,
+            AuroraFrostDialog(
+                onDismiss = { renameTarget = null },
+                title = stringResource(AYMR.strings.editor_action_rename),
+                footer = {
+                    AuroraFrostCancel(
+                        label = stringResource(AYMR.strings.novel_reader_background_action_cancel),
+                        onClick = { renameTarget = null },
                     )
-                },
-                confirmButton = {
-                    TextButton(
+                    AuroraFrostConfirm(
+                        label = stringResource(AYMR.strings.editor_action_rename),
                         onClick = {
                             val renamed = renameNovelReaderCustomBackgroundItem(
                                 context = context,
@@ -1007,29 +1050,33 @@ fun ReadingTab(
                                 renameTarget = null
                             }
                         },
-                    ) {
-                        Text(text = stringResource(AYMR.strings.editor_action_rename))
-                    }
+                    )
                 },
-                dismissButton = {
-                    TextButton(onClick = { renameTarget = null }) {
-                        Text(text = stringResource(AYMR.strings.novel_reader_background_action_cancel))
-                    }
-                },
-            )
+            ) {
+                TextField(
+                    value = renameInput,
+                    onValueChange = { renameInput = it },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
 
+        val hasCustomStylesOrScripts = settings.customCSS.isNotBlank() || settings.customJS.isNotBlank()
+        val isChapterPageModeActive = currentPageReaderActive && !bookModeActive
         val rendererAvailability = remember(
             currentPageReaderActive,
             currentWebViewActive,
             settings.bionicReading,
             bookModeActive,
+            hasCustomStylesOrScripts,
         ) {
             resolveRendererSettingsAvailability(
                 pageReaderEnabled = currentPageReaderActive,
                 showWebView = currentWebViewActive,
                 bionicReadingEnabled = settings.bionicReading,
                 bookModeEnabled = bookModeActive,
+                hasCustomStylesOrScripts = hasCustomStylesOrScripts,
             )
         }
 
@@ -1068,31 +1115,32 @@ fun ReadingTab(
                     )
                 },
             )
-            EditTextPreferenceWidget(
+            NovelCustomCodePreferenceRow(
                 title = stringResource(AYMR.strings.novel_reader_custom_css),
-                subtitle = stringResource(AYMR.strings.novel_reader_custom_css_hint),
-                icon = null,
                 value = settings.customCSS,
-                onConfirm = {
+                kind = NovelCustomCodeKind.CSS,
+                scopeKey = if (overrideEnabled) "source:$sourceId:css" else "global:css",
+                isSourceOverride = overrideEnabled,
+                isChapterPageModeActive = isChapterPageModeActive,
+                webViewActive = currentWebViewActive || bookModeActive,
+                onSave = {
                     update(it, { o, v -> o.copy(customCSS = v) }, { preferences.customCSS().set(it) })
-                    true
                 },
-                singleLine = false,
-                canBeBlank = true,
-                formatSubtitle = false,
             )
-            EditTextPreferenceWidget(
+            NovelCustomCodePreferenceRow(
                 title = stringResource(AYMR.strings.novel_reader_custom_js),
-                subtitle = stringResource(AYMR.strings.novel_reader_custom_js_hint),
-                icon = null,
                 value = settings.customJS,
-                onConfirm = {
+                kind = NovelCustomCodeKind.JS,
+                scopeKey = if (overrideEnabled) "source:$sourceId:js" else "global:js",
+                isSourceOverride = overrideEnabled,
+                isChapterPageModeActive = isChapterPageModeActive,
+                webViewActive = currentWebViewActive || bookModeActive,
+                lastJsError = lastCustomJsError,
+                onDismissJsError = onDismissCustomJsError,
+                onSave = {
                     update(it, { o, v -> o.copy(customJS = v) }, { preferences.customJS().set(it) })
-                    true
+                    onReRunCustomJs()
                 },
-                singleLine = false,
-                canBeBlank = true,
-                formatSubtitle = false,
             )
         }
     }
@@ -1110,6 +1158,8 @@ private fun resolveRendererSettingSubtitle(
             stringResource(AYMR.strings.novel_reader_renderer_disabled_webview_summary)
         RendererSettingDisableReason.BIONIC_READING ->
             stringResource(AYMR.strings.novel_reader_renderer_disabled_bionic_summary)
+        RendererSettingDisableReason.CUSTOM_STYLES ->
+            stringResource(AYMR.strings.novel_reader_renderer_disabled_custom_styles_summary)
         null -> null
     }
     return if (reasonText != null) "$baseSubtitle\n$reasonText" else baseSubtitle

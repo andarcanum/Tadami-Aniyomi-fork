@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.core.content.res.ResourcesCompat
+import androidx.webkit.WebViewCompat
+import eu.kanade.tachiyomi.data.download.novel.NovelChapterImageStore
 import eu.kanade.tachiyomi.ui.reader.novel.NovelSelectedTextAnchor
 import eu.kanade.tachiyomi.ui.reader.novel.NovelSelectedTextRenderer
 import eu.kanade.tachiyomi.ui.reader.novel.NovelSelectedTextSelection
@@ -19,7 +21,11 @@ import eu.kanade.tachiyomi.ui.reader.novel.parseNovelSelectionAnchor
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderAppearanceMode
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderBackgroundSource
 import eu.kanade.tachiyomi.ui.reader.novel.setting.NovelReaderBackgroundTexture
+import kotlinx.serialization.json.JsonPrimitive
 import org.json.JSONObject
+import org.jsoup.Jsoup
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
 import java.io.File
 import java.net.URLConnection
 import java.net.URLEncoder
@@ -31,22 +37,151 @@ import android.graphics.Color as AndroidColor
 import eu.kanade.tachiyomi.ui.reader.novel.setting.TextAlign as ReaderTextAlign
 
 internal const val WEB_READER_STYLE_ELEMENT_ID = "__an_reader_style__"
+internal const val WEB_READER_CUSTOM_STYLE_ELEMENT_ID = "tadami-custom-css"
 internal const val WEB_READER_BOOTSTRAP_STYLE_ELEMENT_ID = "__an_reader_bootstrap_style__"
 internal const val WEB_READER_SELECTION_SCRIPT_ELEMENT_ID = "__an-reader-selection__"
 internal const val WEB_READER_SELECTION_BRIDGE_NAME = "__an_reader_selection_bridge__"
 internal const val FORCED_PARAGRAPH_FIRST_LINE_INDENT_EM = 2f
+internal const val WEB_READER_CASCADE_LAYER_PLUGIN = "an-plugin"
+internal const val WEB_READER_CASCADE_LAYER_READER = "an-reader"
+private const val MIN_CHROMIUM_VERSION_FOR_CASCADE_LAYERS = 99
 private const val EARLY_WEBVIEW_REVEAL_IMAGE_THRESHOLD = 6
 
 private val webViewHtmlImageTagRegex = Regex("<img\\b", RegexOption.IGNORE_CASE)
 private val hexNovelsPluginImageUrlRegex = Regex("""(?:novelimg|heximg)://hexnovels\b""", RegexOption.IGNORE_CASE)
+private val cssImportantRegex = Regex("""\s*!important\b""", RegexOption.IGNORE_CASE)
+private val htmlStyleTagRegex = Regex("""(<style\b[^>]*>)([\s\S]*?)(</style\s*>)""", RegexOption.IGNORE_CASE)
 internal val novelWordRegex = Regex("""[\p{L}\p{N}']+""")
+
+internal fun shouldUseCascadeLayersForWebViewVersion(versionName: String?): Boolean {
+    if (versionName.isNullOrBlank()) return true
+    val major = versionName.substringBefore('.').toIntOrNull() ?: return true
+    return major >= MIN_CHROMIUM_VERSION_FOR_CASCADE_LAYERS
+}
+
+internal fun resolveUseCascadeLayers(context: Context): Boolean = runCatching {
+    val pkg = WebViewCompat.getCurrentWebViewPackage(context)
+    shouldUseCascadeLayersForWebViewVersion(pkg?.versionName)
+}.getOrDefault(true)
+
+internal fun sanitizePluginHtmlForDisabledJs(rawHtml: String): String {
+    if (rawHtml.isBlank()) return rawHtml
+    val document = Jsoup.parse(rawHtml)
+    document.outputSettings().prettyPrint(false)
+    document.select("script").remove()
+    val urlAttributes = listOf("href", "src", "action", "xlink:href", "formaction", "data")
+    for (element in document.allElements) {
+        if (element.tagName().equals("iframe", ignoreCase = true)) {
+            element.removeAttr("srcdoc")
+        }
+        val attrsToRemove = mutableListOf<String>()
+        for (attr in element.attributes()) {
+            val key = attr.key.lowercase(Locale.ROOT)
+            if (key.startsWith("on")) {
+                attrsToRemove.add(attr.key)
+            }
+        }
+        for (key in attrsToRemove) {
+            element.removeAttr(key)
+        }
+        for (urlAttr in urlAttributes) {
+            if (element.hasAttr(urlAttr)) {
+                val value = element.attr(urlAttr).trim()
+                val normalized = value.replace(Regex("[\\s\\u0000-\\u001F]+"), "").lowercase(Locale.ROOT)
+                if (normalized.startsWith("javascript:") || normalized.startsWith("vbscript:")) {
+                    element.removeAttr(urlAttr)
+                }
+            }
+        }
+    }
+    return document.outerHtml()
+}
+
+internal fun isolatePluginStylesInCascadeLayer(
+    rawHtml: String,
+    useCascadeLayers: Boolean,
+): String {
+    if (rawHtml.isBlank()) return rawHtml
+    return htmlStyleTagRegex.replace(rawHtml) { match ->
+        val openTag = match.groupValues[1]
+        val content = match.groupValues[2]
+        val closeTag = match.groupValues[3]
+        if (content.contains("@layer", ignoreCase = true)) {
+            match.value
+        } else {
+            val cleaned = content.replace(cssImportantRegex, "")
+            if (useCascadeLayers) {
+                "$openTag@layer $WEB_READER_CASCADE_LAYER_PLUGIN {\n$cleaned\n}$closeTag"
+            } else {
+                "$openTag$cleaned$closeTag"
+            }
+        }
+    }
+}
+
+internal fun buildCustomJsRunnerScript(
+    customJs: String,
+    mode: String,
+    bridgeName: String,
+    sectionIndex: Int = -1,
+    chapterId: Long = -1L,
+): String {
+    val quotedCode = JsonPrimitive(customJs).toString()
+    val quotedMode = JsonPrimitive(mode).toString()
+    return """
+        (function() {
+            const bridge = window['$bridgeName'];
+            const ctx = { mode: $quotedMode, section: $sectionIndex, chapterId: $chapterId, element: document.body };
+            window.tadami = ctx;
+            try {
+                const fn = new Function('tadami', $quotedCode);
+                fn(ctx);
+                if (bridge && typeof bridge.onCustomJsStatus === 'function') {
+                    bridge.onCustomJsStatus(true, '');
+                }
+            } catch (e) {
+                const msg = String((e && (e.stack || e.message)) || e);
+                if (bridge && typeof bridge.onCustomJsStatus === 'function') {
+                    bridge.onCustomJsStatus(false, msg);
+                }
+                console.error('tadami-custom-js-error: ' + msg);
+            }
+        })();
+    """.trimIndent()
+}
 
 internal fun buildInitialWebReaderHtml(
     rawHtml: String,
     readerCss: String,
     hideUntilReveal: Boolean = true,
+    customCss: String = "",
+    isDarkTheme: Boolean = false,
+    mode: String = "chapter",
+    useCascadeLayers: Boolean = true,
+    sanitizePluginJs: Boolean = false,
 ): String {
+    val sanitizedHtml = if (sanitizePluginJs) {
+        sanitizePluginHtmlForDisabledJs(rawHtml)
+    } else {
+        rawHtml
+    }
+    val preparedHtml = isolatePluginStylesInCascadeLayer(
+        rawHtml = sanitizedHtml,
+        useCascadeLayers = useCascadeLayers,
+    )
+    val htmlWithAttrs = ensureWebReaderRootAttributes(
+        rawHtml = preparedHtml,
+        mode = mode,
+        theme = if (isDarkTheme) "dark" else "light",
+    )
     val injection = buildString {
+        if (useCascadeLayers) {
+            append("<style id=\"__an_reader_layers__\">@layer ")
+            append(WEB_READER_CASCADE_LAYER_PLUGIN)
+            append(", ")
+            append(WEB_READER_CASCADE_LAYER_READER)
+            append(";</style>")
+        }
         append("<style id=\"")
         append(WEB_READER_STYLE_ELEMENT_ID)
         append("\">")
@@ -59,6 +194,11 @@ internal fun buildInitialWebReaderHtml(
             append(buildWebReaderBootstrapCss())
             append("</style>")
         }
+        append("<style id=\"")
+        append(WEB_READER_CUSTOM_STYLE_ELEMENT_ID)
+        append("\">")
+        append(escapeCssForInlineStyleTag(customCss))
+        append("</style>")
         append("<script id=\"")
         append(WEB_READER_SELECTION_SCRIPT_ELEMENT_ID)
         append("\">")
@@ -70,7 +210,52 @@ internal fun buildInitialWebReaderHtml(
         append(buildNovelHighlightClickJs(WEB_READER_SELECTION_BRIDGE_NAME))
         append("</script>")
     }
-    return injectHtmlFragmentIntoHead(rawHtml, injection)
+    return injectHtmlFragmentIntoHead(htmlWithAttrs, injection)
+}
+
+internal fun ensureWebReaderRootAttributes(
+    rawHtml: String,
+    mode: String,
+    theme: String,
+): String {
+    val htmlOpenRegex = Regex("<html\\b([^>]*)>", RegexOption.IGNORE_CASE)
+    val bodyOpenRegex = Regex("<body\\b([^>]*)>", RegexOption.IGNORE_CASE)
+
+    var result = rawHtml
+    val htmlMatch = htmlOpenRegex.find(result)
+    if (htmlMatch != null) {
+        var attrs = htmlMatch.groupValues[1]
+        if (!attrs.contains("data-tadami-mode", ignoreCase = true)) {
+            attrs += " data-tadami-mode=\"$mode\""
+        }
+        if (!attrs.contains("data-tadami-theme", ignoreCase = true)) {
+            attrs += " data-tadami-theme=\"$theme\""
+        }
+        result = result.replaceRange(htmlMatch.range, "<html$attrs>")
+    } else {
+        result = "<html data-tadami-mode=\"$mode\" data-tadami-theme=\"$theme\">$result</html>"
+    }
+
+    val bodyMatch = bodyOpenRegex.find(result)
+    if (bodyMatch != null) {
+        val attrs = bodyMatch.groupValues[1]
+        val classRegex = Regex("""\bclass\s*=\s*(["'])(.*?)\1""", RegexOption.IGNORE_CASE)
+        val classMatch = classRegex.find(attrs)
+        val updatedAttrs = if (classMatch != null) {
+            val quote = classMatch.groupValues[1]
+            val classes = classMatch.groupValues[2]
+            if (classes.split(Regex("\\s+")).contains("tadami-reader-content")) {
+                attrs
+            } else {
+                val merged = "$classes tadami-reader-content".trim()
+                attrs.replaceRange(classMatch.range, "class=$quote$merged$quote")
+            }
+        } else {
+            "$attrs class=\"tadami-reader-content\""
+        }
+        result = result.replaceRange(bodyMatch.range, "<body$updatedAttrs>")
+    }
+    return result
 }
 
 internal fun escapeCssForInlineStyleTag(css: String): String {
@@ -194,6 +379,7 @@ internal class NovelReaderSelectionBridge(
     private val selectionSessionIdProvider: () -> Long,
     private val onSelectedTextSelectionChanged: (NovelSelectedTextSelection?) -> Unit,
     private val onHighlightClicked: (Long) -> Unit = {},
+    private val onCustomJsStatusCallback: (Boolean, String?) -> Unit = { _, _ -> },
 ) {
     @JavascriptInterface
     fun onSelectionChanged(payloadJson: String) {
@@ -271,12 +457,19 @@ internal class NovelReaderSelectionBridge(
         val id = idJson.toLongOrNull() ?: return
         view.post { onHighlightClicked(id) }
     }
+
+    @JavascriptInterface
+    fun onCustomJsStatus(ok: Boolean, errorMessage: String?) {
+        val cleaned = errorMessage?.takeIf { !ok && it.isNotBlank() }
+        view.post { onCustomJsStatusCallback(ok, cleaned) }
+    }
 }
 
 internal fun WebView.registerWebReaderSelectionBridge(
     selectionSessionIdProvider: () -> Long,
     onSelectedTextSelectionChanged: (NovelSelectedTextSelection?) -> Unit,
     onHighlightClicked: (Long) -> Unit = {},
+    onCustomJsStatus: (Boolean, String?) -> Unit = { _, _ -> },
 ) {
     if (this is NovelReaderWebView) {
         this.onSelectedTextSelectionChanged = onSelectedTextSelectionChanged
@@ -290,6 +483,7 @@ internal fun WebView.registerWebReaderSelectionBridge(
             selectionSessionIdProvider = selectionSessionIdProvider,
             onSelectedTextSelectionChanged = onSelectedTextSelectionChanged,
             onHighlightClicked = onHighlightClicked,
+            onCustomJsStatusCallback = onCustomJsStatus,
         ),
         WEB_READER_SELECTION_BRIDGE_NAME,
     )
@@ -495,7 +689,7 @@ internal fun WebView.applyReaderCss(
     paddingTop: Int,
     paddingBottom: Int,
     paddingHorizontal: Int,
-    fontSizePx: Int,
+    fontSizePx: Float,
     lineHeightMultiplier: Float,
     paragraphSpacingPx: Int,
     textAlignCss: String?,
@@ -513,6 +707,10 @@ internal fun WebView.applyReaderCss(
     forceItalicText: Boolean,
     bionicReadingEnabled: Boolean,
     preserveScrollFraction: Boolean = false,
+    isDarkTheme: Boolean = false,
+    mode: String = "chapter",
+    useCascadeLayers: Boolean = resolveUseCascadeLayers(context),
+    runBionicReading: Boolean = true,
 ) {
     val css = buildWebReaderCssText(
         fontFaceCss = fontFaceCss,
@@ -531,19 +729,16 @@ internal fun WebView.applyReaderCss(
         oledEdgeGradient = oledEdgeGradient,
         backgroundImageUrl = backgroundImageUrl,
         fontFamilyName = fontFamilyName,
-        customCss = customCss,
+        customCss = "",
         textShadowCss = textShadowCss,
         forceBoldText = forceBoldText,
         forceItalicText = forceItalicText,
+        useCascadeLayers = useCascadeLayers,
     )
-    val escapedFontFamily = fontFamilyName
-        ?.replace("\\", "\\\\")
-        ?.replace("'", "\\'")
-    val shouldForceFontFamily = escapedFontFamily != null
     val quotedCss = JSONObject.quote(css)
-    val fontFlag = if (shouldForceFontFamily) "true" else "false"
-    val alignFlag = if (textAlignCss.isNullOrBlank()) "false" else "true"
-    val firstLineIndentFlag = if (firstLineIndentCss.isNullOrBlank()) "false" else "true"
+    val quotedCustomCss = JSONObject.quote(customCss)
+    val quotedMode = JSONObject.quote(mode)
+    val quotedTheme = JSONObject.quote(if (isDarkTheme) "dark" else "light")
     val preserveScrollFlag = if (preserveScrollFraction) "true" else "false"
     evaluateJavascript(
         """
@@ -563,6 +758,10 @@ internal fun WebView.applyReaderCss(
                 : prevTotalScrollable > 0
                     ? Math.min(1, Math.max(0, window.scrollY / prevTotalScrollable))
                     : null;
+            if (docEl) {
+                docEl.setAttribute('data-tadami-mode', $quotedMode);
+                docEl.setAttribute('data-tadami-theme', $quotedTheme);
+            }
             const styleId = '$WEB_READER_STYLE_ELEMENT_ID';
             let style = document.getElementById(styleId);
             if (!style) {
@@ -572,23 +771,32 @@ internal fun WebView.applyReaderCss(
             }
             style.textContent = $quotedCss;
 
-            const shouldForceFont = $fontFlag;
-            const shouldForceAlign = $alignFlag;
-            const shouldForceFirstLineIndent = $firstLineIndentFlag;
-            const firstLineIndentTags = new Set(['p', 'div', 'article', 'section']);
+            const customStyleId = '$WEB_READER_CUSTOM_STYLE_ELEMENT_ID';
+            let customStyle = document.getElementById(customStyleId);
+            if (!customStyle) {
+                customStyle = document.createElement('style');
+                customStyle.id = customStyleId;
+                document.head.appendChild(customStyle);
+            } else if (document.head.lastElementChild !== customStyle) {
+                document.head.appendChild(customStyle);
+            }
+            customStyle.textContent = $quotedCustomCss;
+
             const emptyBlockTags = new Set(['p', 'div', 'article', 'section', 'li', 'blockquote', 'pre']);
             const invisibleSpaceRegex = /[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g;
             const mediaContentSelector = 'img,svg,video,canvas,iframe,picture,hr';
+            const hostileStyles = ['color', 'background', 'background-color', 'font-family', 'line-height', 'text-align', 'text-indent'];
             const root = document.body;
             if (!root) return;
+            root.classList.add('tadami-reader-content');
             const nodes = root.querySelectorAll('*');
             for (const node of nodes) {
                 if (!(node instanceof HTMLElement)) continue;
-                if (shouldForceAlign) {
-                    node.removeAttribute('align');
+                if (node.getAttribute('data-an-sanitized') === '1') continue;
+                node.setAttribute('data-an-sanitized', '1');
+                if (node.classList.contains('an-hl') || node.hasAttribute('data-an-tts-highlight')) {
+                    continue;
                 }
-                node.removeAttribute('bgcolor');
-                node.removeAttribute('color');
                 const tag = node.tagName.toLowerCase();
                 if (
                     tag === 'img' || tag === 'svg' || tag === 'video' ||
@@ -596,6 +804,9 @@ internal fun WebView.applyReaderCss(
                 ) {
                     continue;
                 }
+                node.removeAttribute('align');
+                node.removeAttribute('bgcolor');
+                node.removeAttribute('color');
                 if (emptyBlockTags.has(tag)) {
                     const normalizedText = (node.textContent || '')
                         .replace(invisibleSpaceRegex, ' ')
@@ -608,23 +819,8 @@ internal fun WebView.applyReaderCss(
                         continue;
                     }
                 }
-                if (!node.classList.contains('an-hl')) {
-                    node.style.setProperty('background-color', 'transparent', 'important');
-                }
-                node.style.setProperty('color', 'var(--an-reader-fg)', 'important');
-                if (shouldForceAlign) {
-                    node.style.setProperty('text-align', 'var(--an-reader-align)', 'important');
-                } else if (node.style.getPropertyValue('text-align').includes('--an-reader-align')) {
-                    node.style.removeProperty('text-align');
-                }
-                if (shouldForceFirstLineIndent && firstLineIndentTags.has(tag)) {
-                    node.style.setProperty('text-indent', 'var(--an-reader-first-line-indent)', 'important');
-                } else if (node.style.getPropertyValue('text-indent').includes('--an-reader-first-line-indent')) {
-                    node.style.removeProperty('text-indent');
-                }
-                node.style.setProperty('line-height', 'var(--an-reader-line-height)', 'important');
-                if (shouldForceFont) {
-                    node.style.setProperty('font-family', 'var(--an-reader-font)', 'important');
+                for (const prop of hostileStyles) {
+                    node.style.removeProperty(prop);
                 }
             }
             if (preservedFraction !== null && docEl) {
@@ -698,11 +894,13 @@ internal fun WebView.applyReaderCss(
         """.trimIndent(),
         null,
     )
-    val bionicJavascript = buildWebReaderBionicJavascript(bionicReadingEnabled)
-    evaluateJavascript(
-        if (bionicJavascript.isBlank()) buildWebReaderBionicResetJavascript() else bionicJavascript,
-        null,
-    )
+    if (runBionicReading) {
+        val bionicJavascript = buildWebReaderBionicJavascript(bionicReadingEnabled)
+        evaluateJavascript(
+            if (bionicJavascript.isBlank()) buildWebReaderBionicResetJavascript() else bionicJavascript,
+            null,
+        )
+    }
 }
 
 private fun injectHtmlFragmentIntoHead(
@@ -730,7 +928,7 @@ internal fun buildWebReaderCssText(
     paddingTop: Int,
     paddingBottom: Int,
     paddingHorizontal: Int,
-    fontSizePx: Int,
+    fontSizePx: Float,
     lineHeightMultiplier: Float,
     paragraphSpacingPx: Int,
     textAlignCss: String?,
@@ -746,6 +944,9 @@ internal fun buildWebReaderCssText(
     textShadowCss: String?,
     forceBoldText: Boolean,
     forceItalicText: Boolean,
+    winterNovelLampEnabled: Boolean = resolveWinterNovelLampEnabled(),
+    isEInkMode: Boolean = resolveWebReaderEInkEnabled(),
+    useCascadeLayers: Boolean = true,
 ): String {
     val escapedFontFamily = fontFamilyName
         ?.replace("\\", "\\\\")
@@ -753,12 +954,16 @@ internal fun buildWebReaderCssText(
     val fontVariable = escapedFontFamily?.let { "'$it', sans-serif" }.orEmpty()
     val resolvedParagraphSpacingPx = paragraphSpacingPx.coerceIn(0, 32)
 
-    return buildString {
-        append(fontFaceCss)
-        append('\n')
+    // customCss is intentionally omitted here; user CSS is emitted exclusively in <style id="tadami-custom-css">.
+    @Suppress("UNUSED_VARIABLE")
+    val ignoredCustomCss = customCss
+
+    val rules = buildString {
         append(":root {\n")
         append("  --an-reader-bg: $backgroundHex;\n")
         append("  --an-reader-fg: $textColorHex;\n")
+        append("  --tadami-bg: var(--an-reader-bg);\n")
+        append("  --tadami-fg: var(--an-reader-fg);\n")
         if (!textAlignCss.isNullOrBlank()) {
             append("  --an-reader-align: $textAlignCss;\n")
         }
@@ -766,136 +971,145 @@ internal fun buildWebReaderCssText(
             append("  --an-reader-first-line-indent: $firstLineIndentCss;\n")
         }
         append("  --an-reader-size: ${fontSizePx}px;\n")
+        append("  --tadami-font-size: var(--an-reader-size);\n")
         append("  --an-reader-line-height: ${lineHeightMultiplier.coerceAtLeast(1f)};\n")
+        append("  --tadami-line-height: var(--an-reader-line-height);\n")
         append("  --an-reader-paragraph-spacing: ${resolvedParagraphSpacingPx}px;\n")
+        append("  --tadami-paragraph-spacing: var(--an-reader-paragraph-spacing);\n")
         append("  --an-reader-padding-top: ${paddingTop}px;\n")
         append("  --an-reader-padding-bottom: ${paddingBottom}px;\n")
         append("  --an-reader-padding-left: ${paddingHorizontal}px;\n")
         append("  --an-reader-padding-right: ${paddingHorizontal}px;\n")
+        append("  --tadami-padding-top: var(--an-reader-padding-top);\n")
+        append("  --tadami-padding-bottom: var(--an-reader-padding-bottom);\n")
+        append("  --tadami-padding-left: var(--an-reader-padding-left);\n")
+        append("  --tadami-padding-right: var(--an-reader-padding-right);\n")
         if (!textShadowCss.isNullOrBlank()) {
             append("  --an-reader-text-shadow: $textShadowCss;\n")
         }
         if (fontVariable.isNotBlank()) {
             append("  --an-reader-font: $fontVariable;\n")
+            append("  --tadami-font: var(--an-reader-font);\n")
         }
         append("  --an-reader-font-weight: ${if (forceBoldText) "700" else "400"};\n")
         append("  --an-reader-font-style: ${if (forceItalicText) "italic" else "normal"};\n")
         append("}\n")
-        append("html, body {\n")
-        append("  margin: 0 !important;\n")
-        append("  min-height: 0 !important;\n")
-        append("  height: auto !important;\n")
-        append("  background: var(--an-reader-bg) !important;\n")
-        append("  color: var(--an-reader-fg) !important;\n")
+        append(":where(html, body) {\n")
+        append("  margin: 0;\n")
+        append("  min-height: 0;\n")
+        append("  height: auto;\n")
+        append("  background: var(--tadami-bg, var(--an-reader-bg));\n")
+        append("  color: var(--tadami-fg, var(--an-reader-fg));\n")
         append("}\n")
-        append("body {\n")
-        append("  padding-top: var(--an-reader-padding-top) !important;\n")
-        append("  padding-bottom: var(--an-reader-padding-bottom) !important;\n")
-        append("  padding-left: var(--an-reader-padding-left) !important;\n")
-        append("  padding-right: var(--an-reader-padding-right) !important;\n")
-        append("  font-size: var(--an-reader-size) !important;\n")
-        append("  line-height: var(--an-reader-line-height) !important;\n")
+        append(":where(body) {\n")
+        append("  padding-top: var(--tadami-padding-top, var(--an-reader-padding-top));\n")
+        append("  padding-bottom: var(--tadami-padding-bottom, var(--an-reader-padding-bottom));\n")
+        append("  padding-left: var(--tadami-padding-left, var(--an-reader-padding-left));\n")
+        append("  padding-right: var(--tadami-padding-right, var(--an-reader-padding-right));\n")
+        append("  font-size: var(--tadami-font-size, var(--an-reader-size));\n")
+        append("  line-height: var(--tadami-line-height, var(--an-reader-line-height));\n")
         if (!textAlignCss.isNullOrBlank()) {
-            append("  text-align: var(--an-reader-align) !important;\n")
+            append("  text-align: var(--an-reader-align);\n")
         }
-        append("  word-break: break-word !important;\n")
-        append("  overflow-wrap: anywhere !important;\n")
-        append("  -webkit-text-size-adjust: 100% !important;\n")
+        append("  word-break: break-word;\n")
+        append("  overflow-wrap: anywhere;\n")
+        append("  -webkit-text-size-adjust: 100%;\n")
         if (!textShadowCss.isNullOrBlank()) {
-            append("  text-shadow: var(--an-reader-text-shadow) !important;\n")
+            append("  text-shadow: var(--an-reader-text-shadow);\n")
         }
         if (fontVariable.isNotBlank()) {
-            append("  font-family: var(--an-reader-font) !important;\n")
+            append("  font-family: var(--an-reader-font);\n")
         }
-        append("  font-weight: var(--an-reader-font-weight) !important;\n")
-        append("  font-style: var(--an-reader-font-style) !important;\n")
+        append("  font-weight: var(--an-reader-font-weight);\n")
+        append("  font-style: var(--an-reader-font-style);\n")
         append("}\n")
-        append("body > * {\n")
-        append("  margin-top: 0 !important;\n")
-        append("  padding-top: 0 !important;\n")
+        append(":where(body > *) {\n")
+        append("  margin-top: 0;\n")
+        append("  padding-top: 0;\n")
         append("}\n")
-        append("body h1, body h2, body h3, body h4, body h5, body h6 {\n")
-        append("  line-height: 1.35 !important;\n")
-        append("  font-weight: 600 !important;\n")
+        append(":where(body h1, body h2, body h3, body h4, body h5, body h6) {\n")
+        append("  line-height: 1.35;\n")
+        append("  font-weight: 600;\n")
         append("}\n")
-        append("body h1 {\n")
-        append("  font-size: 1.24em !important;\n")
-        append("  margin-top: 0 !important;\n")
-        append("  margin-bottom: 0.7em !important;\n")
+        append(":where(body h1) {\n")
+        append("  font-size: 1.24em;\n")
+        append("  margin-top: 0;\n")
+        append("  margin-bottom: 0.7em;\n")
         append("}\n")
-        append("body p, body div, body article, body section, body blockquote, body pre, body li {\n")
-        append("  margin-bottom: ${resolvedParagraphSpacingPx}px !important;\n")
+        append(":where(body p, body div, body article, body section, body blockquote, body pre, body li) {\n")
+        append("  margin-bottom: ${resolvedParagraphSpacingPx}px;\n")
         append("}\n")
-        append("body span.an-reader-bionic {\n")
-        append("  font-weight: 600 !important;\n")
+        append(":where(body span.an-reader-bionic) {\n")
+        append("  font-weight: 600;\n")
         append("}\n")
-        append("body h2 {\n")
-        append("  font-size: 1.12em !important;\n")
+        append(":where(body h2) {\n")
+        append("  font-size: 1.12em;\n")
         append("}\n")
-        append("body h3 {\n")
-        append("  font-size: 1.06em !important;\n")
+        append(":where(body h3) {\n")
+        append("  font-size: 1.06em;\n")
         append("}\n")
-        append("body .an-reader-chapter-title {\n")
-        append("  font-size: 1.16em !important;\n")
-        append("  font-weight: 600 !important;\n")
-        append("  margin-top: 0 !important;\n")
-        append("  margin-bottom: 0.85em !important;\n")
+        append(":where(body .an-reader-chapter-title) {\n")
+        append("  font-size: 1.16em;\n")
+        append("  font-weight: 600;\n")
+        append("  margin-top: 0;\n")
+        append("  margin-bottom: 0.85em;\n")
         append("}\n")
-        append("body > :first-child {\n")
-        append("  margin-top: 0 !important;\n")
-        append("  padding-top: 0 !important;\n")
+        append(":where(body > :first-child) {\n")
+        append("  margin-top: 0;\n")
+        append("  padding-top: 0;\n")
         append("}\n")
-        append("body > :first-child > :first-child,\n")
-        append("body > :first-child > :first-child > :first-child {\n")
-        append("  margin-top: 0 !important;\n")
-        append("  padding-top: 0 !important;\n")
+        append(":where(body > :first-child > :first-child,\n")
+        append("body > :first-child > :first-child > :first-child) {\n")
+        append("  margin-top: 0;\n")
+        append("  padding-top: 0;\n")
         append("}\n")
-        append("body > :last-child {\n")
-        append("  margin-bottom: 0 !important;\n")
-        append("  padding-bottom: 0 !important;\n")
+        append(":where(body > :last-child) {\n")
+        append("  margin-bottom: 0;\n")
+        append("  padding-bottom: 0;\n")
         append("}\n")
-        append("body > :last-child > :last-child,\n")
-        append("body > :last-child > :last-child > :last-child {\n")
-        append("  margin-bottom: 0 !important;\n")
-        append("  padding-bottom: 0 !important;\n")
+        append(":where(body > :last-child > :last-child,\n")
+        append("body > :last-child > :last-child > :last-child) {\n")
+        append("  margin-bottom: 0;\n")
+        append("  padding-bottom: 0;\n")
         append("}\n")
         append(
-            "body p:first-child, body h1:first-child, body h2:first-child, body h3:first-child, " +
+            ":where(body p:first-child, body h1:first-child, body h2:first-child, body h3:first-child, " +
                 "body h4:first-child, body h5:first-child, body h6:first-child, body ul:first-child, " +
-                "body ol:first-child, body blockquote:first-child, body pre:first-child {\n",
+                "body ol:first-child, body blockquote:first-child, body pre:first-child) {\n",
         )
-        append("  margin-top: 0 !important;\n")
+        append("  margin-top: 0;\n")
         append("}\n")
         append(
-            "body, body *:not(img):not(svg):not(video):not(canvas):not(iframe):not(.an-hl), " +
-                "body *::before, body *::after {\n",
+            ":where(body *:not(img):not(svg):not(video):not(canvas):not(iframe)" +
+                ":not(.an-hl):not([data-an-tts-highlight]), " +
+                "body *::before, body *::after) {\n",
         )
-        append("  color: var(--an-reader-fg) !important;\n")
+        append("  color: inherit;\n")
         if (!textAlignCss.isNullOrBlank()) {
-            append("  text-align: var(--an-reader-align) !important;\n")
+            append("  text-align: inherit;\n")
         }
-        append("  line-height: var(--an-reader-line-height) !important;\n")
-        append("  background-color: transparent !important;\n")
+        append("  line-height: inherit;\n")
+        append("  background-color: transparent;\n")
         if (!textShadowCss.isNullOrBlank()) {
-            append("  text-shadow: var(--an-reader-text-shadow) !important;\n")
+            append("  text-shadow: inherit;\n")
         }
         if (fontVariable.isNotBlank()) {
-            append("  font-family: var(--an-reader-font) !important;\n")
+            append("  font-family: inherit;\n")
         }
         append("}\n")
-        append("a {\n")
-        append("  color: var(--an-reader-fg) !important;\n")
+        append(":where(a) {\n")
+        append("  color: inherit;\n")
         if (fontVariable.isNotBlank()) {
-            append("  font-family: var(--an-reader-font) !important;\n")
+            append("  font-family: inherit;\n")
         }
         append("}\n")
         if (!firstLineIndentCss.isNullOrBlank()) {
-            append("body p, body div, body article, body section {\n")
-            append("  text-indent: var(--an-reader-first-line-indent) !important;\n")
+            append(":where(body p, body div, body article, body section) {\n")
+            append("  text-indent: var(--an-reader-first-line-indent);\n")
             append("}\n")
-            append("body .an-reader-chapter-title,\n")
-            append("body h1, body h2, body h3, body h4, body h5, body h6 {\n")
-            append("  text-indent: 0 !important;\n")
+            append(":where(body .an-reader-chapter-title,\n")
+            append("body h1, body h2, body h3, body h4, body h5, body h6) {\n")
+            append("  text-indent: 0;\n")
             append("}\n")
         }
         append(
@@ -904,9 +1118,25 @@ internal fun buildWebReaderCssText(
                 backgroundTexture = backgroundTexture,
                 oledEdgeGradient = oledEdgeGradient,
                 backgroundImageUrl = backgroundImageUrl,
+                backgroundHex = backgroundHex,
+                winterNovelLampEnabled = winterNovelLampEnabled,
+                isEInkMode = isEInkMode,
             ),
         )
-        append(customCss)
+    }
+
+    return buildString {
+        if (fontFaceCss.isNotBlank()) {
+            append(fontFaceCss)
+            append('\n')
+        }
+        if (useCascadeLayers) {
+            append("@layer $WEB_READER_CASCADE_LAYER_READER {\n")
+            append(rules)
+            append("}\n")
+        } else {
+            append(rules)
+        }
     }
 }
 
@@ -915,20 +1145,69 @@ internal fun buildWebReaderAtmosphereCss(
     backgroundTexture: NovelReaderBackgroundTexture,
     oledEdgeGradient: Boolean,
     backgroundImageUrl: String?,
+    backgroundHex: String = "",
+    winterNovelLampEnabled: Boolean = resolveWinterNovelLampEnabled(),
+    isEInkMode: Boolean = resolveWebReaderEInkEnabled(),
 ): String {
+    if (isEInkMode) return ""
     if (appearanceMode == NovelReaderAppearanceMode.BACKGROUND) {
         if (backgroundImageUrl.isNullOrBlank()) return ""
         return buildString {
-            append("html {\n")
-            append("  background-color: var(--an-reader-bg) !important;\n")
-            append("  background-image: url('$backgroundImageUrl') !important;\n")
-            append("  background-repeat: no-repeat !important;\n")
-            append("  background-size: cover !important;\n")
-            append("  background-position: center center !important;\n")
-            append("  background-attachment: fixed !important;\n")
+            append(":where(html) {\n")
+            append("  background-color: var(--an-reader-bg);\n")
+            append("  background-image: url('$backgroundImageUrl');\n")
+            append("  background-repeat: no-repeat;\n")
+            append("  background-size: cover;\n")
+            append("  background-position: center center;\n")
+            append("  background-attachment: fixed;\n")
             append("}\n")
-            append("body {\n")
-            append("  background: transparent !important;\n")
+            append(":where(body) {\n")
+            append("  background: transparent;\n")
+            append("}\n")
+        }
+    }
+
+    if (backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER) {
+        val isPureBlack = backgroundHex.equals("#000000", ignoreCase = true) ||
+            backgroundHex.equals("#000", ignoreCase = true)
+        if (isPureBlack) return ""
+        // Static winter washi + optional desk-lamp vignette. Layers list top -> bottom.
+        val winterOledLayer = if (oledEdgeGradient) {
+            "radial-gradient(circle at center, rgba(0,0,0,0.0) 38%, rgba(0,0,0,0.36) 100%)"
+        } else {
+            null
+        }
+        val lampGlowLayer = if (winterNovelLampEnabled) {
+            "radial-gradient(circle at 50% 10%, rgba(255,217,160,0.16), transparent 48%)"
+        } else {
+            null
+        }
+        val lampVignetteLayer = if (winterNovelLampEnabled) {
+            "radial-gradient(circle at 50% 50%, transparent 56%, rgba(28,18,8,0.14) 100%)"
+        } else {
+            null
+        }
+        val paperLayer = "url('${READER_TEXTURE_ASSET_URL_PREFIX}winter_washi_paper_texture.webp')"
+        return buildString {
+            val layers = listOfNotNull(winterOledLayer, lampGlowLayer, lampVignetteLayer, paperLayer)
+            val repeatValues = layers.joinToString(", ") { "no-repeat" }
+            val sizeValues = buildList {
+                if (winterOledLayer != null) add("100% 100%")
+                if (lampGlowLayer != null) add("100% 100%")
+                if (lampVignetteLayer != null) add("100% 100%")
+                add("cover")
+            }.joinToString(", ")
+            val positionValues = layers.joinToString(", ") { "center center" }
+            append(":where(html) {\n")
+            append("  background-color: var(--an-reader-bg);\n")
+            append("  background-image: ${layers.joinToString(", ")};\n")
+            append("  background-repeat: $repeatValues;\n")
+            append("  background-size: $sizeValues;\n")
+            append("  background-position: $positionValues;\n")
+            append("  background-attachment: fixed;\n")
+            append("}\n")
+            append(":where(body) {\n")
+            append("  background: transparent;\n")
             append("}\n")
         }
     }
@@ -936,12 +1215,14 @@ internal fun buildWebReaderAtmosphereCss(
     val textureLayers = when (backgroundTexture) {
         NovelReaderBackgroundTexture.NONE -> null
         NovelReaderBackgroundTexture.PAPER_GRAIN ->
-            "url('file:///android_asset/textures/texture_paper.webp')"
+            "url('${READER_TEXTURE_ASSET_URL_PREFIX}texture_paper.webp')"
         NovelReaderBackgroundTexture.LINEN ->
-            "url('file:///android_asset/textures/texture_linen.webp')"
+            "url('${READER_TEXTURE_ASSET_URL_PREFIX}texture_linen.webp')"
         NovelReaderBackgroundTexture.PARCHMENT ->
             "radial-gradient(circle at 20% 20%, rgba(255,255,255,0.14), transparent 45%), " +
                 "radial-gradient(circle at 80% 75%, rgba(0,0,0,0.12), transparent 42%)"
+        NovelReaderBackgroundTexture.WINTER_PAPER ->
+            "url('${READER_TEXTURE_ASSET_URL_PREFIX}winter_washi_paper_texture.webp')"
     }
     val oledLayer = if (oledEdgeGradient) {
         "radial-gradient(circle at center, rgba(0,0,0,0.0) 38%, rgba(0,0,0,0.36) 100%)"
@@ -963,14 +1244,14 @@ internal fun buildWebReaderAtmosphereCss(
                     }
                 }
             }.joinToString(", ")
-            append("html {\n")
-            append("  background-color: var(--an-reader-bg) !important;\n")
-            append("  background-image: ${layers.joinToString(", ")} !important;\n")
-            append("  background-repeat: $repeatValues !important;\n")
-            append("  background-attachment: fixed !important;\n")
+            append(":where(html) {\n")
+            append("  background-color: var(--an-reader-bg);\n")
+            append("  background-image: ${layers.joinToString(", ")};\n")
+            append("  background-repeat: $repeatValues;\n")
+            append("  background-attachment: fixed;\n")
             append("}\n")
-            append("body {\n")
-            append("  background: transparent !important;\n")
+            append(":where(body) {\n")
+            append("  background: transparent;\n")
             append("}\n")
         }
     }
@@ -1049,6 +1330,12 @@ internal data class ReaderBackgroundSelection(
 
 private const val READER_BACKGROUND_PRESET_URL_PREFIX = "https://reader-background.local/preset/"
 private const val READER_BACKGROUND_CUSTOM_URL = "https://reader-background.local/custom"
+internal const val READER_TEXTURE_ASSET_URL_PREFIX = "https://reader-background.local/texture/"
+private val ALLOWED_READER_TEXTURE_ASSETS = setOf(
+    "texture_paper.webp",
+    "texture_linen.webp",
+    "winter_washi_paper_texture.webp",
+)
 private const val READER_FONT_USER_URL_PREFIX = "https://reader-font.local/user/"
 
 internal fun resolveReaderBackgroundSelection(
@@ -1180,6 +1467,19 @@ internal fun resolveReaderBackgroundWebResourceResponse(
     context: Context,
     selection: ReaderBackgroundSelection,
 ): WebResourceResponse? {
+    if (requestUrl.startsWith(READER_TEXTURE_ASSET_URL_PREFIX)) {
+        val fileName = requestUrl
+            .removePrefix(READER_TEXTURE_ASSET_URL_PREFIX)
+            .substringBefore('?')
+        if (fileName !in ALLOWED_READER_TEXTURE_ASSETS) return null
+        return runCatching {
+            WebResourceResponse(
+                "image/webp",
+                null,
+                context.assets.open("textures/$fileName"),
+            )
+        }.getOrNull()
+    }
     if (requestUrl.startsWith(READER_BACKGROUND_PRESET_URL_PREFIX)) {
         val requestedPresetId = requestUrl
             .removePrefix(READER_BACKGROUND_PRESET_URL_PREFIX)
@@ -1293,6 +1593,20 @@ internal fun buildNovelReaderFontFaceCss(font: NovelReaderFontOption): String {
     """.trimIndent()
 }
 
+internal fun resolveDownloadedChapterImageWebResourceResponse(
+    requestUrl: String,
+    imageStore: NovelChapterImageStore? = runCatching { Injekt.get<NovelChapterImageStore>() }.getOrNull(),
+): WebResourceResponse? {
+    val stored = imageStore?.findByUrl(requestUrl) ?: return null
+    return runCatching {
+        WebResourceResponse(
+            stored.mimeType,
+            null,
+            stored.file.inputStream(),
+        )
+    }.getOrNull()
+}
+
 internal fun resolveReaderFontWebResourceResponse(
     requestUrl: String,
     selectedFont: NovelReaderFontOption,
@@ -1342,7 +1656,7 @@ internal fun buildWebReaderCssFingerprint(
     paddingTop: Int,
     paddingBottom: Int,
     paddingHorizontal: Int,
-    fontSizePx: Int,
+    fontSizePx: Float,
     lineHeightMultiplier: Float,
     paragraphSpacingPx: Int,
     textAlignCss: String?,
@@ -1375,6 +1689,10 @@ internal fun buildWebReaderCssFingerprint(
         append('|').append(appearanceMode.name)
         append('|').append(backgroundTexture.name)
         append('|').append(oledEdgeGradient)
+        if (backgroundTexture == NovelReaderBackgroundTexture.WINTER_PAPER) {
+            append("|wl=").append(resolveWinterNovelLampEnabled())
+        }
+        append('|').append(resolveWebReaderEInkEnabled())
         append('|').append(backgroundImageIdentity ?: "<none>")
         append('|').append(fontFamilyName.orEmpty())
         append('|').append(customCss)
@@ -1508,3 +1826,11 @@ internal fun parseReaderColor(value: String?): Color? {
 }
 
 internal fun parseReaderColorForTest(value: String?): Color? = parseReaderColor(value)
+
+private fun resolveWinterNovelLampEnabled(): Boolean = runCatching {
+    uy.kohesive.injekt.Injekt.get<eu.kanade.domain.ui.UiPreferences>().winterNovelLampEnabled().get()
+}.getOrDefault(true)
+
+private fun resolveWebReaderEInkEnabled(): Boolean = runCatching {
+    uy.kohesive.injekt.Injekt.get<eu.kanade.domain.ui.UiPreferences>().eInkProfile().get().isEnabled
+}.getOrDefault(false)

@@ -606,7 +606,7 @@ private fun AchievementBannerItem(
                         text = description,
                         color = Color.White.copy(alpha = 0.9f),
                         fontSize = AchievementPopupSizeTokens.unlockDescriptionFontSize,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                     )
                 }
@@ -627,7 +627,7 @@ private fun AchievementBannerItem(
                     }
                     Text(
                         text = stringResource(AYMR.strings.achievement_points_reward, achievement.points),
-                        color = if (isRare) Color(0xFFFFD700) else Color.White.copy(alpha = 0.95f),
+                        color = Color.White,
                         fontSize = if (isRare) {
                             AchievementPopupSizeTokens.unlockPointsRareFontSize
                         } else {

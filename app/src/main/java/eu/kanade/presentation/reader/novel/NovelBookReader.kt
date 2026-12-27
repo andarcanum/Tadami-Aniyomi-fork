@@ -101,6 +101,11 @@ internal fun NovelBookReader(
      */
     onSurfaceChanged: (NovelBookScrollSurface?) -> Unit = {},
     readerCss: String = "",
+    customCss: String = "",
+    customJs: String = "",
+    customJsRunNonce: Int = 0,
+    isDarkTheme: Boolean = false,
+    onCustomJsStatus: (Boolean, String?) -> Unit = { _, _ -> },
     resolveResource: (String) -> WebResourceResponse? = { null },
     modifier: Modifier = Modifier,
 ) {
@@ -116,6 +121,10 @@ internal fun NovelBookReader(
     val latestOnToggleReaderUi = rememberUpdatedState(onToggleReaderUi)
     val latestOnShortTap = rememberUpdatedState(onShortTap)
     val latestReaderCss = rememberUpdatedState(readerCss)
+    val latestCustomCss = rememberUpdatedState(customCss)
+    val latestCustomJs = rememberUpdatedState(customJs)
+    val latestIsDarkTheme = rememberUpdatedState(isDarkTheme)
+    val latestOnCustomJsStatus = rememberUpdatedState(onCustomJsStatus)
     val latestOnSurfaceChanged = rememberUpdatedState(onSurfaceChanged)
     val latestResolveResource = rememberUpdatedState(resolveResource)
 
@@ -124,6 +133,10 @@ internal fun NovelBookReader(
     var opened by remember { mutableStateOf(false) }
     var appliedFlow by remember { mutableStateOf<NovelBookEngineFlow?>(null) }
     var appliedReaderCss by remember { mutableStateOf<String?>(null) }
+    var appliedCustomCss by remember { mutableStateOf<String?>(null) }
+    var appliedCustomJs by remember { mutableStateOf<String?>(null) }
+    var appliedCustomJsRunNonce by remember { mutableStateOf<Int?>(null) }
+    var appliedIsDarkTheme by remember { mutableStateOf<Boolean?>(null) }
     val latestOpened = rememberUpdatedState(opened)
 
     val webView = remember(context) {
@@ -172,6 +185,10 @@ internal fun NovelBookReader(
                 stitchHolder[0]?.invoke(forward)
             },
             readerCss = { latestReaderCss.value },
+            customCss = { latestCustomCss.value },
+            customJs = { latestCustomJs.value },
+            isDarkTheme = { latestIsDarkTheme.value },
+            onCustomJsStatus = { ok, err -> latestOnCustomJsStatus.value(ok, err) },
             resolveResource = { requestUrl -> latestResolveResource.value(requestUrl) },
         )
     }
@@ -213,6 +230,10 @@ internal fun NovelBookReader(
         failure = null
         val openingFlow = latestFlow.value
         val openingReaderCss = latestReaderCss.value
+        val openingCustomCss = latestCustomCss.value
+        val openingCustomJs = latestCustomJs.value
+        val openingCustomJsRunNonce = customJsRunNonce
+        val openingIsDarkTheme = latestIsDarkTheme.value
         val result = runCatching {
             operationMutex.withLock {
                 engine.open(
@@ -226,34 +247,52 @@ internal fun NovelBookReader(
             opened = true
             appliedFlow = openingFlow
             appliedReaderCss = openingReaderCss
+            appliedCustomCss = openingCustomCss
+            appliedCustomJs = openingCustomJs
+            appliedCustomJsRunNonce = openingCustomJsRunNonce
+            appliedIsDarkTheme = openingIsDarkTheme
         }
         result.onFailure { failure = it }
         loading = false
     }
-    LaunchedEffect(flow, readerCss, opened) {
+    LaunchedEffect(flow, readerCss, customCss, customJs, customJsRunNonce, isDarkTheme, opened) {
         if (spine.isEmpty || !opened) return@LaunchedEffect
         val flowChanged = appliedFlow != flow
-        val styleChanged = appliedReaderCss != readerCss
-        if (!flowChanged && !styleChanged) return@LaunchedEffect
-        // Switching between scroll and pages is a different layout, so the document is rebuilt and
-        // the reader sees that it is loading. Changing a style is not: the book stays on screen and
-        // only its stylesheet is swapped, so there is no spinner and nothing to re-open.
-        if (flowChanged) loading = true
+        val jsChanged = appliedCustomJs != customJs || appliedCustomJsRunNonce != customJsRunNonce
+        val styleChanged = appliedReaderCss != readerCss ||
+            appliedCustomCss != customCss ||
+            appliedIsDarkTheme != isDarkTheme
+        if (!flowChanged && !jsChanged && !styleChanged) return@LaunchedEffect
+        // Switching between scroll and pages or updating Custom JS reloads the document cleanly
+        // while preserving (sectionIndex, charOffset). Changing CSS stays instant without reload.
+        val needsReload = flowChanged || jsChanged
+        if (needsReload) loading = true
         failure = null
         runCatching {
             operationMutex.withLock {
                 engine.flushLocation()
-                if (flowChanged) {
-                    engine.setFlow(flow)
-                } else {
-                    engine.applyReaderCss(readerCss)
+                when {
+                    jsChanged -> engine.open(
+                        spine = latestSpine.value,
+                        location = openLocation[0],
+                        flow = flow,
+                    )
+                    flowChanged -> engine.setFlow(flow)
+                    else -> engine.applyReaderCss(readerCss)
                 }
             }
         }.onSuccess {
             appliedFlow = flow
             appliedReaderCss = readerCss
+            appliedCustomCss = customCss
+            appliedCustomJs = customJs
+            appliedCustomJsRunNonce = customJsRunNonce
+            appliedIsDarkTheme = isDarkTheme
+            if (jsChanged && customJs.isBlank()) {
+                latestOnCustomJsStatus.value(true, null)
+            }
         }.onFailure { failure = it }
-        if (flowChanged) loading = false
+        if (needsReload) loading = false
     }
     LaunchedEffect(seekRequest, opened, seekRetryVersion) {
         if (!opened) return@LaunchedEffect

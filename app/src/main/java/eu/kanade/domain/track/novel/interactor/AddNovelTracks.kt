@@ -21,10 +21,8 @@ class AddNovelTracks(
                 .filter { it.isRecognizedNumber }
             val hasReadChapters = allChapters.any { it.read }
             val latestLocalReadChapterNumber = allChapters
-                .sortedBy { it.chapterNumber }
-                .takeWhile { it.read }
-                .lastOrNull()
-                ?.chapterNumber
+                .filter { it.read }
+                .maxOfOrNull { it.chapterNumber }
                 ?: 0.0
 
             item.manga_id = novelId

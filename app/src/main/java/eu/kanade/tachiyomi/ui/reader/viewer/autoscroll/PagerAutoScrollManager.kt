@@ -61,11 +61,7 @@ class PagerAutoScrollManager(
      * @return The delay in milliseconds before advancing to the next page.
      */
     internal fun calculatePageDelay(speed: Int): Long {
-        // Map speed (1-100) to delay (10000ms - 2000ms)
-        // Speed 1 = 10000ms (10s, very slow), Speed 50 = 6000ms (6s, medium)
-        // Speed 100 = 2000ms (2s, fast)
-        val clampedSpeed = speed.coerceIn(1, 100)
-        return (10000 - (clampedSpeed - 1) * 80).toLong()
+        return AutoScrollControlLogic.pagerDelayMs(speed)
     }
 
     override fun setCooldown(delayMs: Long) {
@@ -81,7 +77,7 @@ class PagerAutoScrollManager(
 
     override fun start(speed: Int?) {
         if (speed != null) {
-            _state.update { it.copy(speed = speed.coerceIn(1, 100)) }
+            _state.update { it.copy(speed = AutoScrollControlLogic.clampSpeed(speed)) }
         }
 
         stopTimer()
@@ -128,7 +124,7 @@ class PagerAutoScrollManager(
     }
 
     override fun setSpeed(speed: Int) {
-        val clampedSpeed = speed.coerceIn(1, 100)
+        val clampedSpeed = AutoScrollControlLogic.clampSpeed(speed)
         if (_state.value.speed == clampedSpeed) return
         _state.update { it.copy(speed = clampedSpeed) }
 

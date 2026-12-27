@@ -7,13 +7,19 @@ SELECT
     coalesce(C.fetchedAt, 0) AS chapterFetchedAt,
     coalesce(C.lastRead, 0) AS lastRead,
     coalesce(C.bookmarkCount, 0) AS bookmarkCount,
-    coalesce(MC.category_id, 0) AS category
+    coalesce(MC.category_id, 0) AS category,
+    CAST(coalesce(C.inProgressCount, 0) AS INTEGER) AS inProgressCount,
+    LH.chapterId AS lastReadChapterId,
+    LH.chapterNumber AS lastReadChapterNumber,
+    CAST(coalesce(LH.chapterRead, 0) AS INTEGER) AS lastReadChapterRead,
+    CAST(coalesce(LH.chapterLastPage, 0) AS INTEGER) AS lastReadChapterLastPage
 FROM mangas M
 LEFT JOIN(
     SELECT
         chapters.manga_id,
         count(*) AS total,
         sum(read) AS readCount,
+        sum(CASE WHEN chapters.read = 0 AND chapters.last_page_read > 0 THEN 1 ELSE 0 END) AS inProgressCount,
         coalesce(max(chapters.date_upload), 0) AS latestUpload,
         coalesce(max(history.last_read), 0) AS lastRead,
         coalesce(max(chapters.date_fetch), 0) AS fetchedAt,
@@ -29,6 +35,37 @@ LEFT JOIN(
     GROUP BY chapters.manga_id
 ) AS C
 ON M._id = C.manga_id
+LEFT JOIN(
+    SELECT
+        mangaId,
+        chapterId,
+        chapterNumber,
+        chapterRead,
+        chapterLastPage
+    FROM (
+        SELECT
+            chapters.manga_id AS mangaId,
+            chapters._id AS chapterId,
+            chapters.chapter_number AS chapterNumber,
+            chapters.read AS chapterRead,
+            chapters.last_page_read AS chapterLastPage,
+            ROW_NUMBER() OVER (
+                PARTITION BY chapters.manga_id
+                ORDER BY history.last_read DESC, history._id DESC
+            ) AS rn
+        FROM chapters
+        INNER JOIN history
+        ON chapters._id = history.chapter_id
+        LEFT JOIN excluded_scanlators
+        ON chapters.manga_id = excluded_scanlators.manga_id
+        AND chapters.scanlator = excluded_scanlators.scanlator
+        WHERE history.last_read > 0
+        AND excluded_scanlators.scanlator IS NULL
+        AND chapters.manga_id IN (SELECT _id FROM mangas WHERE favorite = 1)
+    )
+    WHERE rn = 1
+) AS LH
+ON M._id = LH.mangaId
 LEFT JOIN mangas_categories AS MC
 ON MC.manga_id = M._id
 WHERE M.favorite = 1;

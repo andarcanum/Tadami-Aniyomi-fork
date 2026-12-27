@@ -22,6 +22,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -61,10 +62,12 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -88,8 +91,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
@@ -109,6 +115,21 @@ import eu.kanade.presentation.components.latticeCircuitBar
 import eu.kanade.presentation.components.latticeCircuitRail
 import eu.kanade.presentation.components.rememberAuroraCelestialNavbarUnlocked
 import eu.kanade.presentation.components.rememberLatticeCircuitNavbarUnlocked
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterAct
+import eu.kanade.presentation.seasonal.winter.WinterEventPhase
+import eu.kanade.presentation.seasonal.winter.WinterRenderTier
+import eu.kanade.presentation.seasonal.winter.WinterSnowOverlay
+import eu.kanade.presentation.seasonal.winter.WinterThermalProfile
+import eu.kanade.presentation.seasonal.winter.drawWinterPillGlint
+import eu.kanade.presentation.seasonal.winter.isWinterRussianLocale
+import eu.kanade.presentation.seasonal.winter.rewind.WinterRewindPrebuildManager
+import eu.kanade.presentation.seasonal.winter.rewind.WinterRewindReadyToast
+import eu.kanade.presentation.seasonal.winter.rewind.WinterRewindScreen
+import eu.kanade.presentation.seasonal.winter.rewind.resolveWinterRewindReviewYear
+import eu.kanade.presentation.seasonal.winter.rewind.toCoilCoverModel
+import eu.kanade.presentation.seasonal.winter.winterSnowCap
+import eu.kanade.presentation.seasonal.winter.winterTabSwitchWake
 import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.LocalIsEInkMode
@@ -152,6 +173,7 @@ import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import uy.kohesive.injekt.injectLazy
+import kotlin.math.roundToInt
 
 /**
  * Shared [HazeState] for the home scaffold content source.
@@ -237,6 +259,7 @@ object HomeScreen : Screen() {
                 tab = defaultTab,
                 key = TAB_NAVIGATOR_KEY,
             ) { tabNavigator ->
+                val tabSaveableStateHolder = rememberSaveableStateHolder()
                 val coachMarkState = eu.kanade.presentation.tutorial.LocalCoachMarkState.current
                 LaunchedEffect(useNavigationRail) {
                     if (useNavigationRail) {
@@ -292,6 +315,7 @@ object HomeScreen : Screen() {
                                             tabs = navStyle.tabs,
                                             hazeState = hazeState.takeIf { liveBlurEnabled },
                                             circuitDecoration = circuitRail,
+                                            suppressWinterFrost = isEInkMode || circuitRail,
                                         )
                                     } else {
                                         val railModifier = if (circuitRail) {
@@ -338,28 +362,29 @@ object HomeScreen : Screen() {
                                     }
                                     val navShadowElevation = 0.dp
                                     val navTonalElevation = 0.dp
-                                    val navModifier = if (useAuroraBottomNav) {
-                                        Modifier
-                                            .windowInsetsPadding(NavigationBarDefaults.windowInsets)
-                                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                                            .auroraGlassNav(
-                                                colors = auroraColors!!,
-                                                shape = navBarShape,
-                                                hazeState = hazeState.takeIf { liveBlurEnabled },
-                                            )
-                                    } else {
-                                        Modifier
-                                    }
                                     val celestialUnlocked = rememberAuroraCelestialNavbarUnlocked()
                                     val celestialNavbar = useAuroraBottomNav && !isEInkMode && celestialUnlocked
-                                    val celestialTabNavigator = if (celestialNavbar) LocalTabNavigator.current else null
-                                    val celestialSelectedIndex = celestialTabNavigator?.let { tn ->
-                                        navStyle.tabs.indexOfFirst { it::class == tn.current::class }
-                                    } ?: -1
+                                    val circuitNavbar = !isEInkMode && rememberLatticeCircuitNavbarUnlocked()
+                                    val winterState = LocalWinterSeasonState.current
                                     val auroraSelectedIndex = navStyle.tabs.indexOfFirst {
                                         it::class ==
                                             tabNavigator.current::class
                                     }
+                                    val navModifier = if (useAuroraBottomNav) {
+                                        Modifier
+                                            .auroraGlassNav(
+                                                colors = auroraColors!!,
+                                                shape = navBarShape,
+                                                hazeState = hazeState.takeIf { liveBlurEnabled },
+                                                suppressWinterFrost = isEInkMode || celestialNavbar || circuitNavbar,
+                                            )
+                                    } else {
+                                        Modifier
+                                    }
+                                    val celestialTabNavigator = if (celestialNavbar) LocalTabNavigator.current else null
+                                    val celestialSelectedIndex = celestialTabNavigator?.let { tn ->
+                                        navStyle.tabs.indexOfFirst { it::class == tn.current::class }
+                                    } ?: -1
                                     val slidingPillIndex = remember { Animatable(auroraSelectedIndex.toFloat()) }
                                     LaunchedEffect(auroraSelectedIndex) {
                                         slidingPillIndex.animateTo(
@@ -370,7 +395,6 @@ object HomeScreen : Screen() {
                                             ),
                                         )
                                     }
-                                    val circuitNavbar = !isEInkMode && rememberLatticeCircuitNavbarUnlocked()
                                     val decoratedNavModifierBase = if (celestialNavbar && auroraColors != null) {
                                         navModifier.auroraCelestialBar(
                                             accent = auroraColors.accent,
@@ -406,7 +430,14 @@ object HomeScreen : Screen() {
                                                 } else {
                                                     NavigationBarDefaults.windowInsets
                                                 },
-                                                modifier = decoratedNavModifier,
+                                                modifier = if (useAuroraBottomNav) {
+                                                    Modifier
+                                                        .windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                        .then(decoratedNavModifier)
+                                                } else {
+                                                    decoratedNavModifier
+                                                },
                                                 shape = navBarShape,
                                                 contentPadding = if (useAuroraBottomNav) {
                                                     PaddingValues(horizontal = 8.dp)
@@ -430,43 +461,68 @@ object HomeScreen : Screen() {
                                     } else {
                                         AnimatedVisibility(
                                             visible = showBottomNav,
-                                            enter = expandVertically(expandFrom = Alignment.Bottom),
-                                            exit = shrinkVertically(shrinkTowards = Alignment.Bottom),
+                                            enter = expandVertically(expandFrom = Alignment.Bottom, clip = false),
+                                            exit = shrinkVertically(shrinkTowards = Alignment.Bottom, clip = false),
                                         ) {
-                                            NavigationBar(
-                                                containerColor = navContainerColor,
-                                                contentColor = if (useAuroraBottomNav) {
-                                                    auroraColors!!.textPrimary
-                                                } else {
-                                                    MaterialTheme.colorScheme.contentColorFor(navContainerColor)
-                                                },
-                                                shadowElevation = navShadowElevation,
-                                                tonalElevation = navTonalElevation,
-                                                windowInsets = if (useAuroraBottomNav) {
-                                                    WindowInsets(
-                                                        0,
+                                            val wakeWrapperModifier = if (useAuroraBottomNav) {
+                                                Modifier
+                                                    .windowInsetsPadding(NavigationBarDefaults.windowInsets)
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                                    .zIndex(2f)
+                                                    .winterTabSwitchWake(
+                                                        selectedIndex = auroraSelectedIndex,
+                                                        tabCount = navStyle.tabs.size,
+                                                        winterState = winterState,
+                                                        colors = auroraColors!!,
+                                                        suppress = isEInkMode || celestialNavbar || circuitNavbar,
+                                                        drawGlint = false,
                                                     )
-                                                } else {
-                                                    NavigationBarDefaults.windowInsets
-                                                },
-                                                modifier = decoratedNavModifier,
-                                                shape = navBarShape,
-                                                contentPadding = if (useAuroraBottomNav) {
-                                                    PaddingValues(horizontal = 8.dp)
-                                                } else {
-                                                    PaddingValues(0.dp)
-                                                },
-                                                height = if (useAuroraBottomNav) 64.dp else 80.dp,
-                                            ) {
-                                                navStyle.tabs.forEachIndexed { index, tab ->
-                                                    NavigationBarItem(
-                                                        tab,
-                                                        useAuroraBottomNav,
-                                                        index,
-                                                        slidingPillIndex,
-                                                        celestialUnlocked,
-                                                        auroraColors,
+                                                    .winterSnowCap(
+                                                        winterState = winterState,
+                                                        colors = auroraColors,
+                                                        horizontalInset = 28.dp,
+                                                        capHeight = 6.5.dp,
+                                                        suppress = isEInkMode || celestialNavbar || circuitNavbar,
                                                     )
+                                            } else {
+                                                Modifier
+                                            }
+                                            Box(modifier = wakeWrapperModifier) {
+                                                NavigationBar(
+                                                    containerColor = navContainerColor,
+                                                    contentColor = if (useAuroraBottomNav) {
+                                                        auroraColors!!.textPrimary
+                                                    } else {
+                                                        MaterialTheme.colorScheme.contentColorFor(navContainerColor)
+                                                    },
+                                                    shadowElevation = navShadowElevation,
+                                                    tonalElevation = navTonalElevation,
+                                                    windowInsets = if (useAuroraBottomNav) {
+                                                        WindowInsets(
+                                                            0,
+                                                        )
+                                                    } else {
+                                                        NavigationBarDefaults.windowInsets
+                                                    },
+                                                    modifier = decoratedNavModifier,
+                                                    shape = navBarShape,
+                                                    contentPadding = if (useAuroraBottomNav) {
+                                                        PaddingValues(horizontal = 8.dp)
+                                                    } else {
+                                                        PaddingValues(0.dp)
+                                                    },
+                                                    height = if (useAuroraBottomNav) 64.dp else 80.dp,
+                                                ) {
+                                                    navStyle.tabs.forEachIndexed { index, tab ->
+                                                        NavigationBarItem(
+                                                            tab,
+                                                            useAuroraBottomNav,
+                                                            index,
+                                                            slidingPillIndex,
+                                                            celestialUnlocked,
+                                                            auroraColors,
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -493,12 +549,13 @@ object HomeScreen : Screen() {
                                 ) {
                                     if (resolvedTransitionMode == ResolvedNavigationTransitionMode.NONE) {
                                         val currentTab = tabNavigator.current
-                                        tabNavigator.saveableState(key = "currentTab", currentTab) {
+                                        tabSaveableStateHolder.SaveableStateProvider(key = currentTab.key) {
                                             currentTab.Content()
                                         }
                                     } else {
                                         AnimatedContent(
                                             targetState = tabNavigator.current,
+                                            contentKey = { it.key },
                                             transitionSpec = {
                                                 when (resolvedTransitionMode) {
                                                     ResolvedNavigationTransitionMode.NONE -> {
@@ -550,7 +607,7 @@ object HomeScreen : Screen() {
                                             },
                                             label = "tabContent",
                                         ) { currentTab ->
-                                            tabNavigator.saveableState(key = "currentTab", currentTab) {
+                                            tabSaveableStateHolder.SaveableStateProvider(key = currentTab.key) {
                                                 currentTab.Content()
                                             }
                                         }
@@ -558,6 +615,55 @@ object HomeScreen : Screen() {
                                 }
                             }
                         }
+                        // Continuous ambient winter snowfall spanning all main tabs without
+                        // resetting or freezing during scroll or tab transitions.
+                        WinterSnowOverlay(modifier = Modifier.fillMaxSize())
+                        val homeWinterState = LocalWinterSeasonState.current
+                        val rewindReviewYear = remember(homeWinterState.effectiveDate) {
+                            resolveWinterRewindReviewYear(homeWinterState.effectiveDate)
+                        }
+                        val isRewindRussian = isWinterRussianLocale()
+                        LaunchedEffect(
+                            homeWinterState.seasonalEnabled,
+                            homeWinterState.eventPhase,
+                            rewindReviewYear,
+                            isRewindRussian,
+                        ) {
+                            if (homeWinterState.seasonalEnabled &&
+                                homeWinterState.eventPhase == WinterEventPhase.IN_SEASON
+                            ) {
+                                WinterRewindPrebuildManager.scheduleSilentPrebuildIfNeeded(
+                                    context = context.applicationContext ?: context,
+                                    reviewYear = rewindReviewYear,
+                                    isRussian = isRewindRussian,
+                                    isInSeason = true,
+                                )
+                            }
+                        }
+                        val rewindReadyYear by uiPreferences.winterRewindReadyYear().collectAsState()
+                        val rewindDismissedYear by uiPreferences.winterRewindBannerDismissedYear().collectAsState()
+                        val rewindSnapshot by WinterRewindPrebuildManager.cachedSnapshot.collectAsStateWithLifecycle()
+                        val showRewindToast = homeWinterState.seasonalEnabled &&
+                            homeWinterState.eventPhase == WinterEventPhase.IN_SEASON &&
+                            rewindReadyYear == rewindReviewYear &&
+                            rewindDismissedYear != rewindReviewYear &&
+                            rewindSnapshot?.year == rewindReviewYear &&
+                            rewindSnapshot?.hasEnoughData == true
+                        WinterRewindReadyToast(
+                            visible = showRewindToast,
+                            year = rewindReviewYear,
+                            topCoverModel = rewindSnapshot?.top5?.firstOrNull()?.toCoilCoverModel(),
+                            onOpen = {
+                                uiPreferences.winterRewindBannerDismissedYear().set(rewindReviewYear)
+                                uiPreferences.winterRewindSeenYear().set(rewindReviewYear)
+                                navigator.push(WinterRewindScreen())
+                            },
+                            onDismiss = {
+                                uiPreferences.winterRewindBannerDismissedYear().set(rewindReviewYear)
+                                uiPreferences.winterRewindSeenYear().set(rewindReviewYear)
+                            },
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
                         // Overlay slot rendered OUTSIDE the hazeSource content above:
                         // overlays hosted here (e.g. the nickname editor) can use
                         // haze blur to blur the real home content behind their surface.
@@ -858,11 +964,38 @@ object HomeScreen : Screen() {
         } else {
             accent.copy(alpha = 0.16f)
         }
+        val winterState = LocalWinterSeasonState.current
+        val winterGlintEnabled = winterState.seasonalEnabled &&
+            winterState.act != WinterAct.OFF &&
+            !winterState.suppressCapsuleFrost &&
+            winterState.renderTier == WinterRenderTier.FULL_ANIMATED
+        val glintPathCache = remember { androidx.compose.ui.graphics.Path() }
+        val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val iconOvalGlint = remember { Animatable(1f) }
+        var lastGlintTarget by remember { mutableIntStateOf(slidingPillIndex.targetValue.roundToInt()) }
+        LaunchedEffect(slidingPillIndex.targetValue, winterGlintEnabled) {
+            val targetIdx = slidingPillIndex.targetValue.roundToInt()
+            if (!winterGlintEnabled) {
+                lastGlintTarget = targetIdx
+                iconOvalGlint.snapTo(1f)
+                return@LaunchedEffect
+            }
+            if (targetIdx == lastGlintTarget) return@LaunchedEffect
+            lastGlintTarget = targetIdx
+            if (targetIdx == itemIndex) {
+                iconOvalGlint.snapTo(0f)
+                iconOvalGlint.animateTo(
+                    targetValue = 1f,
+                    animationSpec = androidx.compose.animation.core.tween(durationMillis = 520),
+                )
+            }
+        }
         return this.drawBehind {
             val delta = slidingPillIndex.value - itemIndex
             if (delta < -0.5f || delta >= 0.5f) return@drawBehind
             val corner = CornerRadius(size.height / 2f, size.height / 2f)
-            val topLeft = Offset(delta * itemWidthPx.value, 0f)
+            val signedDelta = if (isRtl) -delta else delta
+            val topLeft = Offset(signedDelta * itemWidthPx.value, 0f)
             drawRoundRect(
                 brush = pillBrush,
                 topLeft = topLeft,
@@ -876,6 +1009,19 @@ object HomeScreen : Screen() {
                 cornerRadius = corner,
                 style = Stroke(width = 1.dp.toPx()),
             )
+            if (winterGlintEnabled) {
+                drawWinterPillGlint(
+                    left = topLeft.x,
+                    top = topLeft.y,
+                    width = size.width,
+                    height = size.height,
+                    cornerRadiusPx = size.height / 2f,
+                    progress = iconOvalGlint.value,
+                    warm = winterState.thermalProfile == WinterThermalProfile.WARM_HEARTH,
+                    isDark = isDark,
+                    clipPathCache = glintPathCache,
+                )
+            }
         }
     }
 
@@ -883,14 +1029,19 @@ object HomeScreen : Screen() {
      * Общее «стекло» Aurora-навигации: тень + clip + haze-blur + rim-light.
      * Одинаково для нижнего бара и бокового рейла, отличается только формой.
      */
+    @Composable
     private fun Modifier.auroraGlassNav(
         colors: AuroraColors,
         shape: Shape,
         hazeState: HazeState?,
+        orientation: Orientation = Orientation.Horizontal,
+        suppressWinterFrost: Boolean = false,
     ): Modifier = auroraGlassBar(
         colors = colors,
         shape = shape,
         hazeState = hazeState,
+        orientation = orientation,
+        suppressWinterFrost = suppressWinterFrost,
     )
 
     @Composable
@@ -898,6 +1049,7 @@ object HomeScreen : Screen() {
         tabs: List<eu.kanade.presentation.util.Tab>,
         hazeState: HazeState?,
         circuitDecoration: Boolean,
+        suppressWinterFrost: Boolean = false,
     ) {
         val auroraColors = AuroraTheme.colorsForCurrentTheme()
         val railShape = RoundedCornerShape(28.dp)
@@ -907,7 +1059,13 @@ object HomeScreen : Screen() {
         val baseModifier = Modifier
             .windowInsetsPadding(NavigationRailDefaults.windowInsets)
             .padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp)
-        val glassModifier = baseModifier.auroraGlassNav(auroraColors, railShape, hazeState)
+        val glassModifier = baseModifier.auroraGlassNav(
+            colors = auroraColors,
+            shape = railShape,
+            hazeState = hazeState,
+            orientation = Orientation.Vertical,
+            suppressWinterFrost = suppressWinterFrost || celestialRail,
+        )
         val celestialModifier = if (celestialRail) {
             glassModifier.auroraCelestialRail(
                 accent = auroraColors.accent,

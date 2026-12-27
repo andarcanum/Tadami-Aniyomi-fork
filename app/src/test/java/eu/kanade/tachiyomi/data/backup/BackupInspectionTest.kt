@@ -4,8 +4,11 @@ import eu.kanade.tachiyomi.data.backup.create.BackupOptions
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupAnime
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupCustomButtons
+import eu.kanade.tachiyomi.data.backup.models.BackupDiscoveryHidden
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
+import eu.kanade.tachiyomi.data.backup.models.BackupReelsFavorite
 import eu.kanade.tachiyomi.data.backup.restore.RestoreOptions
 import org.junit.Test
 import kotlin.test.assertEquals
@@ -97,6 +100,53 @@ class BackupInspectionTest {
         )
 
         assertEquals(options, RestoreOptions.fromBooleanArray(options.asBooleanArray()))
+    }
+
+    @Test
+    fun `backup with only discovery data is not empty`() {
+        val backup = Backup(
+            backupDiscoveryHidden = listOf(BackupDiscoveryHidden(mediaType = "MANGA", cleanTitle = "title")),
+        )
+
+        val inspection = BackupInspection.of(backup, BackupOrigin.TADAMI)
+
+        assertFalse(inspection.isEmpty)
+        assertTrue(inspection.hasDiscoveryData)
+    }
+
+    @Test
+    fun `backup with only reels favorites is not empty`() {
+        val backup = Backup(
+            backupReelsFavorites = listOf(
+                BackupReelsFavorite(videoId = "v", sourceId = 1, videoUrl = "u", posterUrl = "p"),
+            ),
+        )
+
+        val inspection = BackupInspection.of(backup, BackupOrigin.TADAMI)
+
+        assertFalse(inspection.isEmpty)
+        assertTrue(inspection.hasReelsData)
+    }
+
+    @Test
+    fun `backup with only custom buttons is not empty`() {
+        val backup = Backup(
+            backupCustomButton = listOf(
+                BackupCustomButtons(
+                    name = "btn",
+                    isFavorite = false,
+                    sortIndex = 0,
+                    content = "content",
+                    longPressContent = "long",
+                    onStartup = "startup",
+                ),
+            ),
+        )
+
+        val inspection = BackupInspection.of(backup, BackupOrigin.TADAMI)
+
+        assertFalse(inspection.isEmpty)
+        assertTrue(inspection.hasCustomButtons)
     }
 
     private fun sampleManga(title: String): BackupManga {

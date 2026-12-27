@@ -44,6 +44,24 @@ ON CONFLICT(date) DO UPDATE SET
     duration_ms = :duration_ms,
     last_updated = :last_updated;
 
+mergeActivity:
+INSERT INTO activity_log(
+    date, level, type, chapters_read, episodes_watched,
+    app_opens, achievements_unlocked, duration_ms, last_updated
+) VALUES (
+    :date, :level, :type, :chapters_read, :episodes_watched,
+    :app_opens, :achievements_unlocked, :duration_ms, :last_updated
+)
+ON CONFLICT(date) DO UPDATE SET
+    level = MAX(level, :level),
+    type = MAX(type, :type),
+    chapters_read = MAX(chapters_read, :chapters_read),
+    episodes_watched = MAX(episodes_watched, :episodes_watched),
+    app_opens = MAX(app_opens, :app_opens),
+    achievements_unlocked = MAX(achievements_unlocked, :achievements_unlocked),
+    duration_ms = MAX(duration_ms, :duration_ms),
+    last_updated = MAX(last_updated, :last_updated);
+
 -- Increment-style updates for real-time tracking
 incrementChapters:
 INSERT INTO activity_log(date, level, type, chapters_read, last_updated)

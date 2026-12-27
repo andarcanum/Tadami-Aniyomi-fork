@@ -20,10 +20,18 @@ sealed class ApkInstallFailure {
 fun classifyInstallError(message: String?): ApkInstallFailure {
     val text = message.orEmpty()
     return when {
-        "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in text -> ApkInstallFailure.SignatureMismatch
+        "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in text ||
+            "STATUS_FAILURE_INCOMPATIBLE" in text -> ApkInstallFailure.SignatureMismatch
         "STATUS_FAILURE_ABORTED" in text ||
             "INSTALL_FAILED_USER_CANCELLED" in text ||
             "INSTALL_CANCELED" in text -> ApkInstallFailure.PackageInstallerAborted
         else -> ApkInstallFailure.Unknown(message)
     }
+}
+
+fun classifyPackageInstallerError(status: Int, message: String?): ApkInstallFailure {
+    if (status == android.content.pm.PackageInstaller.STATUS_FAILURE_INCOMPATIBLE) {
+        return ApkInstallFailure.SignatureMismatch
+    }
+    return classifyInstallError(message)
 }

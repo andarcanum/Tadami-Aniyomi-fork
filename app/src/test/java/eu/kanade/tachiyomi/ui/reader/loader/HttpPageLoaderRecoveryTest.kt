@@ -94,7 +94,7 @@ class HttpPageLoaderRecoveryTest {
         every { source.baseUrl } returns "https://example.org"
         coEvery { source.getImage(any()) } coAnswers {
             val p = firstArg<Page>()
-            if (p.index < 3) {
+            if (p.index < 4) {
                 blocker.await()
             }
             createResponse(p.imageUrl!!)
@@ -110,7 +110,7 @@ class HttpPageLoaderRecoveryTest {
         val chapter = ReaderChapter(
             Chapter.create().copy(id = 10L, mangaId = 1L, url = "https://example.org/ch-10"),
         )
-        // Use 12 pages so target page 10 lies outside the preload window of busy pages 0..2.
+        // Use 12 pages so target page 10 lies outside the preload window of busy pages 0..3.
         val pages = (0..11).map { idx ->
             ReaderPage(idx, "https://example.org/p$idx", "https://example.org/img-$idx.png").also {
                 it.chapter = chapter
@@ -127,10 +127,10 @@ class HttpPageLoaderRecoveryTest {
         )
 
         try {
-            // Occupy all 3 worker slots with pages 0..2 so page 10 stays queued in the priority queue.
-            val busyJobs = (0..2).map { i -> launch { loader.loadPage(pages[i]) } }
+            // Occupy all 4 worker slots with pages 0..3 so page 10 stays queued in the priority queue.
+            val busyJobs = (0..3).map { i -> launch { loader.loadPage(pages[i]) } }
             withTimeout(5_000L) {
-                (0..2).forEach { i ->
+                (0..3).forEach { i ->
                     pages[i].statusFlow.first { it == Page.State.DOWNLOAD_IMAGE }
                 }
             }
@@ -258,7 +258,7 @@ class HttpPageLoaderRecoveryTest {
         every { source.baseUrl } returns "https://example.org"
         coEvery { source.getImage(any()) } coAnswers {
             val p = firstArg<Page>()
-            if (p.index < 3) {
+            if (p.index < 4) {
                 awaitCancellation()
             }
             createResponse(p.imageUrl!!)
@@ -293,14 +293,14 @@ class HttpPageLoaderRecoveryTest {
         )
 
         try {
-            // Stall all 3 workers simultaneously and verify every worker recovers after timeout.
-            val stuckJobs = (0..2).map { i -> launch { loader.loadPage(pages[i]) } }
+            // Stall all 4 workers simultaneously and verify every worker recovers after timeout.
+            val stuckJobs = (0..3).map { i -> launch { loader.loadPage(pages[i]) } }
             withTimeout(5_000L) {
-                (0..2).forEach { i ->
+                (0..3).forEach { i ->
                     pages[i].statusFlow.first { it == Page.State.ERROR }
                 }
             }
-            (0..2).forEach { i -> pages[i].status shouldBe Page.State.ERROR }
+            (0..3).forEach { i -> pages[i].status shouldBe Page.State.ERROR }
 
             val healthyJob = launch { loader.loadPage(pages[10]) }
             withTimeout(5_000L) {
@@ -481,4 +481,173 @@ class HttpPageLoaderRecoveryTest {
                 loader.recycle()
             }
         }
+
+    @Test
+    fun `loadPage immediately after ERROR never strands page in QUEUE`(): Unit = runBlocking {
+        val attempts = AtomicInteger(0)
+        val source = mockk<HttpSource>()
+        every { source.baseUrl } returns "https://example.org"
+        coEvery { source.getImage(any()) } answers {
+            val attempt = attempts.incrementAndGet()
+            if (attempt == 1) {
+                throw IOException("Simulated transient TLS reset")
+            }
+            createResponse(firstArg<Page>().imageUrl!!)
+        }
+
+        val chapterCache = mockk<ChapterCache>()
+        every { chapterCache.isImageInCache(any()) } returns false
+        every { chapterCache.removeImageFromCache(any()) } returns false
+        justRun { chapterCache.putImageToCache(any(), any()) }
+        every { chapterCache.openImageStream(any()) } answers { ByteArrayInputStream(ByteArray(16)) }
+        justRun { chapterCache.putPageListToCache(any(), any()) }
+
+        val chapter = ReaderChapter(
+            Chapter.create().copy(id = 16L, mangaId = 1L, url = "https://example.org/ch-16"),
+        )
+        val page = ReaderPage(0, "https://example.org/p0", "https://example.org/flaky.png").apply {
+            this.chapter = chapter
+        }
+        chapter.state = ReaderChapter.State.Loaded(listOf(page))
+
+        val loader = HttpPageLoader(
+            chapter = chapter,
+            source = source,
+            chapterCache = chapterCache,
+            sourcePreferences = createSourcePreferences(),
+            readerPreferences = createReaderPreferences(),
+        )
+
+        try {
+            val firstLoad = launch(Dispatchers.IO) { loader.loadPage(page) }
+            withTimeout(5_000L) {
+                page.statusFlow.first { it == Page.State.ERROR }
+            }
+            // Immediately subscribe again right as ERROR is published (the historical dequeued race window).
+            val secondLoad = launch(Dispatchers.IO) { loader.loadPage(page) }
+            withTimeout(5_000L) {
+                page.statusFlow.first { it == Page.State.READY }
+            }
+            page.status shouldBe Page.State.READY
+            attempts.get() shouldBe 2
+            firstLoad.cancel()
+            secondLoad.cancel()
+        } finally {
+            loader.recycle()
+        }
+    }
+
+    @Test
+    fun `priority upgrade preserves preload subscriber when promoted load is cancelled`(): Unit = runBlocking {
+        val blocker = CompletableDeferred<Unit>()
+        val source = mockk<HttpSource>()
+        every { source.baseUrl } returns "https://example.org"
+        coEvery { source.getImage(any()) } coAnswers {
+            val p = firstArg<Page>()
+            if (p.index < 4) {
+                blocker.await()
+            }
+            createResponse(p.imageUrl!!)
+        }
+
+        val chapterCache = mockk<ChapterCache>()
+        every { chapterCache.isImageInCache(any()) } returns false
+        every { chapterCache.removeImageFromCache(any()) } returns false
+        justRun { chapterCache.putImageToCache(any(), any()) }
+        every { chapterCache.openImageStream(any()) } answers { ByteArrayInputStream(ByteArray(16)) }
+        justRun { chapterCache.putPageListToCache(any(), any()) }
+
+        val chapter = ReaderChapter(
+            Chapter.create().copy(id = 17L, mangaId = 1L, url = "https://example.org/ch-17"),
+        )
+        val pages = (0..11).map { idx ->
+            ReaderPage(idx, "https://example.org/p$idx", "https://example.org/img-$idx.png").apply {
+                this.chapter = chapter
+            }
+        }
+        chapter.state = ReaderChapter.State.Loaded(pages)
+
+        val loader = HttpPageLoader(
+            chapter = chapter,
+            source = source,
+            chapterCache = chapterCache,
+            sourcePreferences = createSourcePreferences(),
+            readerPreferences = createReaderPreferences(),
+        )
+
+        try {
+            // Occupy all 4 workers so pages 9 and 10 stay in the priority queue.
+            val busyJobs = (0..3).map { i -> launch { loader.loadPage(pages[i]) } }
+            withTimeout(5_000L) {
+                (0..3).forEach { i ->
+                    pages[i].statusFlow.first { it == Page.State.DOWNLOAD_IMAGE }
+                }
+            }
+
+            // Page 9 preloads page 10 at priority 0.
+            val neighborPreload = launch { loader.loadPage(pages[9]) }
+            kotlinx.coroutines.delay(50L)
+
+            // Page 10 itself binds and upgrades priority 0 -> 1, then gets recycled/cancelled.
+            val promotedLoad = launch { loader.loadPage(pages[10]) }
+            kotlinx.coroutines.delay(50L)
+            promotedLoad.cancel()
+            kotlinx.coroutines.delay(50L)
+
+            // Neighbor (page 9) is still active, so page 10 must stay queued and finish READY.
+            blocker.complete(Unit)
+            withTimeout(5_000L) {
+                pages[10].statusFlow.first { it == Page.State.READY }
+            }
+            pages[10].status shouldBe Page.State.READY
+
+            neighborPreload.cancel()
+            busyJobs.forEach { it.cancel() }
+        } finally {
+            blocker.complete(Unit)
+            loader.recycle()
+        }
+    }
+
+    @Test
+    fun `loadPage recovers page stranded in DOWNLOAD_IMAGE without active worker`(): Unit = runBlocking {
+        val source = mockk<HttpSource>()
+        every { source.baseUrl } returns "https://example.org"
+        coEvery { source.getImage(any()) } answers { createResponse(firstArg<Page>().imageUrl!!) }
+
+        val chapterCache = mockk<ChapterCache>()
+        every { chapterCache.isImageInCache(any()) } returns false
+        every { chapterCache.removeImageFromCache(any()) } returns false
+        justRun { chapterCache.putImageToCache(any(), any()) }
+        every { chapterCache.openImageStream(any()) } answers { ByteArrayInputStream(ByteArray(16)) }
+        justRun { chapterCache.putPageListToCache(any(), any()) }
+
+        val chapter = ReaderChapter(
+            Chapter.create().copy(id = 18L, mangaId = 1L, url = "https://example.org/ch-18"),
+        )
+        val strandedPage = ReaderPage(0, "https://example.org/p0", "https://example.org/stranded.png").apply {
+            this.chapter = chapter
+            status = Page.State.DOWNLOAD_IMAGE
+        }
+        chapter.state = ReaderChapter.State.Loaded(listOf(strandedPage))
+
+        val loader = HttpPageLoader(
+            chapter = chapter,
+            source = source,
+            chapterCache = chapterCache,
+            sourcePreferences = createSourcePreferences(),
+            readerPreferences = createReaderPreferences(),
+        )
+
+        try {
+            val loadJob = launch(Dispatchers.IO) { loader.loadPage(strandedPage) }
+            withTimeout(5_000L) {
+                strandedPage.statusFlow.first { it == Page.State.READY }
+            }
+            strandedPage.status shouldBe Page.State.READY
+            loadJob.cancel()
+        } finally {
+            loader.recycle()
+        }
+    }
 }

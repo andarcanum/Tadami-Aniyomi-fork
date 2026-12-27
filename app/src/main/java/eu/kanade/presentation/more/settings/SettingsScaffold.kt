@@ -85,6 +85,8 @@ import eu.kanade.presentation.components.AuroraBackground
 import eu.kanade.presentation.theme.AuroraColors
 import eu.kanade.presentation.theme.AuroraTheme
 import eu.kanade.presentation.theme.auroraHeaderIconSurface
+import eu.kanade.presentation.theme.rememberLiveBackdropBlurEnabled
+import eu.kanade.presentation.theme.resolveAuroraHeaderIconTint
 import eu.kanade.presentation.theme.resolveAuroraTopBarScrimColor
 import eu.kanade.tachiyomi.ui.home.LocalHomeHazeState
 import tachiyomi.i18n.MR
@@ -233,7 +235,9 @@ fun SettingsScaffold(
             SettingsUiStyle.Aurora -> {
                 val layoutDirection = LocalLayoutDirection.current
                 val topBarState = rememberTopAppBarState()
+                val liveBlurEnabled = rememberLiveBackdropBlurEnabled()
                 val hazeState = remember { HazeState() }
+                val activeHazeState = hazeState.takeIf { liveBlurEnabled }
                 val topBarScrollBehavior = if (showTopBar) {
                     rememberAuroraQuickReturnTopBarScrollBehavior(
                         state = topBarState,
@@ -250,7 +254,7 @@ fun SettingsScaffold(
                         if (showTopBar) {
                             AuroraSettingsTopBarChrome(
                                 scrollBehavior = scrollBehavior,
-                                hazeState = hazeState,
+                                hazeState = activeHazeState,
                             ) {
                                 AuroraTopBarLayout(
                                     title = title,
@@ -264,7 +268,7 @@ fun SettingsScaffold(
                 ) { contentPadding ->
                     SettingsAuroraBackground(
                         modifier = Modifier.fillMaxSize(),
-                        hazeState = hazeState,
+                        hazeState = activeHazeState,
                     ) {
                         Box(modifier = Modifier.fillMaxSize()) {
                             content(
@@ -296,6 +300,7 @@ internal fun AuroraSettingsTopBarChrome(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = AuroraTheme.colors
+    val liveBlurEnabled = rememberLiveBackdropBlurEnabled(isEInkMode = colors.isEInk)
     val density = LocalDensity.current
     val statusBarTopPx = WindowInsets.statusBars.getTop(density).coerceAtLeast(0)
     val fadeDistancePx = if (colors.isEInk) 0f else with(density) { AuroraTopBarBackdropFadeDistance.toPx() }
@@ -382,7 +387,7 @@ internal fun AuroraSettingsTopBarChrome(
                 if (backdropVisible) {
                     AuroraSettingsTopBarBackdrop(
                         colors = colors,
-                        hazeState = hazeState,
+                        hazeState = hazeState.takeIf { liveBlurEnabled },
                         backdropProgressState = backdropProgressState,
                         revealFractionState = revealFractionState,
                         expandedFeatherPx = expandedFeatherPx.toFloat(),
@@ -628,7 +633,8 @@ internal fun SettingsAuroraBackground(
     content: @Composable BoxScope.() -> Unit,
 ) {
     val colors = AuroraTheme.colors
-    val sourceModifier = if (hazeState != null && !colors.isEInk) {
+    val liveBlurEnabled = rememberLiveBackdropBlurEnabled(isEInkMode = colors.isEInk)
+    val sourceModifier = if (hazeState != null && liveBlurEnabled) {
         Modifier.hazeSource(hazeState)
     } else {
         Modifier
@@ -710,6 +716,7 @@ internal fun AuroraTopBarIconButton(
     contentDescription: String?,
     modifier: Modifier = Modifier,
     tint: Color = AuroraTheme.colors.textPrimary,
+    isActive: Boolean = false,
     iconRotation: Float = 0f,
     hazeState: HazeState? = LocalHomeHazeState.current,
     scrollProgress: Float = LocalAuroraTopBarScrollProgress.current,
@@ -717,12 +724,18 @@ internal fun AuroraTopBarIconButton(
     val colors = AuroraTheme.colors
     val appHaptics = LocalAppHaptics.current
     val isInteractive = LocalAuroraTopBarInteractive.current
+    val resolvedTint = resolveAuroraHeaderIconTint(
+        colors = colors,
+        isActive = isActive,
+        inactiveTint = tint,
+    )
     Box(
         modifier = modifier
             .auroraHeaderIconSurface(
                 colors = colors,
                 hazeState = hazeState,
                 scrollProgress = scrollProgress,
+                isActive = isActive,
             )
             .size(44.dp)
             .clip(CircleShape)
@@ -740,7 +753,7 @@ internal fun AuroraTopBarIconButton(
         Icon(
             imageVector = icon,
             contentDescription = contentDescription,
-            tint = tint,
+            tint = resolvedTint,
             modifier = Modifier
                 .size(22.dp)
                 .rotate(iconRotation),

@@ -9,6 +9,7 @@ import androidx.core.net.toUri
 import com.tadami.aurora.BuildConfig
 import eu.kanade.tachiyomi.extension.manga.model.MangaExtension
 import eu.kanade.tachiyomi.extension.manga.model.MangaLoadResult
+import eu.kanade.tachiyomi.extension.util.InstalledPackagesCache
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
@@ -45,6 +46,7 @@ internal class MangaExtensionInstallReceiver(private val listener: Listener) : B
      */
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent == null) return
+        InstalledPackagesCache.invalidate()
 
         when (intent.action) {
             Intent.ACTION_PACKAGE_ADDED, ACTION_EXTENSION_ADDED -> {

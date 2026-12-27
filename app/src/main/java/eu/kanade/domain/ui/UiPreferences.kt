@@ -158,6 +158,92 @@ class UiPreferences(
 
     fun specialBackgroundStyle() = preferenceStore.getString("special_background_style", "none")
 
+    fun seasonalWinterEnabled() = preferenceStore.getBoolean("seasonal_winter_enabled", true)
+
+    fun seasonalWinterSnowEnabled() = preferenceStore.getBoolean("seasonal_winter_snow_enabled", true)
+
+    fun winterEnvelopeUnsealedYear() = preferenceStore.getInt("winter_envelope_unsealed_year", 0)
+
+    fun winterOmikujiYearRevealed() = preferenceStore.getInt("winter_omikuji_year_revealed", 0)
+
+    fun winterOmikujiScratchMask() = preferenceStore.getString("winter_omikuji_scratch_mask", "")
+
+    fun winterRelicRingEnabled() = preferenceStore.getBoolean("winter_relic_ring_enabled", true)
+
+    fun winterNovelLampEnabled() = preferenceStore.getBoolean("winter_novel_lamp_enabled", true)
+
+    fun winterHatsuyomiTitle() = preferenceStore.getString("winter_hatsuyomi_title", "")
+
+    fun winterHatsuyomiDate() = preferenceStore.getString("winter_hatsuyomi_date", "")
+
+    fun winterHatsuyomiEpochDay() = preferenceStore.getLong("winter_hatsuyomi_epoch_day", 0L)
+
+    fun winterHatsuyomiYear() = preferenceStore.getInt("winter_hatsuyomi_year", 0)
+
+    fun winterPinnedEditionSeed() = preferenceStore.getInt("winter_pinned_edition_seed", 0)
+
+    fun winterOwnedRelics() = preferenceStore.getString("winter_owned_relics", "")
+
+    fun winterPreviousAppTheme() = preferenceStore.getString("winter_previous_app_theme", "")
+
+    fun winterPreviousThemeMode() = preferenceStore.getString("winter_previous_theme_mode", "")
+
+    fun winterPreviousAmoled() = preferenceStore.getBoolean("winter_previous_amoled", false)
+
+    fun winterPreviousNovelTexture() = preferenceStore.getString("winter_previous_novel_texture", "")
+
+    fun winterTrustedUtcMs() = preferenceStore.getLong("winter_trusted_utc_ms", 0L)
+
+    fun winterTrustedElapsedMs() = preferenceStore.getLong("winter_trusted_elapsed_ms", 0L)
+
+    fun winterTrustedBootCount() = preferenceStore.getInt("winter_trusted_boot_count", -1)
+
+    fun winterLastTrustedDateEpochDay() = preferenceStore.getLong("winter_last_trusted_date_epoch_day", 0L)
+
+    // Debug lab overrides. AUTO means "use real data"; values are parsed by WinterSeasonPolicy.
+    fun winterDebugActOverride() = preferenceStore.getString("winter_debug_act_override", "AUTO")
+
+    fun winterDebugProfileOverride() = preferenceStore.getString("winter_debug_profile_override", "AUTO")
+
+    fun winterDebugEditionOverride() = preferenceStore.getString("winter_debug_edition_override", "AUTO")
+
+    fun winterDebugRarityOverride() = preferenceStore.getString("winter_debug_rarity_override", "AUTO")
+
+    // Winter Edition I secret expansion preferences (permanent once unlocked)
+    fun winterFrostPeekUnlocked() = preferenceStore.getBoolean("winter_frost_peek_unlocked", false)
+
+    fun winterSecretChimeUnlocked() = preferenceStore.getBoolean("winter_secret_chime_unlocked", false)
+
+    fun winterSecretChimeTimbre() = preferenceStore.getString("winter_secret_chime_timbre", "crystal")
+
+    fun winterAuroraSkyUnlocked() = preferenceStore.getBoolean("winter_aurora_sky_unlocked", false)
+
+    fun winterAuroraSkyEnabled() = preferenceStore.getBoolean("winter_aurora_sky_enabled", false)
+
+    fun winterKotatsuPresetUnlocked() = preferenceStore.getBoolean("winter_kotatsu_preset_unlocked", false)
+
+    fun winterTriptychMangaTitle() = preferenceStore.getString("winter_triptych_manga_title", "")
+
+    fun winterTriptychAnimeTitle() = preferenceStore.getString("winter_triptych_anime_title", "")
+
+    fun winterTriptychNovelTitle() = preferenceStore.getString("winter_triptych_novel_title", "")
+
+    fun winterTriptychYear() = preferenceStore.getInt("winter_triptych_year", 0)
+
+    fun winterTriptychRingUnlocked() = preferenceStore.getBoolean("winter_triptych_ring_unlocked", false)
+
+    fun winterTriptychRingEquipped() = preferenceStore.getBoolean("winter_triptych_ring_equipped", false)
+
+    fun winterHearthPreserved() = preferenceStore.getBoolean("winter_hearth_preserved", false)
+
+    fun winterLauncherIconEnabled() = preferenceStore.getBoolean("winter_launcher_icon_enabled", false)
+
+    fun winterRewindReadyYear() = preferenceStore.getInt("winter_rewind_ready_year", 0)
+
+    fun winterRewindSeenYear() = preferenceStore.getInt("winter_rewind_seen_year", 0)
+
+    fun winterRewindBannerDismissedYear() = preferenceStore.getInt("winter_rewind_banner_dismissed_year", 0)
+
     fun eInkProfile() = preferenceStore.getEnum("e_ink_profile", EInkProfile.OFF)
 
     fun eInkThemeMode() = preferenceStore.getEnum("e_ink_theme_mode", EInkThemeMode.SYSTEM)

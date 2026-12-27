@@ -30,6 +30,7 @@ import eu.kanade.domain.tutorial.model.TutorialMode
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.UserProfilePreferences
 import eu.kanade.domain.ui.model.AnimeMetadataSource
+import eu.kanade.domain.ui.model.AppTheme
 import eu.kanade.domain.ui.model.AuroraTitleHeroCtaMode
 import eu.kanade.domain.ui.model.BottomNavAppearance
 import eu.kanade.domain.ui.model.EInkProfile
@@ -55,6 +56,12 @@ import eu.kanade.presentation.reader.novel.NovelReaderFontSource
 import eu.kanade.presentation.reader.novel.buildNovelReaderFontCatalog
 import eu.kanade.presentation.reader.novel.importNovelReaderCustomFont
 import eu.kanade.presentation.reader.novel.removeNovelReaderCustomFont
+import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
+import eu.kanade.presentation.seasonal.winter.WinterAct
+import eu.kanade.presentation.seasonal.winter.WinterEventPhase
+import eu.kanade.presentation.seasonal.winter.WinterNengajoDialogHost
+import eu.kanade.presentation.seasonal.winter.WinterRelicKey
+import eu.kanade.presentation.seasonal.winter.addOwnedWinterRelics
 import eu.kanade.presentation.theme.rememberAppFontFamily
 import eu.kanade.presentation.tutorial.CoachTipRegistry
 import eu.kanade.tachiyomi.animesource.AnimeFeedSource
@@ -124,6 +131,14 @@ object SettingsAppearanceScreen : SearchableSettings {
         val eInkProfilePref = uiPreferences.eInkProfile()
         val eInkProfile by eInkProfilePref.collectAsState()
 
+        val winterState = LocalWinterSeasonState.current
+        var showWinterDialog by remember { mutableStateOf(false) }
+
+        WinterNengajoDialogHost(
+            visible = showWinterDialog,
+            onDismiss = { showWinterDialog = false },
+        )
+
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_category_theme),
             preferenceItems = buildList<Preference.PreferenceItem<out Any>> {
@@ -145,6 +160,11 @@ object SettingsAppearanceScreen : SearchableSettings {
                                 amoled = amoled,
                                 onItemClick = {
                                     appThemePref.set(it)
+                                    if (it == AppTheme.WINTER_HEARTH &&
+                                        winterState.eventPhase == WinterEventPhase.IN_SEASON
+                                    ) {
+                                        addOwnedWinterRelics(uiPreferences, WinterRelicKey.THEME)
+                                    }
                                     // Track theme change for achievement
                                     val achievementHandler = Injekt.get<AchievementHandler>()
                                     achievementHandler.trackFeatureUsed(AchievementEvent.Feature.THEME_CHANGE)
@@ -153,6 +173,63 @@ object SettingsAppearanceScreen : SearchableSettings {
                         }
                     },
                 )
+                if (winterState.act != WinterAct.OFF) {
+                    add(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = uiPreferences.seasonalWinterEnabled(),
+                            title = stringResource(AYMR.strings.pref_seasonal_winter_title),
+                            subtitle = stringResource(AYMR.strings.pref_seasonal_winter_summary),
+                        ),
+                    )
+                    if (winterState.seasonalEnabled) {
+                        val snowSummary = if (winterState.snowEnabled) {
+                            when (winterState.snowPauseReason) {
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.EINK ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_summary_eink)
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.POWER_SAVE ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_summary_power_save)
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.LOW_BATTERY ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_summary_low_battery)
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.REDUCED_MOTION ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_summary_reduced_motion)
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.SPECIAL_BACKGROUND ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_summary_petal_storm)
+                                eu.kanade.presentation.seasonal.winter.WinterSnowPauseReason.NONE ->
+                                    stringResource(AYMR.strings.pref_seasonal_winter_snow_summary)
+                            }
+                        } else {
+                            stringResource(AYMR.strings.pref_seasonal_winter_snow_summary)
+                        }
+                        add(
+                            Preference.PreferenceItem.SwitchPreference(
+                                preference = uiPreferences.seasonalWinterSnowEnabled(),
+                                title = stringResource(AYMR.strings.pref_seasonal_winter_snow_title),
+                                subtitle = snowSummary,
+                            ),
+                        )
+                        val isAct1Winter = eu.kanade.presentation.seasonal.winter.isWinterAct1View(winterState)
+                        val isRussianWinter = eu.kanade.presentation.seasonal.winter.isWinterRussianLocale()
+                        add(
+                            Preference.PreferenceItem.TextPreference(
+                                title = if (isAct1Winter) {
+                                    if (isRussianWinter) "Зимний очаг · до 1 января" else "Winter Hearth · until Jan 1"
+                                } else {
+                                    stringResource(AYMR.strings.pref_seasonal_winter_open_title)
+                                },
+                                subtitle = if (isAct1Winter) {
+                                    if (isRussianWinter) {
+                                        "Открыть обратный отсчёт и тему сезона"
+                                    } else {
+                                        "Open countdown and seasonal theme"
+                                    }
+                                } else {
+                                    stringResource(AYMR.strings.pref_seasonal_winter_open_summary)
+                                },
+                                onClick = { showWinterDialog = true },
+                            ),
+                        )
+                    }
+                }
                 add(
                     Preference.PreferenceItem.SwitchPreference(
                         preference = amoledPref,

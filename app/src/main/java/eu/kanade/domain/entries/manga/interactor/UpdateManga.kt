@@ -114,8 +114,13 @@ class UpdateManga(
             current = localManga.rating,
             incoming = incomingRating,
         )
+        val rawRatingText = remoteManga.rating?.let { "${it.score}/${it.votes}" }
         debugLog(
-            "awaitUpdateFromSource: sourceManga title=${remoteManga.safeTitle().previewForLog()} rawRating=${remoteManga.rating} incomingRating=${incomingRating.previewFloat()} mergedRating=${mergedRating.previewFloat()} desc=${remoteManga.description.previewForLog()}",
+            "awaitUpdateFromSource: sourceManga title=${remoteManga.safeTitle().previewForLog()} " +
+                "rawRating=$rawRatingText " +
+                "incomingRating=${incomingRating.previewFloat()} " +
+                "mergedRating=${mergedRating.previewFloat()} " +
+                "desc=${remoteManga.description.previewForLog()}",
         )
 
         return mangaRepository.updateManga(

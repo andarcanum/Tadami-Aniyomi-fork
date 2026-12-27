@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.reels
 
 import eu.kanade.domain.source.service.SourcePreferences
+import eu.kanade.tachiyomi.animesource.AnimeAlbumSearchOrderSource
 import eu.kanade.tachiyomi.animesource.AnimeAlbumSearchSource
 import eu.kanade.tachiyomi.animesource.AnimeCatalogueSource
 import eu.kanade.tachiyomi.animesource.AnimeCategorizedSearchSource
@@ -23,6 +24,7 @@ import eu.kanade.tachiyomi.animesource.AnimeFeedVideoResolverSource
 import eu.kanade.tachiyomi.animesource.AnimeFeedWebLoginSource
 import eu.kanade.tachiyomi.animesource.AnimeReelsFeedbackSource
 import eu.kanade.tachiyomi.animesource.AnimeSource
+import eu.kanade.tachiyomi.animesource.model.AlbumSearchOrder
 import eu.kanade.tachiyomi.animesource.model.AnimeFilter
 import eu.kanade.tachiyomi.animesource.model.AnimeFilterList
 import eu.kanade.tachiyomi.animesource.model.ContentPreferenceOption
@@ -2275,12 +2277,40 @@ class ReelsFeedScreenModelTest {
         testDispatcher.scheduler.advanceUntilIdle()
 
         screenModel.setSleepTimer(ReelsFeedScreenModel.SleepTimerOption.M15)
-        screenModel.state.value.sleepTimerRemainingSec shouldBe 900
+        screenModel.state.value.sleepTimerActive shouldBe true
+        screenModel.sleepTimerRemainingSec.value shouldBe 900
 
         testDispatcher.scheduler.advanceTimeBy(901_000)
-        screenModel.state.value.sleepTimerRemainingSec shouldBe 0
+        screenModel.sleepTimerRemainingSec.value shouldBe 0
+        screenModel.state.value.sleepTimerActive shouldBe false
         screenModel.state.value.isPlaying shouldBe false
         screenModel.state.value.userPaused shouldBe true
+    }
+
+    @Test
+    fun `toggleSingleTapToPause updates state and persists preference`() = runTest(testDispatcher) {
+        val preferences = SourcePreferences(MapPreferenceStore())
+        val source = RecordingFeedSource(9103L) { FeedPage(listOf(videoItem("st-tap")), hasNextPage = false) }
+        val screenModel = buildModel(
+            sourceId = 9103L,
+            manager = sourceManagerOf(source),
+            preferences = preferences,
+        )
+        try {
+            testDispatcher.scheduler.advanceUntilIdle()
+            screenModel.state.value.singleTapToPause shouldBe false
+            preferences.reelsSingleTapToPause().get() shouldBe false
+
+            screenModel.toggleSingleTapToPause()
+            screenModel.state.value.singleTapToPause shouldBe true
+            preferences.reelsSingleTapToPause().get() shouldBe true
+
+            screenModel.setSingleTapToPause(false)
+            screenModel.state.value.singleTapToPause shouldBe false
+            preferences.reelsSingleTapToPause().get() shouldBe false
+        } finally {
+            screenModel.onDispose()
+        }
     }
 
     @Test
@@ -3782,6 +3812,96 @@ class ReelsFeedScreenModelTest {
         source.importedSessions.shouldHaveSize(2)
     }
 
+    @Test
+    fun `cookie-only checkpoint web login closes immediately on first verified import`() = runTest(testDispatcher) {
+        val source = object : FakeWebLoginSource(2102) {
+            override fun ownAuthorizeUrl(): String = "https://example.invalid/?code=nonce&state=own"
+            override fun isOwnLoginRedirect(url: String): Boolean =
+                url == "https://example.invalid/?code=nonce&state=own"
+        }
+        val model = buildModel(sourceId = 2102, manager = sourceManagerOf(source))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.openLoginFlow()
+        model.state.value.isWebLoginDialogOpen shouldBe true
+
+        // Tapping Done before CAPTCHA succeeds shows the hint without entering a dead stage-2 loop.
+        source.importResult = false
+        model.tryImportWebSessionStage2(
+            listOf(WebLoginCookie("https://example.invalid", "checkpoint", "pending")),
+            emptyMap(),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        model.state.value.isWebLoginDialogOpen shouldBe true
+        model.state.value.webLoginHint shouldBe true
+        model.state.value.webLoginStage2Attempt shouldBe 0
+
+        // Once CAPTCHA verifies, the first import closes the dialog immediately.
+        source.importResult = true
+        model.tryImportWebSession(
+            listOf(WebLoginCookie("https://example.invalid", "checkpoint", "valid")),
+            emptyMap(),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        model.state.value.isWebLoginDialogOpen shouldBe false
+        model.state.value.webLoginPendingClose shouldBe false
+        model.state.value.webLoginStage2Attempt shouldBe 0
+        model.state.value.loggedInAccount shouldBe "web@example.invalid"
+        source.importedSessions.shouldHaveSize(2)
+    }
+
+    @Test
+    fun `failed stage-2 redirect resets stage-2 state so manual Done stays usable`() = runTest(testDispatcher) {
+        val source = FakeWebLoginSource(2103)
+        val model = buildModel(sourceId = 2103, manager = sourceManagerOf(source))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.openLoginFlow()
+        model.tryImportWebSession(
+            listOf(WebLoginCookie("https://example.invalid", "sid", "1")),
+            mapOf("kinde" to """{"access_token":"t"}"""),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        model.state.value.webLoginStage2Attempt shouldBe 1
+        model.state.value.webLoginPendingClose shouldBe true
+
+        source.importResult = false
+        model.tryImportWebRedirect(
+            "https://example.invalid/callback?code=bad&state=own",
+            listOf(WebLoginCookie("https://example.invalid", "sid", "1")),
+        )
+        testDispatcher.scheduler.advanceUntilIdle()
+        model.state.value.isWebLoginDialogOpen shouldBe true
+        model.state.value.webLoginHint shouldBe true
+        model.state.value.webLoginStage2Attempt shouldBe 0
+        model.state.value.webLoginPendingClose shouldBe false
+    }
+
+    @Test
+    fun `AuthRequired feed error clears stale loggedInAccount and flags errorRequiresAuth`() = runTest(testDispatcher) {
+        var sessionValid = true
+        val source = object : FakeWebLoginSource(2104), AnimeFeedErrorClassifierSource {
+            init {
+                storedEmail = "Сессия сайта"
+            }
+
+            override fun isLoggedIn(): Boolean = sessionValid && storedEmail != null
+
+            override suspend fun getFeed(page: Int, cursor: String?, filters: AnimeFilterList): FeedPage {
+                sessionValid = false
+                throw java.io.IOException("Checkpoint required")
+            }
+
+            override fun classifyFeedError(error: Throwable): FeedError = FeedError.AuthRequired
+        }
+        val model = buildModel(sourceId = 2104, manager = sourceManagerOf(source))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.state.value.loggedInAccount shouldBe null
+        model.state.value.errorRequiresAuth shouldBe true
+        model.state.value.error shouldBe "Checkpoint required"
+    }
+
     // ---- Contract v20: content preferences ----
 
     private class FakePreferencesSource(
@@ -4148,6 +4268,70 @@ class ReelsFeedScreenModelTest {
         model.state.value.albumSearchResults.map { it.id } shouldBe listOf("alb-1", "alb-2")
         model.state.value.albumSearchCanLoadMore shouldBe false
         source.albumRequests shouldBe listOf(1 to null, 2 to "c1")
+    }
+
+    @Test
+    fun `order-capable album search source exposes orders and reloads when order changes`() = runTest(testDispatcher) {
+        val requests = mutableListOf<Pair<String, String?>>()
+        val source = object :
+            AnimeFeedSource,
+            AnimeAlbumSearchSource,
+            AnimeAlbumSearchOrderSource,
+            AnimeFeedBrowseSource {
+            override val id: Long = 9209L
+            override val name: String = "Ordered Album Search"
+            override val lang: String = "all"
+
+            override suspend fun getFeed(page: Int, cursor: String?, filters: AnimeFilterList): FeedPage =
+                FeedPage(emptyList(), false)
+
+            override suspend fun getBrowseCategories(page: Int, cursor: String?): FeedCategoryPage =
+                FeedCategoryPage(emptyList(), hasNextPage = false)
+
+            override suspend fun getCategoryFeed(categoryId: String, page: Int, cursor: String?): FeedPage =
+                FeedPage(emptyList(), hasNextPage = false)
+
+            override fun albumSearchOrders(): List<AlbumSearchOrder> = listOf(
+                AlbumSearchOrder(id = "hot", label = "Hot"),
+                AlbumSearchOrder(id = "new", label = "New"),
+            )
+
+            override suspend fun searchAlbums(query: String, page: Int, cursor: String?): FeedCategoryPage =
+                searchAlbumsWithOrder(query, page, cursor, null)
+
+            override suspend fun searchAlbumsWithOrder(
+                query: String,
+                page: Int,
+                cursor: String?,
+                orderId: String?,
+            ): FeedCategoryPage {
+                requests += query to orderId
+                val id = if (orderId == "new") "new-alb" else "hot-alb"
+                return FeedCategoryPage(
+                    categories = listOf(FeedCategory(id = id, name = id)),
+                    hasNextPage = false,
+                )
+            }
+        }
+
+        val model = buildModel(sourceId = 9209L, manager = sourceManagerOf(source))
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.state.value.albumSearchOrders.map { it.id } shouldBe listOf("hot", "new")
+        model.state.value.selectedAlbumSearchOrderId shouldBe "hot"
+
+        model.search("summer")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        requests shouldBe listOf("summer" to "hot")
+        model.state.value.albumSearchResults.map { it.id } shouldBe listOf("hot-alb")
+
+        model.selectAlbumSearchOrder("new")
+        testDispatcher.scheduler.advanceUntilIdle()
+
+        model.state.value.selectedAlbumSearchOrderId shouldBe "new"
+        requests shouldBe listOf("summer" to "hot", "summer" to "new")
+        model.state.value.albumSearchResults.map { it.id } shouldBe listOf("new-alb")
     }
 
     private class FakeAlbumSearchSource : AnimeFeedSource, AnimeAlbumSearchSource, AnimeFeedBrowseSource {

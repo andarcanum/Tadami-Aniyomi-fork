@@ -2,17 +2,22 @@ package eu.kanade.presentation.reader.novel
 
 import android.content.Context
 import coil3.SingletonImageLoader
+import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import eu.kanade.tachiyomi.data.coil.NovelReaderRefererImage
 import eu.kanade.tachiyomi.source.novel.NovelPluginImage
-import eu.kanade.tachiyomi.source.novel.NovelPluginImageResolver
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal object NovelChapterImagePrefetcher {
     private val limitedDispatcher by lazy { Dispatchers.IO.limitedParallelism(2) }
+    private val backgroundDispatcher by lazy { Dispatchers.IO.limitedParallelism(1) }
+    internal const val MAX_BACKGROUND_IMAGES = 8
+    internal const val BACKGROUND_PREFETCH_TIMEOUT_MS = 30_000L
 
     suspend fun prefetch(
         context: Context,
@@ -31,34 +36,49 @@ internal object NovelChapterImagePrefetcher {
         }
     }
 
+    suspend fun prefetchBackground(
+        context: Context,
+        imageModels: List<Any>,
+        maxImages: Int = MAX_BACKGROUND_IMAGES,
+        timeoutMillis: Long = BACKGROUND_PREFETCH_TIMEOUT_MS,
+    ) {
+        val limit = maxImages.coerceAtLeast(0)
+        if (limit == 0 || imageModels.isEmpty()) return
+        val models = imageModels.distinct().take(limit)
+        if (models.isEmpty()) return
+
+        withTimeoutOrNull(timeoutMillis) {
+            withContext(backgroundDispatcher) {
+                models.forEach { model ->
+                    prefetchSingleModel(context, model)
+                }
+            }
+        }
+    }
+
     private suspend fun prefetchSingleModel(
         context: Context,
         model: Any,
     ) {
-        runCatching {
-            when (model) {
-                is NovelPluginImage -> {
-                    NovelPluginImageResolver.resolve(model.url)
-                }
-                is NovelReaderRefererImage -> {
-                    val imageLoader = SingletonImageLoader.get(context)
-                    val request = ImageRequest.Builder(context)
-                        .data(model)
-                        .build()
-                    imageLoader.enqueue(request)
-                }
-                is String -> {
-                    if (NovelPluginImage.isSupported(model)) {
-                        NovelPluginImageResolver.resolve(model)
-                    } else {
-                        val imageLoader = SingletonImageLoader.get(context)
-                        val request = ImageRequest.Builder(context)
-                            .data(model)
-                            .build()
-                        imageLoader.enqueue(request)
-                    }
-                }
+        try {
+            val data: Any? = when (model) {
+                is NovelPluginImage -> model
+                is NovelReaderRefererImage -> model
+                is String -> if (NovelPluginImage.isSupported(model)) NovelPluginImage(model) else model
+                else -> null
             }
+            if (data != null) {
+                val imageLoader = SingletonImageLoader.get(context)
+                val request = ImageRequest.Builder(context)
+                    .data(data)
+                    .memoryCachePolicy(CachePolicy.DISABLED)
+                    .build()
+                imageLoader.execute(request)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Best-effort prefetch must not fail the reader composition.
         }
     }
 }

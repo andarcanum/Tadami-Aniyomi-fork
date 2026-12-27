@@ -737,6 +737,7 @@ class NovelJsModuleRegistry(
             NovelJsModule("proseMirrorToHtml.js", proseMirrorToHtmlModule),
             NovelJsModule("fetch.js", fetchModule),
             NovelJsModule("isAbsoluteUrl.js", isAbsoluteUrlModule),
+            NovelJsModule("pluginError.js", pluginErrorModule),
             NovelJsModule("typesConstants.js", typesConstantsModule),
             NovelJsModule("aes.js", aesModule),
             NovelJsModule("utils.js", utilsModule),
@@ -1193,13 +1194,148 @@ class NovelJsModuleRegistry(
         });
     """.trimIndent()
 
+    private val pluginErrorModule = """
+        __defineModule("@libs/pluginError", function(module, exports) {
+          var PluginError = {
+            Captcha: "Captcha error, please open in webview",
+            Cloudflare: "Cloudflare is blocking requests. Try again later.",
+            RateLimited: "Too many requests (429). Please try again later.",
+            NotFound: "Content not found (404), it may have been removed from this source.",
+            NovelNotFound: "Novel not found (404), it may have been removed from this source.",
+            ChapterNotFound: "Chapter not found (404), it may have been removed from this source.",
+            AuthRequired: "Authentication required. Please log in via WebView.",
+            EmptyContent: "No readable content was found.",
+            InvalidResponse: "Invalid response from source.",
+            NetworkError: "Could not reach site, please try to open in webview."
+          };
+          var PLUGIN_ERROR_CODES = Object.keys(PluginError).map(function(k) { return PluginError[k]; });
+          var STATUS_TO_CODE = {
+            401: PluginError.AuthRequired,
+            403: PluginError.Cloudflare,
+            404: PluginError.NotFound,
+            429: PluginError.RateLimited,
+            503: PluginError.Cloudflare
+          };
+          var CHALLENGE_TITLES = [
+            "bot verification",
+            "you are being redirected...",
+            "un instant...",
+            "one moment...",
+            "just a moment...",
+            "redirecting...",
+            "attention required! | cloudflare"
+          ];
+          var APP_STORE_URL_REGEX = /^https?:\/\/(?:play\.google\.com|apps\.apple\.com)(?:[/?#]|$)/i;
+
+          function isAppStoreRedirect(url) {
+            return Boolean(url && APP_STORE_URL_REGEX.test(url));
+          }
+
+          function getHostnameBase(url) {
+            var match = String(url || "").match(/^https?:\/\/([^/?#]+)/i);
+            var host = (match ? match[1] : "").toLowerCase().replace(/^www\./, "");
+            if (!host) return "";
+            var parts = host.split(".");
+            if (parts.length > 1) parts.pop();
+            return parts.join(".");
+          }
+
+          function createPluginError(code, options) {
+            var opts = options || {};
+            var message = opts.message || code;
+            var error = new Error(message);
+            error.name = "PluginError";
+            error.code = code;
+            if (opts.status !== undefined) error.status = opts.status;
+            if (opts.url) error.url = opts.url;
+            return error;
+          }
+
+          function httpError(status, message, url) {
+            var code = STATUS_TO_CODE[status] || PluginError.NetworkError;
+            var fallbackMessage = (code === PluginError.NetworkError && status)
+              ? ("Could not reach site (" + status + "), please try to open in webview.")
+              : code;
+            return createPluginError(code, {
+              status: status,
+              message: message || fallbackMessage,
+              url: url
+            });
+          }
+
+          function checkResponse(response, options) {
+            var opts = options || {};
+            if (response && (response.ok || (opts.search && response.status === 404))) {
+              return response;
+            }
+            var status = response ? response.status : 0;
+            var url = (response && response.url) ? response.url : undefined;
+            if (status === 404 && opts.notFoundCode) {
+              throw createPluginError(opts.notFoundCode, {
+                status: status,
+                message: opts.message,
+                url: url
+              });
+            }
+            throw httpError(status, opts.message, url);
+          }
+
+          function isChallengeHtml(html, requestUrl, responseUrl) {
+            if (isAppStoreRedirect(responseUrl)) return false;
+            if (requestUrl && responseUrl) {
+              var reqHost = getHostnameBase(requestUrl);
+              var resHost = getHostnameBase(responseUrl);
+              if (reqHost && resHost && reqHost !== resHost) return true;
+            }
+            var titleMatch = String(html || "").match(/<title[^>]*>([^<]*)<\/title>/i);
+            var title = titleMatch ? titleMatch[1].trim().toLowerCase() : "";
+            if (!title) return false;
+            return CHALLENGE_TITLES.indexOf(title) !== -1 || /\bcloudflare\b/i.test(title);
+          }
+
+          function assertNoChallenge(html, requestUrl, responseUrl, message) {
+            if (isAppStoreRedirect(responseUrl)) {
+              throw createPluginError(PluginError.InvalidResponse, {
+                message: message || "Site redirected to an app store; content is unavailable on the web.",
+                url: responseUrl
+              });
+            }
+            if (isChallengeHtml(html, requestUrl, responseUrl)) {
+              throw createPluginError(PluginError.Captcha, {
+                status: 403,
+                message: message,
+                url: responseUrl || requestUrl
+              });
+            }
+          }
+
+          function isPluginError(error) {
+            if (!(error instanceof Error)) return false;
+            var code = error.code;
+            return typeof code === "string" && PLUGIN_ERROR_CODES.indexOf(code) !== -1;
+          }
+
+          module.exports = {
+            PluginError: PluginError,
+            createPluginError: createPluginError,
+            httpError: httpError,
+            checkResponse: checkResponse,
+            isChallengeHtml: isChallengeHtml,
+            assertNoChallenge: assertNoChallenge,
+            isPluginError: isPluginError
+          };
+        });
+    """.trimIndent()
+
     private val typesConstantsModule = """
         __defineModule("@/types/constants", function(module, exports) {
           var statusModule = require("@libs/novelStatus");
           var coverModule = require("@libs/defaultCover");
+          var errorModule = require("@libs/pluginError");
           module.exports = {
             NovelStatus: statusModule.NovelStatus,
-            defaultCover: coverModule.defaultCover
+            defaultCover: coverModule.defaultCover,
+            PluginError: errorModule.PluginError
           };
         });
     """.trimIndent()

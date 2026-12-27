@@ -108,6 +108,12 @@ internal class HomeHubScreenModel private constructor(
     @Volatile
     private var originalHeroEpisodeId: Long? = null
 
+    @Volatile
+    private var lastHeroReloadKey: String? = null
+
+    @Volatile
+    private var lastResolvedHeroProgressNumber: Double? = null
+
     private var heroLoadJob: Job? = null
 
     override fun updateCacheUserName(name: String) {
@@ -241,6 +247,31 @@ internal class HomeHubScreenModel private constructor(
 
                 val previousHero = state.value.hero
                 val previousHeroEpisodeId = originalHeroEpisodeId
+                val historyByAnimeId = filteredHistory.associateBy { it.animeId }
+                val heroLibraryEntry = hero?.let { h ->
+                    filteredAnime.firstOrNull { it.anime.id == h.animeId }
+                }
+                val currentHeroReloadKey = hero?.let { h ->
+                    "${h.animeId}:${h.episodeId}:${heroLibraryEntry?.seenCount ?: -1}:${heroLibraryEntry?.inProgressCount ?: -1}"
+                }
+                val shouldReloadHero = hero != null && (
+                    shouldReloadAnimeHomeHeroEpisode(
+                        previousHeroAnimeId = previousHero?.entryId,
+                        previousHeroEpisodeId = previousHeroEpisodeId,
+                        currentHeroAnimeId = hero.animeId,
+                        currentHeroEpisodeId = hero.episodeId,
+                    ) || lastHeroReloadKey != currentHeroReloadKey
+                    )
+                val displayedHeroProgressNumber = when {
+                    hero != null &&
+                        !shouldReloadHero &&
+                        lastHeroReloadKey == currentHeroReloadKey &&
+                        lastResolvedHeroProgressNumber != null -> lastResolvedHeroProgressNumber!!
+                    hero != null &&
+                        hero.animeId == previousHero?.entryId &&
+                        previousHero.progressNumber.isFinite() -> previousHero.progressNumber
+                    else -> hero?.episodeNumber ?: 0.0
+                }
 
                 originalHeroEpisodeId = hero?.episodeId
 
@@ -254,7 +285,7 @@ internal class HomeHubScreenModel private constructor(
                             HomeHubHero(
                                 entryId = h.animeId,
                                 title = h.title,
-                                progressNumber = h.episodeNumber,
+                                progressNumber = displayedHeroProgressNumber,
                                 coverData = h.coverData,
                             )
                         },
@@ -268,6 +299,11 @@ internal class HomeHubScreenModel private constructor(
                             )
                         },
                         recommendations = animeRecommendations.map { a ->
+                            val activeNumber = a.activeEpisodeNumber
+                                ?: historyByAnimeId[a.anime.id]
+                                    ?.takeIf { a.lastSeenEpisodeSeen.not() }
+                                    ?.episodeNumber
+                                    ?.takeIf { it.isFinite() && it >= 0.0 }
                             HomeHubRecommendation(
                                 entryId = a.anime.id,
                                 title = a.anime.title,
@@ -281,6 +317,7 @@ internal class HomeHubScreenModel private constructor(
                                 section = HomeHubSection.Anime,
                                 progressNumerator = a.seenCount,
                                 progressDenominator = a.totalCount,
+                                activeNumber = activeNumber,
                             )
                         },
                         userName = data.name,
@@ -300,17 +337,14 @@ internal class HomeHubScreenModel private constructor(
                     heroLoadJob?.cancel()
                     heroLoadJob = null
                     heroEpisode = null
-                } else if (
-                    shouldReloadAnimeHomeHeroEpisode(
-                        previousHeroAnimeId = previousHero?.entryId,
-                        previousHeroEpisodeId = previousHeroEpisodeId,
-                        currentHeroAnimeId = hero.animeId,
-                        currentHeroEpisodeId = hero.episodeId,
-                    )
-                ) {
+                    lastHeroReloadKey = null
+                    lastResolvedHeroProgressNumber = null
+                } else if (shouldReloadHero) {
                     if (hero.animeId != previousHero?.entryId) {
                         heroEpisode = null
+                        lastResolvedHeroProgressNumber = null
                     }
+                    lastHeroReloadKey = currentHeroReloadKey
                     heroLoadJob?.cancel()
                     heroLoadJob = screenModelScope.launchIO {
                         loadHeroEpisode(hero.animeId, hero.episodeId)
@@ -330,6 +364,18 @@ internal class HomeHubScreenModel private constructor(
         currentCoroutineContext().ensureActive()
         if (state.value.hero?.entryId == animeId) {
             heroEpisode = resolved
+            if (resolved != null) {
+                lastResolvedHeroProgressNumber = resolved.episodeNumber
+                val updated = state.value.hero?.progressNumber != resolved.episodeNumber
+                if (updated) {
+                    mutableState.update { current ->
+                        val h = current.hero ?: return@update current
+                        if (h.entryId != animeId) return@update current
+                        current.copy(hero = h.copy(progressNumber = resolved.episodeNumber))
+                    }
+                    saveCache()
+                }
+            }
         }
     }
 
@@ -379,6 +425,7 @@ internal class HomeHubScreenModel private constructor(
                         favorite = (r.coverData as? AnimeCover)?.isAnimeFavorite ?: false,
                         totalCount = r.progressDenominator,
                         progressCount = r.progressNumerator,
+                        activeNumber = r.activeNumber,
                     )
                 },
                 discovery = currentState.discovery.map { it.toCachedDiscoveryItem() },
@@ -476,6 +523,7 @@ private fun createAnimeInitialState(
                     section = HomeHubSection.Anime,
                     progressNumerator = r.progressNumerator,
                     progressDenominator = r.totalCount,
+                    activeNumber = r.activeNumber,
                 )
             },
             userName = cached.userName,

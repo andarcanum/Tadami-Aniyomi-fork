@@ -280,7 +280,7 @@ class PlayerActivity : BaseActivity() {
         viewModel.saveCurrentEpisodeWatchingProgress()
 
         initJob?.cancel()
-        initJob = lifecycleScope.launch {
+        initJob = lifecycleScope.launchIO {
             viewModel.updateIsLoadingEpisode(true)
             viewModel.updateIsLoadingHosters(true)
 
@@ -295,12 +295,12 @@ class PlayerActivity : BaseActivity() {
                 withUIContext {
                     setInitialEpisodeError(exception)
                 }
-                return@launch
+                return@launchIO
             }
 
             viewModel.updateIsLoadingHosters(false)
 
-            val source = viewModel.currentSource.value ?: return@launch
+            val source = viewModel.currentSource.value ?: return@launchIO
             viewModel.loadHosters(
                 source = source,
                 hosterList = initResult.first.hosterList ?: emptyList(),
@@ -1343,7 +1343,7 @@ class PlayerActivity : BaseActivity() {
         viewModel.resetHosterState()
 
         changeEpisodeJob?.cancel()
-        changeEpisodeJob = lifecycleScope.launch {
+        changeEpisodeJob = lifecycleScope.launchIO {
             viewModel.updateIsLoadingEpisode(true)
             viewModel.updateIsLoadingHosters(true)
             viewModel.cancelHosterVideoLinksJob()
@@ -1375,12 +1375,14 @@ class PlayerActivity : BaseActivity() {
                             switchMethod.hosterList.isEmpty() -> {
                                 viewModel.updateIsLoadingEpisode(false)
                                 viewModel.updateIsLoading(false)
-                                setInitialEpisodeError(
-                                    PlayerViewModel.ExceptionWithStringResource(
-                                        "Hoster list is empty",
-                                        AYMR.strings.no_hosters,
-                                    ),
-                                )
+                                withUIContext {
+                                    setInitialEpisodeError(
+                                        PlayerViewModel.ExceptionWithStringResource(
+                                            "Hoster list is empty",
+                                            AYMR.strings.no_hosters,
+                                        ),
+                                    )
+                                }
                             }
                             else -> {
                                 viewModel.loadHosters(
@@ -1406,11 +1408,11 @@ class PlayerActivity : BaseActivity() {
         }
     }
 
-    fun setVideo(video: Video?, position: Long? = null) {
+    fun setVideo(video: Video?, position: Long? = null, sourceHeaders: okhttp3.Headers? = null) {
         if (player.isExiting || isMpvDestroyed) return
         if (video == null) return
 
-        setHttpOptions(video)
+        setHttpOptions(video, sourceHeaders)
 
         if (viewModel.isLoadingEpisode.value) {
             viewModel.currentEpisode.value?.let { episode ->
@@ -1501,12 +1503,12 @@ class PlayerActivity : BaseActivity() {
             ?: videoUrl
     }
 
-    fun setHttpOptions(video: Video) {
+    fun setHttpOptions(video: Video, preloadedSourceHeaders: okhttp3.Headers? = null) {
         if (viewModel.isEpisodeOnline() != true) return
         val source = viewModel.currentSource.value as? AnimeHttpSource ?: return
 
         val options = toPlaybackHttpOptions(
-            sourceHeaders = source.headers,
+            sourceHeaders = preloadedSourceHeaders ?: source.headers,
             videoHeaders = video.headers,
         )
 

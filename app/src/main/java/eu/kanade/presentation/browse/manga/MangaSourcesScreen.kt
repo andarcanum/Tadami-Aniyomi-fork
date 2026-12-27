@@ -28,8 +28,11 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.DataSaverOff
+import androidx.compose.material.icons.outlined.DataSaverOn
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.PushPin
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
@@ -48,6 +51,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.browse.components.SourceOptionAction
+import eu.kanade.presentation.browse.components.SourceOptionsAuroraDialog
 import eu.kanade.presentation.browse.manga.components.BaseMangaSourceItem
 import eu.kanade.presentation.browse.manga.components.MangaSourceIcon
 import eu.kanade.presentation.theme.AuroraTheme
@@ -522,50 +527,61 @@ fun MangaSourceOptionsDialog(
     // SY -->
     onClickToggleDataSaver: (() -> Unit)?,
     // SY <--
+    onClickUninstall: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        title = {
-            Text(text = source.visualName)
-        },
-        text = {
-            Column {
-                val textId = if (Pin.Pinned in source.pin) MR.strings.action_unpin else MR.strings.action_pin
-                Text(
-                    text = stringResource(textId),
-                    modifier = Modifier
-                        .clickable(onClick = onClickPin)
-                        .fillMaxWidth()
-                        .padding(vertical = 16.dp),
-                )
-                if (source.id != LocalMangaSource.ID) {
-                    Text(
-                        text = stringResource(MR.strings.action_disable),
-                        modifier = Modifier
-                            .clickable(onClick = onClickDisable)
-                            .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                    )
-                }
-                // SY -->
-                if (onClickToggleDataSaver != null) {
-                    Text(
-                        text = if (source.isExcludedFromDataSaver) {
-                            stringResource(AYMR.strings.data_saver_stop_exclude)
-                        } else {
-                            stringResource(AYMR.strings.data_saver_exclude)
-                        },
-                        modifier = Modifier
-                            .clickable(onClick = onClickToggleDataSaver)
-                            .fillMaxWidth()
-                            .padding(vertical = 16.dp),
-                    )
-                }
-                // SY <--
-            }
-        },
-        onDismissRequest = onDismiss,
-        confirmButton = {},
+    val isPinned = Pin.Pinned in source.pin
+    val actions = buildList {
+        add(
+            SourceOptionAction(
+                label = stringResource(if (isPinned) MR.strings.action_unpin else MR.strings.action_pin),
+                icon = if (isPinned) Icons.Filled.PushPin else Icons.Outlined.PushPin,
+                onClick = onClickPin,
+            ),
+        )
+        if (source.id != LocalMangaSource.ID) {
+            add(
+                SourceOptionAction(
+                    label = stringResource(MR.strings.action_disable),
+                    icon = Icons.Outlined.VisibilityOff,
+                    onClick = onClickDisable,
+                ),
+            )
+        }
+        // SY -->
+        if (onClickToggleDataSaver != null) {
+            add(
+                SourceOptionAction(
+                    label = if (source.isExcludedFromDataSaver) {
+                        stringResource(AYMR.strings.data_saver_stop_exclude)
+                    } else {
+                        stringResource(AYMR.strings.data_saver_exclude)
+                    },
+                    icon = if (source.isExcludedFromDataSaver) {
+                        Icons.Outlined.DataSaverOn
+                    } else {
+                        Icons.Outlined.DataSaverOff
+                    },
+                    onClick = onClickToggleDataSaver,
+                ),
+            )
+        }
+        // SY <--
+        if (onClickUninstall != null) {
+            add(
+                SourceOptionAction(
+                    label = stringResource(MR.strings.ext_uninstall),
+                    icon = Icons.Outlined.DeleteOutline,
+                    onClick = onClickUninstall,
+                    destructive = true,
+                ),
+            )
+        }
+    }
+    SourceOptionsAuroraDialog(
+        title = source.visualName,
+        actions = actions,
+        onDismiss = onDismiss,
     )
 }
 

@@ -667,6 +667,6 @@ private fun AuroraRewardItem(
 }
 
 private fun formatDate(timestamp: Long): String {
-    val formatter = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.forLanguageTag("ru"))
+    val formatter = SimpleDateFormat("dd MMM yyyy, HH:mm", Locale.getDefault())
     return formatter.format(Date(timestamp))
 }
