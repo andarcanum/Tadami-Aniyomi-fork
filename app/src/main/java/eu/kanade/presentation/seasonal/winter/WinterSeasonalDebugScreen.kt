@@ -410,6 +410,29 @@ class WinterSeasonalDebugScreen : Screen() {
                             navigator.push(WinterTreasuryScreen(startInScene = true))
                         }
                         WinterActionButton(
+                            stringResource(AYMR.strings.winter_rewind_dbg_open),
+                        ) {
+                            navigator.push(
+                                eu.kanade.presentation.seasonal.winter.rewind.WinterRewindScreen(),
+                            )
+                        }
+                        WinterActionButton(
+                            stringResource(AYMR.strings.winter_rewind_dbg_reset_home),
+                        ) {
+                            val reviewYear =
+                                eu.kanade.presentation.seasonal.winter.rewind.resolveWinterRewindReviewYear(
+                                    winterState.effectiveDate,
+                                )
+                            uiPreferences.winterRewindBannerDismissedYear().set(0)
+                            uiPreferences.winterRewindSeenYear().set(0)
+                            val hasSnapshot =
+                                eu.kanade.presentation.seasonal.winter.rewind.WinterRewindPrebuildManager
+                                    .hasReadySnapshot(context, reviewYear)
+                            if (hasSnapshot) {
+                                uiPreferences.winterRewindReadyYear().set(reviewYear)
+                            }
+                        }
+                        WinterActionButton(
                             stringResource(AYMR.strings.winter_m_debug_028),
                         ) {
                             uiPreferences.winterTriptychMangaTitle().set(

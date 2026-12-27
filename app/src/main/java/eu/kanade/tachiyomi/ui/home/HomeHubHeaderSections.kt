@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -89,6 +90,7 @@ import eu.kanade.presentation.seasonal.winter.WINTER_AMULET_VISUAL_HEIGHT_DP
 import eu.kanade.presentation.seasonal.winter.WinterAct
 import eu.kanade.presentation.seasonal.winter.WinterHomeHeaderAmulet
 import eu.kanade.presentation.seasonal.winter.WinterSeasonalStreakBadge
+import eu.kanade.presentation.seasonal.winter.rewind.WinterRewindHeaderPill
 import eu.kanade.presentation.seasonal.winter.winterAvatarRelicRing
 import eu.kanade.presentation.seasonal.winter.winterRelicGlowColor
 import eu.kanade.presentation.seasonal.winter.winterRelicRingColor
@@ -132,15 +134,22 @@ internal fun HomeHubPinnedHeader(
     onWinterAmuletClick: (() -> Unit)? = null,
     winterAvatarRelicColor: Color? = null,
     winterRingDrawableRes: Int? = null,
+    winterRewindYear: Int? = null,
+    winterRewindUnseen: Boolean = false,
+    onWinterRewindClick: (() -> Unit)? = null,
 ) {
     val colors = AuroraTheme.colors
     val winterState = LocalWinterSeasonState.current
     val winterAmuletClick = onWinterAmuletClick.takeIf {
         winterState.seasonalEnabled && winterState.act != WinterAct.OFF
     }
+    val rewindClick = onWinterRewindClick.takeIf {
+        winterState.seasonalEnabled && winterRewindYear != null
+    }
     var winterAmuletWidthPx by remember { mutableIntStateOf(0) }
     var avatarCenterXPx by remember { mutableFloatStateOf(Float.NaN) }
     var avatarBottomYPx by remember { mutableFloatStateOf(Float.NaN) }
+    var leftClusterBottomYPx by remember { mutableFloatStateOf(Float.NaN) }
     val density = LocalDensity.current
     val hasWinterWreath = winterState.relicRingEnabled &&
         winterState.isRingOwned &&
@@ -171,7 +180,9 @@ internal fun HomeHubPinnedHeader(
                     modifier = Modifier.fillMaxWidth(),
                     content = {
                         HomeHubProfileHeaderCanvas(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .layoutId("canvas"),
                             layoutSpec = homeHeaderLayout,
                             greetingText = stringResource(greeting),
                             userName = userName,
@@ -198,55 +209,111 @@ internal fun HomeHubPinnedHeader(
                             winterAmuletWidthPx = if (winterAmuletClick != null) winterAmuletWidthPx else 0,
                             onAvatarCenterXMeasured = { avatarCenterXPx = it },
                             onAvatarBottomYMeasured = { avatarBottomYPx = it },
+                            onLeftClusterBottomYMeasured = { measuredY ->
+                                if (leftClusterBottomYPx.isNaN() ||
+                                    kotlin.math.abs(leftClusterBottomYPx - measuredY) > 0.5f
+                                ) {
+                                    leftClusterBottomYPx = measuredY
+                                }
+                            },
                         )
                         if (winterAmuletClick != null) {
                             WinterHomeHeaderAmulet(
                                 winterState = winterState,
                                 onClick = winterAmuletClick,
-                                modifier = Modifier.onSizeChanged { winterAmuletWidthPx = it.width },
+                                modifier = Modifier
+                                    .layoutId("amulet")
+                                    .onSizeChanged { winterAmuletWidthPx = it.width },
+                            )
+                        }
+                        if (rewindClick != null && winterRewindYear != null) {
+                            WinterRewindHeaderPill(
+                                year = winterRewindYear,
+                                unseen = winterRewindUnseen,
+                                onClick = rewindClick,
+                                modifier = Modifier.layoutId("rewind"),
                             )
                         }
                     },
                 ) { measurables, constraints ->
-                    val canvasPlaceable = measurables[0].measure(constraints)
-                    val amuletPlaceable = measurables.getOrNull(1)?.measure(constraints.copy(minWidth = 0))
-                    if (amuletPlaceable == null) {
+                    val canvasMeasurable = measurables.first { it.layoutId == "canvas" }
+                    val amuletMeasurable = measurables.firstOrNull { it.layoutId == "amulet" }
+                    val rewindMeasurable = measurables.firstOrNull { it.layoutId == "rewind" }
+
+                    val canvasPlaceable = canvasMeasurable.measure(constraints)
+                    val amuletPlaceable = amuletMeasurable?.measure(constraints.copy(minWidth = 0))
+
+                    val amuletX = if (amuletPlaceable != null) {
+                        val maxX = (constraints.maxWidth - amuletPlaceable.width).coerceAtLeast(0)
+                        if (!avatarCenterXPx.isNaN()) {
+                            (avatarCenterXPx - amuletPlaceable.width / 2f).roundToInt().coerceIn(0, maxX)
+                        } else {
+                            maxX
+                        }
+                    } else {
+                        constraints.maxWidth
+                    }
+
+                    val minRewindWidthPx = 88.dp.roundToPx()
+                    val rewindGapPx = 12.dp.roundToPx()
+                    val rewindMaxWidthPx = if (amuletPlaceable != null) {
+                        (amuletX - rewindGapPx).coerceAtLeast(0)
+                    } else {
+                        constraints.maxWidth
+                    }
+                    val rewindPlaceable = if (rewindMeasurable != null && rewindMaxWidthPx >= minRewindWidthPx) {
+                        rewindMeasurable.measure(constraints.copy(minWidth = 0, maxWidth = rewindMaxWidthPx))
+                    } else {
+                        null
+                    }
+
+                    if (amuletPlaceable == null && rewindPlaceable == null) {
                         val totalHeight = canvasPlaceable.height + defaultCanvasBottomGapPx.roundToInt()
                         layout(canvasPlaceable.width, totalHeight) {
                             canvasPlaceable.placeRelative(x = 0, y = 0)
                         }
                     } else {
-                        val maxX = (constraints.maxWidth - amuletPlaceable.width).coerceAtLeast(0)
-                        val amuletX = if (!avatarCenterXPx.isNaN()) {
-                            (avatarCenterXPx - amuletPlaceable.width / 2f).roundToInt().coerceIn(0, maxX)
-                        } else {
-                            maxX
-                        }
-                        val anchorBottomPx = if (!avatarBottomYPx.isNaN()) {
+                        val rightAnchorBottomPx = if (!avatarBottomYPx.isNaN()) {
                             avatarBottomYPx
                         } else {
                             canvasPlaceable.height.toFloat()
                         }
-                        val effectiveCapsuleHeightPx = minOf(
-                            winterCapsuleVisualHeightPx,
-                            amuletPlaceable.height.toFloat(),
-                        )
-                        val pillTopOffsetInsideAmuletPx = (
-                            (amuletPlaceable.height - effectiveCapsuleHeightPx) / 2f
-                            ).coerceAtLeast(0f)
-                        val desiredPillTopPx = anchorBottomPx + winterVisualGapBelowAvatarPx
-                        val amuletY = (desiredPillTopPx - pillTopOffsetInsideAmuletPx)
-                            .roundToInt()
-                            .coerceAtLeast(0)
-                        val pillBottomPx = desiredPillTopPx + effectiveCapsuleHeightPx
+                        val rightDesiredTopPx = rightAnchorBottomPx + winterVisualGapBelowAvatarPx
+                        val leftDesiredTopPx = if (rewindPlaceable != null && !leftClusterBottomYPx.isNaN()) {
+                            leftClusterBottomYPx + 6.dp.toPx()
+                        } else {
+                            0f
+                        }
+                        val desiredPillTopPx = maxOf(rightDesiredTopPx, leftDesiredTopPx)
+
+                        val amuletCapsuleHeightPx = if (amuletPlaceable != null) {
+                            minOf(winterCapsuleVisualHeightPx, amuletPlaceable.height.toFloat())
+                        } else {
+                            winterCapsuleVisualHeightPx
+                        }
+                        val pillCenterYPx = desiredPillTopPx + amuletCapsuleHeightPx / 2f
+
+                        val amuletY = if (amuletPlaceable != null) {
+                            (pillCenterYPx - amuletPlaceable.height / 2f).roundToInt().coerceAtLeast(0)
+                        } else {
+                            0
+                        }
+                        val rewindY = if (rewindPlaceable != null) {
+                            (pillCenterYPx - rewindPlaceable.height / 2f).roundToInt().coerceAtLeast(0)
+                        } else {
+                            0
+                        }
+                        val pillBottomPx = desiredPillTopPx + amuletCapsuleHeightPx
                         val totalHeight = maxOf(
                             (canvasPlaceable.height + defaultCanvasBottomGapPx).roundToInt(),
                             (pillBottomPx + winterTabTopGapPx).roundToInt(),
-                            amuletY + amuletPlaceable.height,
+                            if (amuletPlaceable != null) amuletY + amuletPlaceable.height else 0,
+                            if (rewindPlaceable != null) rewindY + rewindPlaceable.height else 0,
                         )
                         layout(constraints.maxWidth, totalHeight) {
                             canvasPlaceable.placeRelative(x = 0, y = 0)
-                            amuletPlaceable.placeRelative(x = amuletX, y = amuletY)
+                            amuletPlaceable?.placeRelative(x = amuletX, y = amuletY)
+                            rewindPlaceable?.placeRelative(x = 0, y = rewindY)
                         }
                     }
                 }
@@ -324,6 +391,7 @@ private fun HomeHubProfileHeaderCanvas(
     winterAmuletWidthPx: Int = 0,
     onAvatarCenterXMeasured: (Float) -> Unit = {},
     onAvatarBottomYMeasured: (Float) -> Unit = {},
+    onLeftClusterBottomYMeasured: (Float) -> Unit = {},
 ) {
     val colors = AuroraTheme.colors
     val winterState = LocalWinterSeasonState.current
@@ -482,9 +550,29 @@ private fun HomeHubProfileHeaderCanvas(
                 0f
             }
             val effectiveAvatarCenterXPx = (avatarNaturalCenterXPx - winterShiftLeftPx).coerceAtLeast(0f)
+            val nicknameNaturalPoint = resolveHomeHeaderEffectivePoint(
+                element = HomeHeaderLayoutElement.Nickname,
+                layoutSpec = layoutSpec,
+                elementSizes = effectiveElementSizes,
+                canvasWidth = designWidthPx,
+                canvasHeight = designHeightPx,
+                showGreeting = showGreeting,
+            )
+            val nicknamePixelSize = effectiveElementSizes.getValue(HomeHeaderLayoutElement.Nickname)
+            val nicknameMinHeightPx = nicknamePixelSize.height * scaleY
+            val nicknameClampedYPx = (nicknameNaturalPoint.y * scaleY).coerceIn(
+                0f,
+                (containerHeightPx - nicknameMinHeightPx).coerceAtLeast(0f),
+            )
+            var measuredNicknameHeightPx by remember { mutableIntStateOf(0) }
+            val effectiveLeftClusterBottomYPx = nicknameClampedYPx + maxOf(
+                measuredNicknameHeightPx.toFloat(),
+                nicknameMinHeightPx,
+            )
             SideEffect {
                 onAvatarCenterXMeasured(effectiveAvatarCenterXPx)
                 onAvatarBottomYMeasured(effectiveAvatarBottomYPx)
+                onLeftClusterBottomYMeasured(effectiveLeftClusterBottomYPx)
             }
 
             fun frameFor(element: HomeHeaderLayoutElement): Pair<Modifier, Modifier> {
@@ -703,7 +791,7 @@ private fun HomeHubProfileHeaderCanvas(
 
             run {
                 val (slotModifier, contentModifier) = frameFor(HomeHeaderLayoutElement.Nickname)
-                Box(slotModifier) {
+                Box(slotModifier.onSizeChanged { measuredNicknameHeightPx = it.height }) {
                     Row(
                         modifier = contentModifier.clickable(onClick = onNameClick),
                         verticalAlignment = Alignment.CenterVertically,

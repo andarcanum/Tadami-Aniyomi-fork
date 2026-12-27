@@ -379,6 +379,11 @@ class WinterTreasuryScreen(
                         onOpenRelic = handleOpenRelic,
                     )
                 } else {
+                    val reviewYear = (year - 1).coerceAtLeast(2026)
+                    val rewindReadyYear = uiPreferences?.winterRewindReadyYear()?.collectAsState()?.value ?: 0
+                    val showRewindEntry = rewindReadyYear == reviewYear ||
+                        seasonState.eventPhase == WinterEventPhase.IN_SEASON ||
+                        debugProfile != "AUTO"
                     WinterTreasuryHubContent(
                         snapshot = snapshot,
                         palette = palette,
@@ -394,6 +399,15 @@ class WinterTreasuryScreen(
                             activeTrophy = trophy
                         },
                         isPaused = overlayOpen,
+                        onOpenRewind = if (showRewindEntry) {
+                            {
+                                navigator.push(
+                                    eu.kanade.presentation.seasonal.winter.rewind.WinterRewindScreen(),
+                                )
+                            }
+                        } else {
+                            null
+                        },
                     )
                 }
             }

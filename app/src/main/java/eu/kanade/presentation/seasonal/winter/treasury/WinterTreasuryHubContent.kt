@@ -161,6 +161,7 @@ fun WinterTreasuryHubContent(
     modifier: Modifier = Modifier,
     isPaused: Boolean = false,
     onOpenTrophy: (WinterSecretTrophy) -> Unit = {},
+    onOpenRewind: (() -> Unit)? = null,
 ) {
     val isRussian = isWinterRussianLocale()
     val editionMeta = remember(snapshot.edition, isRussian) { winterEditionMeta(snapshot.edition, isRussian) }
@@ -392,6 +393,14 @@ fun WinterTreasuryHubContent(
                     onClick = { onOpenRelic(WinterTreasuryRelic.NENGAJO) },
                 )
 
+                if (onOpenRewind != null) {
+                    HubWinterRewindEntryRow(
+                        palette = palette,
+                        year = snapshot.year - 1,
+                        onClick = onOpenRewind,
+                    )
+                }
+
                 // Unified segmented 5-relic spatial rail
                 HubRelicRail(
                     snapshot = snapshot,
@@ -419,6 +428,62 @@ fun WinterTreasuryHubContent(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun HubWinterRewindEntryRow(
+    palette: WinterTreasuryPalette,
+    year: Int,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface, shape)
+            .border(
+                if (palette.isEInk) 1.5.dp else 1.dp,
+                if (palette.isEInk) palette.einkBorder else palette.divider,
+                shape,
+            )
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(AYMR.strings.winter_rewind_hub_entry_eyebrow, year.toString()),
+                color = if (palette.isEInk) palette.text else palette.crimson,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.8.sp,
+                maxLines = 1,
+            )
+            Text(
+                text = stringResource(AYMR.strings.winter_rewind_hub_entry_title, year),
+                color = palette.text,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = stringResource(AYMR.strings.winter_rewind_hub_entry_sub),
+                color = palette.textMuted,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = palette.textMuted,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

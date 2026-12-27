@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastForEach
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
@@ -116,10 +117,17 @@ import eu.kanade.presentation.components.rememberAuroraCelestialNavbarUnlocked
 import eu.kanade.presentation.components.rememberLatticeCircuitNavbarUnlocked
 import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
 import eu.kanade.presentation.seasonal.winter.WinterAct
+import eu.kanade.presentation.seasonal.winter.WinterEventPhase
 import eu.kanade.presentation.seasonal.winter.WinterRenderTier
 import eu.kanade.presentation.seasonal.winter.WinterSnowOverlay
 import eu.kanade.presentation.seasonal.winter.WinterThermalProfile
 import eu.kanade.presentation.seasonal.winter.drawWinterPillGlint
+import eu.kanade.presentation.seasonal.winter.isWinterRussianLocale
+import eu.kanade.presentation.seasonal.winter.rewind.WinterRewindPrebuildManager
+import eu.kanade.presentation.seasonal.winter.rewind.WinterRewindReadyToast
+import eu.kanade.presentation.seasonal.winter.rewind.WinterRewindScreen
+import eu.kanade.presentation.seasonal.winter.rewind.resolveWinterRewindReviewYear
+import eu.kanade.presentation.seasonal.winter.rewind.toCoilCoverModel
 import eu.kanade.presentation.seasonal.winter.winterSnowCap
 import eu.kanade.presentation.seasonal.winter.winterTabSwitchWake
 import eu.kanade.presentation.theme.AuroraColors
@@ -610,6 +618,52 @@ object HomeScreen : Screen() {
                         // Continuous ambient winter snowfall spanning all main tabs without
                         // resetting or freezing during scroll or tab transitions.
                         WinterSnowOverlay(modifier = Modifier.fillMaxSize())
+                        val homeWinterState = LocalWinterSeasonState.current
+                        val rewindReviewYear = remember(homeWinterState.effectiveDate) {
+                            resolveWinterRewindReviewYear(homeWinterState.effectiveDate)
+                        }
+                        val isRewindRussian = isWinterRussianLocale()
+                        LaunchedEffect(
+                            homeWinterState.seasonalEnabled,
+                            homeWinterState.eventPhase,
+                            rewindReviewYear,
+                            isRewindRussian,
+                        ) {
+                            if (homeWinterState.seasonalEnabled &&
+                                homeWinterState.eventPhase == WinterEventPhase.IN_SEASON
+                            ) {
+                                WinterRewindPrebuildManager.scheduleSilentPrebuildIfNeeded(
+                                    context = context.applicationContext ?: context,
+                                    reviewYear = rewindReviewYear,
+                                    isRussian = isRewindRussian,
+                                    isInSeason = true,
+                                )
+                            }
+                        }
+                        val rewindReadyYear by uiPreferences.winterRewindReadyYear().collectAsState()
+                        val rewindDismissedYear by uiPreferences.winterRewindBannerDismissedYear().collectAsState()
+                        val rewindSnapshot by WinterRewindPrebuildManager.cachedSnapshot.collectAsStateWithLifecycle()
+                        val showRewindToast = homeWinterState.seasonalEnabled &&
+                            homeWinterState.eventPhase == WinterEventPhase.IN_SEASON &&
+                            rewindReadyYear == rewindReviewYear &&
+                            rewindDismissedYear != rewindReviewYear &&
+                            rewindSnapshot?.year == rewindReviewYear &&
+                            rewindSnapshot?.hasEnoughData == true
+                        WinterRewindReadyToast(
+                            visible = showRewindToast,
+                            year = rewindReviewYear,
+                            topCoverModel = rewindSnapshot?.top5?.firstOrNull()?.toCoilCoverModel(),
+                            onOpen = {
+                                uiPreferences.winterRewindBannerDismissedYear().set(rewindReviewYear)
+                                uiPreferences.winterRewindSeenYear().set(rewindReviewYear)
+                                navigator.push(WinterRewindScreen())
+                            },
+                            onDismiss = {
+                                uiPreferences.winterRewindBannerDismissedYear().set(rewindReviewYear)
+                                uiPreferences.winterRewindSeenYear().set(rewindReviewYear)
+                            },
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
                         // Overlay slot rendered OUTSIDE the hazeSource content above:
                         // overlays hosted here (e.g. the nickname editor) can use
                         // haze blur to blur the real home content behind their surface.

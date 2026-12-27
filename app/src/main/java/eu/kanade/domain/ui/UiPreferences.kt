@@ -238,6 +238,12 @@ class UiPreferences(
 
     fun winterLauncherIconEnabled() = preferenceStore.getBoolean("winter_launcher_icon_enabled", false)
 
+    fun winterRewindReadyYear() = preferenceStore.getInt("winter_rewind_ready_year", 0)
+
+    fun winterRewindSeenYear() = preferenceStore.getInt("winter_rewind_seen_year", 0)
+
+    fun winterRewindBannerDismissedYear() = preferenceStore.getInt("winter_rewind_banner_dismissed_year", 0)
+
     fun eInkProfile() = preferenceStore.getEnum("e_ink_profile", EInkProfile.OFF)
 
     fun eInkThemeMode() = preferenceStore.getEnum("e_ink_theme_mode", EInkThemeMode.SYSTEM)

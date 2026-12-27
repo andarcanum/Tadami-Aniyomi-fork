@@ -83,7 +83,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.core.model.rememberScreenModel
+import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
+import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import com.tadami.aurora.R
@@ -105,9 +107,13 @@ import eu.kanade.presentation.entries.components.aurora.AuroraGlassCtaSurface
 import eu.kanade.presentation.entries.components.aurora.AuroraHeroCtaMode
 import eu.kanade.presentation.seasonal.winter.LocalWinterSeasonState
 import eu.kanade.presentation.seasonal.winter.WinterAct
+import eu.kanade.presentation.seasonal.winter.WinterEventPhase
 import eu.kanade.presentation.seasonal.winter.WinterMidnightOverlay
 import eu.kanade.presentation.seasonal.winter.WinterNengajoDialogHost
 import eu.kanade.presentation.seasonal.winter.resolveWinterYearForSeason
+import eu.kanade.presentation.seasonal.winter.rewind.WinterRewindPrebuildManager
+import eu.kanade.presentation.seasonal.winter.rewind.WinterRewindScreen
+import eu.kanade.presentation.seasonal.winter.rewind.resolveWinterRewindReviewYear
 import eu.kanade.presentation.seasonal.winter.treasury.rememberActiveWinterEdition
 import eu.kanade.presentation.seasonal.winter.treasury.winterEditionMeta
 import eu.kanade.presentation.seasonal.winter.winterRelicRingColor
@@ -1428,6 +1434,26 @@ object HomeHubTab : Tab {
         } else {
             null
         }
+        val rootNavigator = LocalNavigator.currentOrThrow
+        val rewindReviewYear = remember(winterState.effectiveDate) {
+            resolveWinterRewindReviewYear(winterState.effectiveDate)
+        }
+        val rewindReadyYear by uiPreferences.winterRewindReadyYear().collectAsStateWithLifecycle()
+        val rewindSeenYear by uiPreferences.winterRewindSeenYear().collectAsStateWithLifecycle()
+        val cachedRewindSnapshot by WinterRewindPrebuildManager.cachedSnapshot.collectAsStateWithLifecycle()
+        val showWinterRewindPill = winterState.seasonalEnabled &&
+            winterState.eventPhase == WinterEventPhase.IN_SEASON &&
+            rewindReadyYear == rewindReviewYear &&
+            cachedRewindSnapshot?.year == rewindReviewYear &&
+            cachedRewindSnapshot?.hasEnoughData == true
+        val onHeaderWinterRewindClick: (() -> Unit)? = if (showWinterRewindPill) {
+            {
+                appHaptics.tap()
+                rootNavigator.push(WinterRewindScreen())
+            }
+        } else {
+            null
+        }
 
         // Stack: home content (render-effect blurred while the nickname editor is open)
         // followed by the nickname editor overlay. The blur is applied directly to the
@@ -1523,6 +1549,9 @@ object HomeHubTab : Tab {
                                 null
                             },
                             winterRingDrawableRes = winterRingRes,
+                            winterRewindYear = if (showWinterRewindPill) rewindReviewYear else null,
+                            winterRewindUnseen = rewindSeenYear != rewindReviewYear,
+                            onWinterRewindClick = onHeaderWinterRewindClick,
                         )
                     },
                 )
