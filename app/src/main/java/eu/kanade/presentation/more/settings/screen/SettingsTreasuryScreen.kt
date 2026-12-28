@@ -942,11 +942,16 @@ object SettingsTreasuryScreen : SearchableSettings {
                 TreasuryVaultHero(
                     unlocked = unlockedTreasuryRewards,
                     total = totalTreasuryRewards,
-                    activeTheme = uiPreferences.appTheme().get().name.replace("_", " "),
-                    activeAura = uiPreferences.enabledAuras().get().firstOrNull()
-                        ?.removePrefix("aura_")
-                        ?.replace("_", " ")
-                        ?: "none",
+                    activeTheme = uiPreferences.appTheme().get().let { theme ->
+                        theme.titleRes?.let { stringResource(it) } ?: theme.name.replace("_", " ")
+                    },
+                    activeAura = uiPreferences.enabledAuras().get().firstOrNull().let { aura ->
+                        when (aura) {
+                            null -> stringResource(MR.strings.none)
+                            "aura_void_broadcast_red" -> stringResource(AYMR.strings.unlockable_aura_void_broadcast_red)
+                            else -> aura.removePrefix("aura_").replace("_", " ")
+                        }
+                    },
                     amoled = amoled,
                 )
             },

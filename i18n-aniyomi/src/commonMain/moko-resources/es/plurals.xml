@@ -128,4 +128,21 @@
         <item quantity="one">Actualizando %1$d título seleccionado</item>
         <item quantity="other">Actualizando %1$d títulos seleccionados</item>
     </plurals>
+
+<plurals name="winter_stat_titles">
+    <item quantity="one">%d título</item>
+    <item quantity="other">%d títulos</item>
+</plurals>
+<plurals name="winter_stat_chapters_episodes">
+    <item quantity="one">%d capítulo o episodio</item>
+    <item quantity="other">%d capítulos y episodios</item>
+</plurals>
+<plurals name="winter_stat_streak_days">
+    <item quantity="one">%d día seguido</item>
+    <item quantity="other">%d días seguidos</item>
+</plurals>
+<plurals name="winter_days_until_new_year">
+    <item quantity="one">Falta %d día para el Año Nuevo</item>
+    <item quantity="other">Faltan %d días para el Año Nuevo</item>
+</plurals>
 </resources>
