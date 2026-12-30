@@ -14,7 +14,7 @@
     <string name="manga">Contenido de la biblioteca</string>
     <string name="chapters">Capítulos</string>
     <string name="track">Seguimiento</string>
-    <string name="delete_downloaded">Borrar los ya descargados</string>
+    <string name="delete_downloaded">Eliminar los ya descargados</string>
     <string name="history">Historial</string>
     <string name="scanlator">Equipo de traducción</string>
     <!-- Screen titles -->
@@ -95,8 +95,8 @@
     <string name="action_edit_categories">Editar categorías</string>
     <string name="action_rename_category">Renombrar categoría</string>
     <string name="action_move_category">Asignar categorías</string>
-    <string name="delete_category_confirmation">¿Quieres borrar la categoría «%s»?</string>
-    <string name="delete_category">Borrar categoría</string>
+    <string name="delete_category_confirmation">¿Quieres eliminar la categoría «%s»?</string>
+    <string name="delete_category">Eliminar categoría</string>
     <string name="action_edit_cover">Editar la portada</string>
     <string name="action_view_chapters">Ver capítulos</string>
     <string name="action_pause">Pausar</string>
@@ -179,11 +179,11 @@
     <string name="action_entry_refresh">Actualizar</string>
     <string name="action_start_downloading_now">Empezar a descargar ahora</string>
     <string name="action_not_now">Ahora no</string>
-    <string name="action_add_anyway">Agregar de todos modos</string>
+    <string name="action_add_anyway">Añadir de todos modos</string>
     <string name="action_migrate_duplicate">Migrar la entrada existente</string>
     <!-- Operations -->
     <string name="loading">Cargando…</string>
-    <string name="internal_error">ErrorInterno: Mira el registro de depuración para más información</string>
+    <string name="internal_error">ErrorInterno: Mira los registros de errores para más información</string>
     <!-- Shortcuts-->
     <string name="app_not_available">La aplicación no está disponible</string>
     <!-- Onboarding -->
@@ -246,7 +246,7 @@
     <string name="onboarding_disclaimer_terms">Condiciones del servicio</string>
     <string name="onboarding_disclaimer_disclaimer_link">Exención de responsabilidad</string>
     <!-- Extension repository add warning (legal) -->
-    <string name="repo_add_legal_warning">Tadami no proporciona ni verifica los repositorios y las extensiones. Tadami no controla su contenido ni su disponibilidad. Es tu responsabilidad asegurarte de que puedes acceder legalmente a su contenido, y los añades bajo tu propia responsabilidad.</string>
+    <string name="repo_add_legal_warning">Tadami no proporciona ni verifica los repositorios y las extensiones. Tadami no controla su contenido ni su disponibilidad. Es tu responsabilidad asegurarte de que puedes acceder legalmente a su contenido, y los añades totalmente por tu cuenta y riesgo.</string>
     <!-- About: legal links -->
     <string name="pref_disclaimer">Exención de responsabilidad</string>
     <string name="pref_terms_of_service">Condiciones del servicio</string>
@@ -254,7 +254,7 @@
     <string name="pref_disclaimer_text"># Exención de responsabilidad de Tadami\n\n_Última actualización: 2026-06-25_\n\nTadami es un **gestor y reproductor de bibliotecas multimedia**. Tadami **no aloja, almacena, proporciona, incluye ni distribuye** contenido, fuentes, extensiones ni repositorios. La aplicación se distribuye **sin** fuentes ni repositorios preinstalados.\n\nTodo contenido al que se accede mediante Tadami procede de **fuentes de terceros que el usuario decide añadir**. El proyecto Tadami no tiene control sobre dichas fuentes de terceros, su contenido ni su legalidad, ni asume responsabilidad alguna por ellos. Los usuarios son los únicos responsables de asegurarse de que tienen derecho a acceder al contenido y de cumplir todas las leyes aplicables.\n\nTadami **no está afiliado a ningún titular de derechos de anime, manga o novelas, servicio de streaming, editorial ni estudio, ni cuenta con su respaldo o patrocinio**. Tampoco está afiliado a las marcas Aniyomi, Mihon o Tachiyomi, ni cuenta con su respaldo o patrocinio. Todos los nombres de productos, logotipos y marcas pertenecen a sus respectivos propietarios.\n\nTadami está destinado **únicamente a usos lícitos**, como gestionar archivos multimedia personales, acceder a fuentes obtenidas legalmente o proporcionadas oficialmente y organizar tu propia biblioteca. **No uses Tadami para infringir los derechos de terceros.**\n\n## Sin garantías ni responsabilidad\n\nTadami se proporciona «tal cual», sin garantías de ningún tipo. Los responsables del mantenimiento no responden por la forma en que los usuarios configuran o utilizan la aplicación, incluidas las fuentes de terceros que decidan añadir.\n\n## Sin intención de eludir medidas de protección\n\nTadami es una herramienta de uso general para gestionar bibliotecas y reproducir contenido, con numerosos usos legítimos, incluidos los archivos multimedia personales y los obtenidos legalmente. No está diseñada ni se promociona para eludir medidas tecnológicas de protección ni para acceder a contenido de forma ilícita.\n\n## Notificación de infracciones\n\nSi consideras que algún contenido o código de este repositorio infringe tus derechos, consulta la sección [DMCA](app://dmca).</string>
     <string name="pref_terms_of_service_text"># Condiciones del servicio de Tadami\n\nÚltima actualización: 2026-06-25\n\nAl descargar, instalar o utilizar Tadami, aceptas estas condiciones del servicio.\n\n## 1. Uso de Tadami\n\nTadami es un gestor y reproductor de bibliotecas multimedia que se proporciona para uso personal y no exclusivo. Eres responsable de cómo utilizas Tadami y de cualquier contenido que almacenes, sincronices o restaures con la aplicación.\n\n## 2. Contenido y propiedad intelectual\n\nTadami no aloja, almacena, proporciona, incluye ni distribuye contenido multimedia, fuentes, extensiones ni repositorios. Tadami se distribuye sin fuentes preinstaladas. Todo contenido al que accedes se obtiene de fuentes de terceros que **tú decides añadir** y sobre las que Tadami no tiene control.\n\nEres el único responsable de: (a) las fuentes y los repositorios que añades; (b) asegurarte de que tienes derecho a acceder legalmente al contenido; y (c) cumplir todas las leyes aplicables y respetar los derechos de terceros.\n\n**No debes** usar Tadami para infringir derechos de autor, marcas u otros derechos de propiedad intelectual, ni para acceder a contenido al que no estés autorizado a acceder. Tadami está destinado exclusivamente a usos lícitos.\n\nSi consideras que algún material del repositorio de Tadami infringe tus derechos, consulta la política de derechos de autor y DMCA del proyecto (DMCA.md).\n\n## 3. Uso aceptable\n\nTe comprometes a no utilizar Tadami para:\n\n- infringir los derechos de propiedad intelectual u otros derechos de cualquier parte;\n- acceder, descargar o distribuir contenido al que no tengas derecho a acceder legalmente;\n- incumplir cualquier ley o normativa aplicable;\n- eludir medidas tecnológicas de protección; o\n- distribuir software malicioso o interferir en el funcionamiento de cualquier servicio.\n\n## 4. Ausencia de afiliación\n\nTadami no está afiliado a ningún titular de derechos de anime, manga o novelas, servicio de streaming, editorial ni estudio, ni cuenta con su respaldo o patrocinio. Tampoco está afiliado a las marcas Aniyomi, Mihon o Tachiyomi, ni cuenta con su respaldo o patrocinio. Todos los nombres de productos, logotipos y marcas comerciales pertenecen a sus respectivos propietarios.\n\n## 5. Sincronización con Google Drive\n\nSi activas la sincronización con Google Drive en Tadami:\n\n- Autorizas a Tadami a acceder a tu Google Drive únicamente con fines de sincronización.\n- Eres responsable de mantener el acceso a la cuenta de Google que utilizas.\n- Debes revisar las condiciones y políticas de Google relativas al uso de las cuentas de Google y de Google Drive.\n\n## 6. Datos del usuario\n\nTadami está diseñado para almacenar la mayoría de los datos localmente en tu dispositivo.\n\nSi activas la sincronización en la nube, tus datos de sincronización también pueden almacenarse en el espacio de datos de aplicaciones de tu Google Drive.\n\nEres responsable de mantener copias de seguridad de cualquier dato importante.\n\n## 7. Ausencia de garantías\n\nTadami se proporciona «tal cual» y «según disponibilidad», sin garantías de ningún tipo, ya sean expresas o implícitas.\n\nNo garantizamos que:\n\n- Tadami esté siempre disponible\n- La sincronización nunca falle\n- Los datos nunca se pierdan ni se dañen\n- Tadami sea compatible con todos los dispositivos, versiones de Android o configuraciones de cuentas de Google\n\n## 8. Limitación de responsabilidad\n\nEn la máxima medida permitida por la ley, los responsables del mantenimiento no serán responsables de ningún daño indirecto, incidental, especial, consecuente o punitivo, ni de ninguna pérdida de datos, ingresos o reputación derivada del uso de Tadami, incluido el uso de fuentes de terceros que decidas añadir.\n\n## 9. Servicios de terceros\n\nTadami puede interactuar con servicios de terceros, incluido Google Drive, y con fuentes de terceros que añadas. Estos servicios y fuentes se rigen por sus propias condiciones, políticas y disponibilidad, y Tadami no tiene control sobre ellos.\n\n## 10. Cambios en Tadami o en las condiciones\n\nPodemos actualizar Tadami o estas condiciones del servicio en cualquier momento. Si continúas usando Tadami después de los cambios, aceptas las condiciones actualizadas.\n\n## 11. Terminación\n\nPuedes dejar de usar Tadami en cualquier momento. Si ya no aceptas estas condiciones, desinstala Tadami y deja de utilizar sus servicios.\n\n## 12. Contacto\n\nSi tienes preguntas sobre estas condiciones o deseas enviar notificaciones relacionadas con derechos de autor o asuntos legales, utiliza la página de incidencias de GitHub del proyecto o los datos de contacto del responsable del mantenimiento que figuran en el repositorio.</string>
     <string name="privacy_policy_text_content"># Política de privacidad de Tadami\n\nÚltima actualización: 2026-04-15\n\nTadami está diseñado para ayudarte a gestionar y sincronizar los datos de tu biblioteca de anime, manga y novelas. Esta política de privacidad explica qué información puede tratar Tadami y cómo se gestiona.\n\n## Información que trata Tadami\n\nTadami puede tratar los siguientes datos localmente en tu dispositivo:\n\n- Metadatos de la biblioteca y datos de lectura\n- Datos de copias de seguridad y restauración creados por Tadami\n- Preferencias y ajustes de Tadami\n- Un identificador de dispositivo generado localmente que se utiliza para resolver conflictos de sincronización\n\nSi activas la sincronización con Google Drive, Tadami también trata:\n\n- Tokens de acceso y de actualización de Google OAuth\n- Metadatos de archivos de Google Drive necesarios para la sincronización\n- Datos de copias de seguridad subidos al espacio de datos de aplicaciones de tu Google Drive o descargados desde él\n\n## Cómo se utilizan los datos\n\nTadami utiliza estos datos únicamente para:\n\n- Mostrar y gestionar tu biblioteca de anime, manga y novelas\n- Crear y restaurar copias de seguridad locales\n- Sincronizar tus datos entre dispositivos cuando activas la sincronización con Google Drive\n- Detectar qué dispositivo realizó la última sincronización\n\n## Almacenamiento\n\n- La mayoría de los datos de Tadami se almacenan localmente en tu dispositivo.\n- Si activas la sincronización con Google Drive, los datos de sincronización se almacenan en el espacio de datos de aplicaciones de Google Drive.\n- Los tokens de OAuth se almacenan localmente en tu dispositivo para que Tadami pueda mantener tu sesión de Google Drive.\n\n## Intercambio de datos\n\nTadami no vende tus datos personales.\n\nTadami solo envía datos a Google cuando utilizas expresamente las funciones de inicio de sesión o sincronización con Google Drive. En ese caso, Google puede tratar los datos de acuerdo con sus propias condiciones y su política de privacidad.\n\n## Permisos y acceso\n\nCuando inicias sesión con Google Drive, concedes a Tadami acceso únicamente a los ámbitos de permiso necesarios para la sincronización:\n\n- drive.file\n- drive.appdata\n\n## Tus opciones\n\nPuedes:\n\n- Usar Tadami sin sincronización con Google Drive\n- Desactivar la sincronización en la nube en cualquier momento\n- Cerrar sesión en Google Drive\n- Eliminar los datos de sincronización de Google Drive a través de Tadami, si esta opción está disponible\n\n## Conservación de los datos\n\nLos datos locales permanecen en tu dispositivo hasta que los eliminas o desinstalas Tadami.\n\nSi la sincronización con Google Drive está activada, los datos de sincronización permanecen en tu Google Drive hasta que los eliminas o revocas el acceso de Tadami.\n\nLos tokens de OAuth se eliminan cuando cierras sesión o borras los datos de Tadami.\n\n## Menores\n\nTadami no está destinado al uso por parte de menores sin la supervisión adecuada.\n\n## Cambios en esta política\n\nEsta política de privacidad puede actualizarse periódicamente. La versión más reciente se publicará en este repositorio.\n\n## Contacto\n\nSi tienes preguntas sobre esta política de privacidad, utiliza la página de incidencias de GitHub del proyecto o los datos de contacto del responsable del mantenimiento que figuran en el repositorio.</string>
-    <string name="pref_copyright_dmca_text"># Política de derechos de autor y notificación DMCA\n\n_Última actualización: 2026-06-25_\n\nEl proyecto Tadami respeta los derechos de propiedad intelectual y no aloja ni distribuye contenido protegido por derechos de autor. Este repositorio contiene únicamente código fuente de software. Tadami no incluye fuentes, extensiones ni repositorios, ni aloja el contenido de terceros proporcionado por las fuentes que añaden los usuarios.\n\n## Notificación de material en este repositorio\n\nSi consideras que algún material de este repositorio infringe tus derechos de autor, envía una notificación que incluya todos los elementos siguientes:\n\n1. Tus datos de contacto: nombre, dirección y correo electrónico.\n2. La identificación de la obra protegida por derechos de autor que consideras que se ha infringido.\n3. La identificación de los archivos o las URL concretos de este repositorio que consideras que infringen tus derechos.\n4. Una declaración de que crees de buena fe que el uso no está autorizado por el titular de los derechos de autor, su representante o la ley.\n5. Una declaración, bajo pena de perjurio, de que la información de tu notificación es exacta y de que eres el titular de los derechos de autor o estás autorizado para actuar en su nombre.\n6. Tu firma física o electrónica.\n\n### Dónde enviarla\n\nEnvía tu notificación por correo electrónico a **[jannople7@gmail.com](mailto:jannople7@gmail.com)** o abre un informe confidencial de seguridad o asuntos legales en GitHub.\n\nRevisaremos las notificaciones válidas y actuaremos en consecuencia, lo que puede incluir retirar el material identificado o inhabilitar el acceso a él.\n\n## Contenido proporcionado por fuentes añadidas por los usuarios\n\nTadami no aloja el contenido proporcionado por las fuentes de terceros que un usuario decide añadir. Si tu notificación se refiere a ese contenido, debes dirigirla a los operadores de dichas fuentes o a sus proveedores de alojamiento, no al proyecto Tadami, que no tiene control sobre ellos.\n\n## Contranotificación\n\nSi se ha retirado material que enviaste y consideras que se debe a un error o a una identificación incorrecta, puedes presentar una contranotificación con información equivalente y una declaración, bajo pena de perjurio, de tu convicción de buena fe.</string>
+    <string name="pref_copyright_dmca_text"># Política de derechos de autor y notificación DMCA\n\n_Última actualización: 2026-06-25_\n\nEl proyecto Tadami respeta los derechos de propiedad intelectual y **no aloja ni distribuye contenido protegido por derechos de autor**. Este repositorio contiene **únicamente código fuente de software**. Tadami no incluye fuentes, extensiones ni repositorios, ni aloja el contenido de terceros proporcionado por las fuentes que añaden los usuarios.\n\n## Notificación de material en este repositorio\n\nSi consideras que algún material **de este repositorio** infringe tus derechos de autor, envía una notificación que incluya todos los elementos siguientes:\n\n1. Tus datos de contacto: nombre, dirección y correo electrónico.\n2. La identificación de la obra protegida por derechos de autor que consideras que se ha infringido.\n3. La identificación de los archivos o las URL concretos de este repositorio que consideras que infringen tus derechos.\n4. Una declaración de que crees de buena fe que el uso no está autorizado por el titular de los derechos de autor, su representante o la ley.\n5. Una declaración, bajo pena de perjurio, de que la información de tu notificación es exacta y de que eres el titular de los derechos de autor o estás autorizado para actuar en su nombre.\n6. Tu firma física o electrónica.\n\n**Dónde enviarla:** envía tu notificación por correo electrónico a **[jannople7@gmail.com](mailto:jannople7@gmail.com)** (o abre un informe confidencial de seguridad o asuntos legales en GitHub).\n\nRevisaremos las notificaciones válidas y actuaremos en consecuencia, lo que puede incluir retirar el material identificado o inhabilitar el acceso a él.\n\n## Contenido proporcionado por fuentes añadidas por los usuarios\n\nTadami **no aloja** el contenido proporcionado por las fuentes de terceros que un usuario decide añadir. Si tu notificación se refiere a ese contenido, debes dirigirla a los operadores de dichas fuentes o a sus proveedores de alojamiento, no al proyecto Tadami, que no tiene control sobre ellos.\n\n## Contranotificación\n\nSi se ha retirado material que enviaste y consideras que se debe a un error o a una identificación incorrecta, puedes presentar una contranotificación con información equivalente y una declaración, bajo pena de perjurio, de tu convicción de buena fe.</string>
     <!-- Beginner tutorial / coach marks -->
     <string name="onboarding_experience_title">Tu nivel de experiencia</string>
     <string name="onboarding_experience_desc">Elige cuánta orientación quieres recibir al usar la aplicación.</string>
@@ -267,7 +267,7 @@
     <string name="tip_browse_title">Aquí están las fuentes</string>
     <string name="tip_browse_body">La aplicación no incluye fuentes. Puedes añadir tus propios repositorios desde esta pestaña.</string>
     <string name="tip_add_repo_title">Añadir un repositorio</string>
-    <string name="tip_add_repo_body">Para añadir fuentes y extensiones, utiliza la función de importación (consulta los ajustes).\n\nTadami no proporciona ni verifica los repositorios y las extensiones. Tadami no controla su contenido ni su disponibilidad. Es tu responsabilidad asegurarte de que puedes acceder legalmente a su contenido, y los añades bajo tu propia responsabilidad.</string>
+    <string name="tip_add_repo_body">Para añadir fuentes y extensiones, utiliza la función de importación (consulta los ajustes).\n\nTadami no proporciona ni verifica los repositorios y las extensiones. Tadami no controla su contenido ni su disponibilidad. Es tu responsabilidad asegurarte de que puedes acceder legalmente a su contenido, y los añades totalmente por tu cuenta y riesgo.</string>
     <string name="tip_more_title">Más opciones</string>
     <string name="tip_more_body">Aquí encontrarás los ajustes, las descargas y los controles del tutorial. Puedes repetir esta guía en cualquier momento desde los ajustes.</string>
     <string name="pref_tutorial_category">Tutorial</string>
@@ -279,12 +279,12 @@
     <string name="pref_category_general">General</string>
     <string name="pref_category_appearance">Apariencia</string>
     <string name="pref_category_library">Biblioteca</string>
-    <string name="pref_category_reader">Visor</string>
+    <string name="pref_category_reader">Visor de manga</string>
     <string name="pref_category_downloads">Descargas</string>
     <string name="pref_category_tracking">Seguimiento</string>
     <string name="pref_category_advanced">Avanzado</string>
     <string name="pref_category_about">Acerca de</string>
-    <string name="pref_appearance_summary">Temas de colores y formatos de fecha</string>
+    <string name="pref_appearance_summary">Tema, formato de fecha y hora</string>
     <string name="pref_haptic_feedback">Respuesta háptica</string>
     <string name="pref_haptic_feedback_summary">La opción parcial mantiene la respuesta selectiva actual. La opción completa activa la vibración al tocar elementos y botones.</string>
     <string name="pref_haptic_feedback_partial">Parcial</string>
@@ -297,7 +297,7 @@
     <string name="label_library_update_pacing_empty">No hay fuentes disponibles</string>
     <string name="label_library_update_pacing_empty_search">Ninguna fuente coincide con tu búsqueda</string>
     <string name="action_timeout_settings">Ajustes de tiempo de espera</string>
-    <string name="pref_library_summary">Categorías, actualizaciones generales y acciones al deslizar el dedo</string>
+    <string name="pref_library_summary">Categorías, actualización global y acciones al deslizar en capítulos</string>
     <string name="pref_reader_summary">Modos de lectura, apariencia y navegación</string>
     <string name="pref_downloads_summary">Descargas automáticas y por adelantado</string>
     <string name="pref_tracking_summary">Sincroniza tu progreso de lectura; unidireccional o mejorada</string>
@@ -318,14 +318,14 @@
     <string name="pref_discord_rpc_status_disconnected">Desconectado (sin sesión activa)</string>
     <string name="pref_discord_rpc_status_invalid_token">Token no válido</string>
     <string name="pref_discord_rpc_warning_title">Integración no oficial</string>
-    <string name="pref_discord_rpc_warning">Discord no admite oficialmente Rich Presence en dispositivos móviles. Esta función se conecta a Discord con el token de tu cuenta, lo que infringe las condiciones del servicio de Discord y puede poner en riesgo tu cuenta. Úsala bajo tu propia responsabilidad.</string>
+    <string name="pref_discord_rpc_warning">Discord no admite oficialmente Rich Presence en dispositivos móviles. Esta función se conecta a Discord con el token de tu cuenta, lo que infringe las condiciones del servicio de Discord y puede poner en riesgo tu cuenta. Úsala por tu cuenta y riesgo.</string>
     <string name="pref_discord_rpc_warning_confirm">Entiendo los riesgos</string>
     <string name="pref_browse_summary">Fuentes, extensiones y búsqueda global</string>
     <string name="pref_backup_summary">Copias de seguridad manuales y automáticas, almacenamiento</string>
-    <string name="pref_security_summary">Pantalla segura y desbloqueo biométrico</string>
+    <string name="pref_security_summary">Bloqueo de la aplicación y pantalla segura</string>
     <string name="pref_advanced_summary">Informes de fallos y ahorro de batería</string>
     <!-- General section -->
-    <string name="pref_category_theme">Esquema de colores</string>
+    <string name="pref_category_theme">Tema</string>
     <string name="pref_app_theme">Tema de la aplicación</string>
     <string name="theme_system">Del sistema</string>
     <string name="theme_light">Claro</string>
@@ -335,10 +335,10 @@
     <string name="theme_lavender">Lavanda</string>
     <string name="theme_midnightdusk">Crepúsculo de medianoche</string>
     <string name="theme_monochrome">Monocromo</string>
-    <string name="theme_nord">Norteño</string>
+    <string name="theme_nord">Nord</string>
     <string name="theme_strawberrydaiquiri">Daiquiri de fresa</string>
     <string name="theme_tako">Tako</string>
-    <string name="theme_tealturquoise">Azul marino y turquesa</string>
+    <string name="theme_tealturquoise">Verde azulado y turquesa</string>
     <string name="theme_tokyonight">Tokyo Night</string>
     <string name="theme_yinyang">Yin y yang</string>
     <string name="theme_yotsuba">Yotsuba</string>
@@ -430,7 +430,7 @@
     <string name="ext_reinstall_required">Es necesario reinstalar</string>
     <string name="ext_reinstall_required_hint">Se ha encontrado una versión más reciente de este complemento en otro repositorio. Es necesario reinstalarlo.</string>
     <string name="ext_update_available_banner">Hay una versión más reciente de esta extensión disponible en su tienda.</string>
-    <string name="ext_obsolete">Obsoleto</string>
+    <string name="ext_obsolete">Sin tienda asociada</string>
     <string name="ext_needs_app_update">Es necesario actualizar</string>
     <string name="extension_needs_app_update_message">Esta extensión requiere una versión más reciente de la aplicación. Actualiza la aplicación para instalarla.</string>
     <string name="ext_repo_update_short">Repositorio diferente</string>
@@ -455,7 +455,7 @@
     <string name="ext_app_info">Información de la aplicación</string>
     <string name="untrusted_extension">La extensión no es fiable</string>
     <string name="untrusted_extension_message">Una extensión maliciosa puede leer credenciales de inicio guardadas o ejecutar cualquier tipo de código en tu dispositivo. \n \nAl marcar al autor como de confianza aceptas estos riesgos.</string>
-    <string name="obsolete_extension_message">Esta extensión ya no está disponible. Puede que no funcione bien y te cause problemas con el resto de la aplicación, te recomendamos desinstalarla.</string>
+    <string name="obsolete_extension_message">Esta extensión no está asociada a ninguna tienda. No recibirá actualizaciones, puede que no funcione bien y puede causar problemas con la aplicación. Se recomienda desinstalarla.</string>
     <string name="remove_private_extension_message">¿Seguro que quieres quitar la extensión «%s»?</string>
     <string name="extension_api_error">No se han podido obtener las extensiones disponibles</string>
     <string name="ext_info_version">Versión</string>
@@ -475,7 +475,7 @@
     <string name="ext_installer_shizuku_unavailable_dialog">Instala e inicia Shizuku para utilizar Shizuku como instalador de extensiones.</string>
     <string name="ext_installer_dhizuku_stopped">Dhizuku no está activo</string>
     <string name="ext_installer_dhizuku_unavailable_dialog">Instala y activa Dhizuku como propietario del dispositivo (Device Owner) para usarlo como instalador de extensiones.</string>
-    <string name="ext_revoke_trust">Dejar de marcar todas la extensiones desconocidas como de confianza</string>
+    <string name="ext_revoke_trust">Dejar de marcar todas las extensiones desconocidas como de confianza</string>
     <string name="ext_auto_update_pref">Actualizar extensiones automáticamente</string>
     <string name="ext_auto_update_pref_summary">Instala las actualizaciones de extensiones en segundo plano sin mostrar avisos. Requiere el instalador Private.</string>
     <string name="ext_auto_update_security_title">Aviso de seguridad</string>
@@ -501,14 +501,14 @@
     <string name="label_add_store_input">Dirección URL de la tienda</string>
     <string name="error_repo_exists">¡Este repositorio ya existe!</string>
     <string name="error_store_exists">¡Esta tienda ya existe!</string>
-    <string name="action_delete_repo">Borrar repositorio</string>
+    <string name="action_delete_repo">Eliminar repositorio</string>
     <string name="action_delete_store">Eliminar tienda</string>
     <string name="invalid_repo_name">La dirección URL del repositorio no parece ser correcta</string>
     <string name="invalid_store_name">La dirección URL de la tienda no es válida</string>
-    <string name="delete_repo_confirmation">¿Seguro que quieres borrar el repositorio «%s»?</string>
-    <string name="delete_store_confirmation">¿Quieres eliminar la tienda %s?</string>
+    <string name="delete_repo_confirmation">¿Quieres eliminar el repositorio «%s»?</string>
+    <string name="delete_store_confirmation">¿Quieres eliminar la tienda «%s»?</string>
     <string name="add_repo_confirmation">¿Quieres añadir el repositorio «%s»?</string>
-    <string name="add_store_confirmation">¿Quieres añadir la tienda %s?</string>
+    <string name="add_store_confirmation">¿Quieres añadir la tienda «%s»?</string>
     <string name="action_open_repo">Abrir repositorio</string>
     <string name="action_open_store">Abrir tienda de fuentes</string>
     <string name="action_replace_repo">Reemplazar</string>
@@ -517,7 +517,7 @@
     <string name="action_replace_store_title">La huella digital de la clave de firma ya existe</string>
     <string name="action_replace_repo_message">El repositorio %1$s tiene la misma huella digital de clave de la firma que %2$s.
 \nSi esto es lo esperado, %2$s será reemplazado, de lo contrario contacte con quien mantiene su repositorio.</string>
-    <string name="action_replace_store_message">La tienda %1$s tiene la misma huella digital de clave de firma que %2$s.\n\nSi esto es lo esperado, se reemplazará %2$s. De lo contrario, contacta con el responsable del mantenimiento de tu tienda.</string>
+    <string name="action_replace_store_message">La tienda %1$s tiene la misma huella digital de clave de firma que %2$s.\nSi esto es lo esperado, se reemplazará %2$s. De lo contrario, contacta con el responsable del mantenimiento de tu tienda.</string>
     <!-- Reader section -->
     <string name="pref_fullscreen">Pantalla completa</string>
     <string name="pref_show_navigation_mode">Ver superposición con zonas de toque</string>
@@ -531,7 +531,7 @@
     <string name="pref_cutout_short">Mostrar contenido en el área recortada</string>
     <string name="pref_page_transitions">Transiciones de página animadas</string>
     <string name="pref_category_eink">Tinta electrónica</string>
-    <string name="pref_flash_page">Parpadear a blanco al cambiar de página</string>
+    <string name="pref_flash_page">Parpadear al cambiar de página</string>
     <string name="pref_flash_page_summ">Esta transición minimiza las manchas y el efecto de retención de imagen en pantallas de tinta electrónica</string>
     <string name="pref_flash_duration">Duración</string>
     <string name="pref_flash_duration_summary">%1$s ms</string>
@@ -555,7 +555,7 @@
     <string name="reader_auto_webtoon_detected_confirm">Cambiar</string>
     <string name="pref_hardware_bitmap_threshold">Elegir un tamaño máximo con el que decodificar imágenes por hardware</string>
     <string name="pref_hardware_bitmap_threshold_default">Predeterminado (%d)</string>
-    <string name="pref_hardware_bitmap_threshold_summary">Si el visor carga una página en blanco te recomendamos ir reduciéndolo poco a poco hasta que funcione.\nLímite actual: %s</string>
+    <string name="pref_hardware_bitmap_threshold_summary">Si el visor carga una página en blanco, te recomendamos ir reduciéndolo poco a poco hasta que funcione.\nLímite actual: %s</string>
     <string name="pref_crop_borders">Recortar bordes</string>
     <string name="pref_custom_brightness">Utilizar brillo personalizado</string>
     <string name="pref_grayscale">Escala de grises</string>
@@ -599,7 +599,7 @@
     <string name="gray_background">Gris</string>
     <string name="black_background">Negro</string>
     <string name="automatic_background">Automático</string>
-    <string name="pref_viewer_type">Sentido de lectura normal</string>
+    <string name="pref_viewer_type">Modo de lectura predeterminado</string>
     <string name="l_nav">En forma de L</string>
     <string name="kindlish_nav">Estilo Kindle</string>
     <string name="edge_nav">Borde</string>
@@ -630,7 +630,7 @@
     <string name="scale_type_original_size">Tamaño original</string>
     <string name="scale_type_smart_fit">Ajuste inteligente</string>
     <string name="pref_navigate_pan">Desplazarse por el resto de la página antes de cambiar</string>
-    <string name="pref_landscape_zoom">Acercar la vista en horizontal</string>
+    <string name="pref_landscape_zoom">Acercar automáticamente las imágenes anchas</string>
     <string name="pref_zoom_start">Ampliación inicial</string>
     <string name="zoom_start_automatic">Automática</string>
     <string name="zoom_start_left">Hacia la izquierda</string>
@@ -651,7 +651,7 @@
     <string name="color_filter_g_value">G</string>
     <string name="color_filter_b_value">B</string>
     <string name="color_filter_a_value">A</string>
-    <string name="pref_always_show_chapter_transition">Hacer transición entre capítulos</string>
+    <string name="pref_always_show_chapter_transition">Mostrar siempre la transición entre capítulos</string>
     <string name="pref_category_reading_mode">Modo de lectura</string>
     <string name="pref_category_reading">Lectura</string>
     <string name="pref_webtoon_side_padding">Espaciado lateral</string>
@@ -660,7 +660,7 @@
     <string name="pref_high">Alta</string>
     <string name="pref_low">Baja</string>
     <string name="pref_lowest">Más baja</string>
-    <string name="pref_webtoon_disable_zoom_out">Desactivar alejar</string>
+    <string name="pref_webtoon_disable_zoom_out">Desactivar el alejamiento</string>
     <string name="pref_save_long_page_position">Guardar la posición dentro de las páginas largas</string>
     <string name="pref_reader_performance_cache">Rendimiento y caché</string>
     <string name="pref_reader_preload_pages_before">Precargar páginas anteriores a la actual</string>
@@ -702,10 +702,10 @@
     <string name="pref_bottom_bar_show_chapter_list">Lista de capítulos</string>
     <string name="pref_bottom_bar_show_settings">Ajustes</string>
     <!-- Downloads section -->
-    <string name="pref_category_delete_chapters">Borrar capítulos</string>
-    <string name="pref_remove_after_marked_as_read">Borrarlos tras marcarlos como leídos de forma manual</string>
-    <string name="pref_remove_after_read">Borrar capítulos terminados de forma automática</string>
-    <string name="pref_remove_bookmarked_chapters">Permitir el borrado de capítulos marcados como favoritos</string>
+    <string name="pref_category_delete_chapters">Eliminar capítulos</string>
+    <string name="pref_remove_after_marked_as_read">Eliminarlos tras marcarlos como leídos de forma manual</string>
+    <string name="pref_remove_after_read">Eliminar capítulos terminados de forma automática</string>
+    <string name="pref_remove_bookmarked_chapters">Permitir eliminar los capítulos marcados como favoritos</string>
     <string name="pref_remove_exclude_categories">Categorías excluidas</string>
     <string name="no_location_set">Todavía no has proporcionado ninguna carpeta</string>
     <string name="invalid_location">Ubicación incorrecta: %s</string>
@@ -737,7 +737,7 @@
     <string name="enhanced_tracking_info">Ofrecen funciones mejoradas para ciertas fuentes. Se hace un seguimiento automático de los títulos al añadirlos a la biblioteca.</string>
     <string name="track_activity_name">Iniciar sesión en el servicio</string>
     <!-- Browse section -->
-    <string name="pref_hide_in_library_items">Saltar elementos que ya estén en la biblioteca</string>
+    <string name="pref_hide_in_library_items">Ocultar los elementos que ya estén en la biblioteca</string>
     <!-- Data and storage section -->
     <string name="pref_storage_location">Ubicación del almacenamiento</string>
     <string name="pref_storage_location_info">Se utiliza para las copias de seguridad automáticas, poder descargar capítulos y abrir los que ya tengas en tu dispositivo.</string>
@@ -750,7 +750,7 @@
     <string name="pref_backup_sister_app_compat_summary">Guarda la copia de seguridad en un formato simplificado y aplanado compatible con Mihon, Komikku y TachiyomiSY.</string>
     <string name="pref_restore_backup">Restaurar copia de seguridad</string>
     <string name="pref_restore_backup_summ">Restaurar la biblioteca a partir de una copia de seguridad</string>
-    <string name="pref_backup_interval">Frecuencia de respaldo automático</string>
+    <string name="pref_backup_interval">Frecuencia de las copias de seguridad automáticas</string>
     <string name="pref_backup_slots">Copias de seguridad automáticas que se conservarán</string>
     <string name="backup_slots_4">4 copias de seguridad (predeterminado)</string>
     <string name="backup_slots_10">10 copias de seguridad</string>
@@ -784,13 +784,13 @@
     <string name="creating_backup_error">No se han podido respaldar los datos</string>
     <string name="missing_storage_permission">No se han concedido los permisos de almacenamiento</string>
     <string name="empty_backup_error">No hay ningún elemento en la biblioteca que respaldar</string>
-    <string name="create_backup_file_error">No se ha podido crear un archivo de respaldo</string>
-    <string name="restore_miui_warning">Es posible que las funciones de copia de respaldo y restauración no funcionen correctamente si la opción «Optimización de MIUI» está desactivada.</string>
+    <string name="create_backup_file_error">No se ha podido crear un archivo de copia de seguridad</string>
+    <string name="restore_miui_warning">Es posible que las funciones de copia de seguridad y restauración no funcionen correctamente si la opción «Optimización de MIUI» está desactivada.</string>
     <string name="restore_in_progress">La restauración ya está en curso</string>
     <string name="restoring_backup">Restaurando copia de seguridad</string>
-    <string name="restoring_backup_error">Ha fallado la restauración de la copia de respaldo</string>
+    <string name="restoring_backup_error">Ha fallado la restauración de la copia de seguridad</string>
     <string name="restoring_backup_canceled">Se ha cancelado la restauración</string>
-    <string name="backup_info">Es una buena idea tener copias de respaldo fuera de tu dispositivo. Ten en cuenta que incluyen contraseñas y otros datos privados que seguramente no quieras compartir.</string>
+    <string name="backup_info">Las copias de seguridad contienen datos sensibles, incluidas las contraseñas guardadas. No las guardes en ubicaciones poco fiables ni las compartas sin cuidado: elige con atención dónde guardarlas.</string>
     <string name="last_auto_backup_info">Última copia automática: %s</string>
     <string name="backup_step_content">Paso 1: Qué se incluye en el archivo</string>
     <string name="backup_step_compatibility">Paso 2: Compatibilidad</string>
@@ -846,11 +846,11 @@
     <string name="pref_reset_viewer_flags_success">Se han restablecido los ajustes del visor</string>
     <string name="pref_reset_viewer_flags_error">No se pudieron restablecer los ajustes del visor</string>
     <string name="pref_dump_crash_logs">Compartir los registros de fallos</string>
-    <string name="pref_dump_crash_logs_summary">Guarda los registros de errores en un archivo para compartirlos con los desarrolladores</string>
+    <string name="pref_dump_crash_logs_summary">Guarda los registros de errores y de diagnóstico de copias de seguridad en un archivo para compartirlos con los desarrolladores. Activa primero el registro detallado para obtener más información.</string>
     <string name="label_background_activity">Actividad en segundo plano</string>
     <string name="label_haptic_feedback">Respuesta háptica</string>
     <string name="pref_disable_battery_optimization">Desactivar la optimización de batería</string>
-    <string name="pref_disable_battery_optimization_summary">Mejora la cadencia de las actualizaciones y las copias de respaldo que se hagan en segundo plano</string>
+    <string name="pref_disable_battery_optimization_summary">Ayuda a que las actualizaciones de la biblioteca y las copias de seguridad en segundo plano funcionen mejor</string>
     <string name="battery_optimization_disabled">La optimización de la batería ya está desactivada</string>
     <string name="battery_optimization_setting_activity_not_found">No se pudieron abrir los ajustes del dispositivo</string>
     <string name="about_dont_kill_my_app">Algunos fabricantes restringen aún más ciertas aplicaciones y detienen sus servicios en segundo plano. Esta página web tiene más información sobre cómo solucionarlo.</string>
@@ -873,10 +873,10 @@
     <!-- More -->
     <string name="fdroid_warning">No damos soporte oficial a las versiones de F-Droid.
 \nToca para más información.</string>
-    <string name="label_downloaded_only">Sólo ya descargados</string>
+    <string name="label_downloaded_only">Solo descargados</string>
     <string name="pref_incognito_mode">Modo incógnito</string>
     <string name="pref_incognito_mode_summary">Pausa el historial de lectura</string>
-    <string name="pref_incognito_mode_extension_summary">Pausa el historial de lectura para el contenido de la extensión</string>
+    <string name="pref_incognito_mode_extension_summary">Pausa el historial de lectura para esta extensión (se mantiene al reiniciar)</string>
     <string name="pref_incognito_policy_section">Modo incógnito de las extensiones</string>
     <string name="pref_incognito_policy">Incógnito automático</string>
     <string name="pref_incognito_policy_summary">No es el interruptor de la pantalla Más. Determina cuándo las extensiones entran automáticamente en modo incógnito mientras el modo incógnito global está desactivado. Los interruptores individuales de los ajustes de cada extensión siguen aplicándose. El modo incógnito global de la pantalla Más siempre tiene prioridad.</string>
@@ -939,31 +939,31 @@
     <string name="cancelled">Cancelada</string>
     <string name="on_hiatus">En pausa</string>
     <string name="add_to_library">Añadir a la biblioteca</string>
-    <string name="in_library">En biblioteca</string>
+    <string name="in_library">En la biblioteca</string>
     <!-- missing confirm menu after Compose rewrite #7901 -->
-    <string name="remove_from_library">Eliminar de biblioteca</string>
+    <string name="remove_from_library">Eliminar de la biblioteca</string>
     <string name="unknown_title">Título desconocido</string>
     <string name="confirm_add_duplicate_manga">Ya tienes un elemento en la biblioteca con este mismo nombre.
 \n
 \n¿Seguro que quieres continuar?</string>
-    <string name="manga_added_library">Añadido a biblioteca</string>
-    <string name="manga_removed_library">Quitado de biblioteca</string>
+    <string name="manga_added_library">Añadido a la biblioteca</string>
+    <string name="manga_removed_library">Quitado de la biblioteca</string>
     <string name="manga_info_expand">Más</string>
     <string name="manga_info_collapse">Menos</string>
-    <string name="delete_downloads_for_manga">¿Quieres borrar los capítulos descargados?</string>
+    <string name="delete_downloads_for_manga">¿Quieres eliminar los capítulos descargados?</string>
     <string name="copied_to_clipboard_plain">Se ha copiado al portapapeles</string>
     <string name="copied_to_clipboard">Copiado al portapapeles:\n«%1$s»</string>
     <string name="clipboard_copy_error">No se pudo copiar al portapapeles</string>
     <string name="copy_title">Copiar título</string>
     <string name="source_not_installed">Fuente no instalada: %1$s</string>
-    <string name="snack_add_to_library">¿Añadir manga a la biblioteca?</string>
+    <string name="snack_add_to_library">¿Añadir a la biblioteca?</string>
     <string name="description_placeholder">Sin descripción</string>
     <!-- Manga chapters -->
     <string name="display_mode_chapter">Capítulo %1$s</string>
     <string name="manga_display_interval_title">Estimar cada</string>
     <string name="manga_display_modified_interval_title">Forzar actualización cada</string>
     <!-- "... around 2 days" -->
-    <string name="manga_interval_expected_update">Se espera que el siguiente número salga en aproximadamente %1$s, la aplicación busca actualizaciones cada %2$s.</string>
+    <string name="manga_interval_expected_update">Se espera que el siguiente número salga en aproximadamente %1$s; la aplicación busca actualizaciones cada %2$s.</string>
     <string name="manga_interval_expected_update_null">Este manga está terminado o no hay fecha de publicación prevista.</string>
     <string name="manga_interval_expected_update_soon">Pronto</string>
     <string name="manga_interval_custom_amount">Frecuencia de actualización personalizada:</string>
@@ -992,7 +992,7 @@
     <string name="exclude_scanlators">Excluir equipo de traducción</string>
     <string name="no_scanlators_found">No se ha encontrado ningún equipo de traducción</string>
     <string name="confirm_tracker_update">¿Marcar el capítulo %d como leído en los servicios de seguimiento?</string>
-    <string name="trackers_updated_summary">El progreso de lectura ha saltado al capítulo %d</string>
+    <string name="trackers_updated_summary">Rastreadores actualizados al capítulo %d</string>
     <!-- Tracking Screen -->
     <string name="manga_tracking_tab">Seguimiento</string>
     <string name="add_tracking">Añadir seguimiento</string>
@@ -1047,7 +1047,7 @@
     <string name="set_as_cover">Poner como portada</string>
     <string name="cover_updated">Se ha actualizado la portada de la serie</string>
     <string name="share_page_info">%1$s: %2$s, página %3$d</string>
-    <string name="chapter_progress">Pág: %1$d</string>
+    <string name="chapter_progress">Página: %1$d</string>
     <string name="no_next_chapter">Siguiente capítulo no encontrado</string>
     <string name="decode_image_error">No se pudo cargar la imagen</string>
     <string name="confirm_set_image_as_cover">¿Usar esta imagen como portada?</string>
@@ -1082,12 +1082,12 @@
     <string name="updating_library">Actualizando biblioteca</string>
     <string name="update_already_running">Ya se está actualizando</string>
     <string name="cant_open_last_read_chapter">No se pudo abrir el último capítulo leído</string>
-    <string name="updates_last_update_info">La biblioteca se actualizó: %s</string>
+    <string name="updates_last_update_info">Última actualización de la biblioteca: %s</string>
     <string name="updates_last_update_info_just_now">Ahora mismo</string>
     <string name="relative_time_span_never">Nunca</string>
     <string name="action_view_upcoming">Ver las próximas actualizaciones</string>
     <!-- Upcoming -->
-    <string name="upcoming_guide">Próxima guía</string>
+    <string name="upcoming_guide">Guía de próximos lanzamientos</string>
     <string name="upcoming_calendar_next">Próximo mes</string>
     <string name="upcoming_calendar_prev">Mes anterior</string>
     <!-- History -->
@@ -1102,7 +1102,7 @@
     <!-- Source migration screen -->
     <string name="migration_help_guide">Guía de migración de fuentes</string>
     <string name="migration_dialog_what_to_include">Seleccionar datos para incluir</string>
-    <string name="migration_selection_prompt">Selecciona una fuente a migrar</string>
+    <string name="migration_selection_prompt">Selecciona la fuente desde la que quieres migrar</string>
     <string name="migration_selected_sources">Seleccionadas</string>
     <string name="migration_available_sources">Disponibles</string>
     <string name="migration_extra_search_query">Consulta de búsqueda adicional</string>
@@ -1143,17 +1143,17 @@
     <string name="not_installed">Sin instalar</string>
     <!-- Crash screen -->
     <string name="crash_screen_title">¡Vaya!</string>
-    <string name="crash_screen_description">%s se ha cerrado por un problema inesperado. Te sugerimos que compartas todos tus registros de depuración, enviándolos a nuestro canal de apoyo en Discord, en inglés.</string>
+    <string name="crash_screen_description">%s ha encontrado un error inesperado. Te sugerimos compartir los registros del error en nuestro canal de soporte en Discord.</string>
     <string name="crash_screen_restart_application">Reiniciar la aplicación</string>
     <!-- Stats screen -->
     <string name="label_overview_section">Resumen</string>
     <string name="label_completed_titles">Leídos del todo</string>
     <string name="label_read_duration">Tiempo de lectura</string>
     <string name="label_titles_section">Títulos</string>
-    <string name="label_titles_in_global_update">Actualizados de forma global</string>
+    <string name="label_titles_in_global_update">En la actualización global</string>
     <string name="label_total_chapters">En total</string>
     <string name="label_read_chapters">Leídos</string>
-    <string name="label_tracker_section">Con seguimiento</string>
+    <string name="label_tracker_section">Seguimiento</string>
     <string name="label_tracked_titles">En servicios de seguimiento</string>
     <string name="label_mean_score">Puntuación media</string>
     <string name="label_used">En uso</string>
@@ -1167,18 +1167,18 @@
     <string name="download_insufficient_space">No se pudo descargar ningún capítulo, queda muy poco espacio</string>
     <string name="download_queue_size_warning">Advertencia: Las descargas grandes pueden llevar a que las fuentes se vuelvan cada vez más lentas y en casos extremos que los servidores limiten o impidan el acceso a Mihon. Toca aquí para más información.</string>
     <!-- Library update service notifications -->
-    <string name="notification_updating_progress">Actualizando biblioteca... (%s)</string>
-    <string name="notification_size_warning">Las actualizaciones grandes pueden implicar un mayor uso de la batería y que los distintos servicios bloqueen o ralenticen el acceso a tu dispositivo. Toca aquí para más información.</string>
+    <string name="notification_updating_progress">Actualizando la biblioteca… (%s)</string>
+    <string name="notification_size_warning">Las actualizaciones grandes perjudican a las fuentes y pueden hacer que las actualizaciones sean más lentas, además de aumentar el uso de la batería. Toca para saber más.</string>
     <string name="notification_new_chapters">Nuevos capítulos encontrados</string>
     <string name="notification_chapters_single">Capítulo %1$s</string>
     <string name="notification_chapters_single_and_more">Capítulo %1$s y %2$d más</string>
     <string name="notification_chapters_multiple">Capítulos %1$s</string>
     <string name="notification_update_error_more">+%1$d más</string>
     <string name="notification_update_error">Actualizaciones fallidas: %1$d</string>
-    <string name="learn_more">Ver más detalles</string>
+    <string name="learn_more">Toca para saber más</string>
     <string name="notification_cover_update_failed">Error al actualizar la portada</string>
     <string name="notification_first_add_to_library">Primero tienes que añadir el título a tu biblioteca</string>
-    <string name="library_errors_help">Si necesitas ayuda para resolver los errores de actualización de la biblioteca mira en %1$s</string>
+    <string name="library_errors_help">Si necesitas ayuda para resolver errores de actualización de la biblioteca, consulta %1$s</string>
     <string name="skipped_reason_completed">Omitido, ya que su publicación ha terminado</string>
     <string name="skipped_reason_not_caught_up">Omitido porque todavía hay capítulos sin leer</string>
     <string name="skipped_reason_not_started">Omitido porque no hay capítulos leídos</string>
@@ -1186,7 +1186,7 @@
     <string name="skipped_reason_not_in_release_period">No se ha comprobado ninguna actualización hoy al no prever ninguna</string>
     <!-- File Picker Titles -->
     <string name="file_select_cover">Elige una imagen de portada</string>
-    <string name="file_select_backup">Elige una copia de respaldo</string>
+    <string name="file_select_backup">Elige una copia de seguridad</string>
     <string name="file_picker_error">No se ha encontrado ninguna aplicación con la que elegir archivos</string>
     <string name="file_picker_uri_permission_unsupported">No se ha podido obtener un acceso continuo a la carpeta, por lo que la aplicación puede fallar de vez en cuando.</string>
     <string name="file_null_uri_error">No has elegido ningún archivo</string>
@@ -1220,7 +1220,7 @@
     <string name="information_cloudflare_interactive_challenge">Cloudflare necesita tu intervención: abre el WebView de la fuente y completa el desafío.</string>
     <string name="information_required_plain">*necesaria</string>
     <!-- Do not translate "WebView" -->
-    <string name="information_webview_required">Primero instala WebView para poder ver contenido de la aplicación</string>
+    <string name="information_webview_required">La aplicación necesita WebView para funcionar</string>
     <!-- Do not translate "WebView" -->
     <string name="information_webview_outdated">Actualiza la aplicación WebView para mejorar la compatibilidad</string>
     <string name="chapter_settings_updated">Se han actualizado los ajustes predeterminados de capítulo</string>
@@ -1251,7 +1251,7 @@
     <string name="remove_manga">Estás a punto de borrar «%s» de tu biblioteca</string>
     <!-- Common exceptions -->
     <!-- Do not translate "WebView" -->
-    <string name="exception_http">HTTP %d, prueba abriendo la página web en WebView</string>
+    <string name="exception_http">HTTP %d, prueba a abrir la página web en WebView</string>
     <string name="exception_offline">Sin conexión a Internet</string>
     <string name="exception_unknown_host">«%s» no parece estar disponible</string>
     <!-- Novel reader - AI Translation -->
@@ -1341,7 +1341,7 @@
     <string name="ai_translator_label_threads">Hilos</string>
     <string name="ai_translator_action_clear_all_cache">Borrar toda la caché</string>
     <string name="ai_translator_section_generation">Generación</string>
-    <string name="ai_translator_section_generation_subtitle">Preajustes y parámetros manuales de muestreo</string>
+    <string name="ai_translator_section_generation_subtitle">Ajustes predefinidos y parámetros manuales de muestreo</string>
     <string name="ai_translator_show_generation">Generación</string>
     <string name="ai_translator_hide_generation">Ocultar generación</string>
     <string name="ai_translator_label_reasoning_level">Nivel de razonamiento</string>
@@ -1491,7 +1491,7 @@
     <!-- Support Project -->
     <string name="support_project">Apoyar el proyecto</string>
     <string name="support_project_summary">Donaciones voluntarias para apoyar el desarrollo</string>
-    <string name="support_info">Las donaciones son completamente voluntarias y no desbloquean funciones prémium, contenido ni ventajas. La aplicación sigue siendo totalmente gratuita y accesible.</string>
+    <string name="support_info">Las donaciones son completamente voluntarias y no desbloquean funciones premium, contenido ni ventajas. La aplicación sigue siendo totalmente gratuita y accesible.</string>
     <string name="support_legal_disclaimer">Las donaciones apoyan únicamente el desarrollo de esta aplicación. No constituyen un pago por contenido, fuentes, extensiones ni repositorios de terceros, ni están relacionadas con ellos. Esta aplicación no aloja ni proporciona contenido; los usuarios añaden y utilizan todas las fuentes según su propio criterio.</string>
     <string name="open_link">Abrir enlace</string>
     <string name="copy_address">Copiar dirección</string>
@@ -1524,7 +1524,7 @@
     <string name="achievement_manga_finale_seeker_title">Buscador de finales</string>
     <string name="achievement_manga_finale_seeker_desc">Completa 50 mangas</string>
     <string name="achievement_manga_long_haul_title">Lector de largo recorrido</string>
-    <string name="achievement_manga_long_haul_desc">Termina un manga con 200 capítulos leídos</string>
+    <string name="achievement_manga_long_haul_desc">Termina un manga con 200 o más capítulos leídos</string>
     <string name="achievement_first_novel_chapter_title">Primeras líneas</string>
     <string name="achievement_first_novel_chapter_desc">Lee tu primer capítulo de novela</string>
     <string name="achievement_read_10_novel_chapters_title">Principiante de las novelas</string>
@@ -1544,7 +1544,7 @@
     <string name="achievement_complete_50_novel_title">Buscador de desenlaces</string>
     <string name="achievement_complete_50_novel_desc">Completa 50 novelas</string>
     <string name="achievement_read_long_novel_title">Maratón de novela</string>
-    <string name="achievement_read_long_novel_desc">Termina una novela con 200 capítulos leídos</string>
+    <string name="achievement_read_long_novel_desc">Termina una novela con 200 o más capítulos leídos</string>
     <string name="achievement_first_episode_title">Primer visionado</string>
     <string name="achievement_first_episode_desc">Ve tu primer episodio</string>
     <string name="achievement_anime_marathoner_title">Maratonista principiante</string>
@@ -1577,7 +1577,7 @@
     <string name="achievement_season_champion_desc">Lee o ve contenido durante 90 días seguidos</string>
     <string name="achievement_yearly_devoted_title">Fiel durante todo el año</string>
     <string name="achievement_yearly_devoted_desc">Lee o ve contenido durante 365 días seguidos</string>
-    <string name="achievement_library_collector_title">Coleccionista de biblioteca</string>
+    <string name="achievement_library_collector_title">Coleccionista de la biblioteca</string>
     <string name="achievement_library_collector_desc">Añade 100 títulos a tu biblioteca</string>
     <string name="achievement_library_keeper_title">Guardián de la biblioteca</string>
     <string name="achievement_library_keeper_desc">Añade 500 títulos a tu biblioteca</string>
@@ -1629,7 +1629,7 @@
     <string name="achievement_settings_explorer_desc">Abre los ajustes 15 veces</string>
     <string name="achievement_stats_viewer_title">Observador de estadísticas</string>
     <string name="achievement_stats_viewer_desc">Abre las estadísticas 5 veces</string>
-    <string name="achievement_theme_changer_title">Cambio de estilo</string>
+    <string name="achievement_theme_changer_title">Cambio de tema</string>
     <string name="achievement_theme_changer_desc">Cambia el tema de la aplicación 10 veces</string>
     <string name="achievement_persistent_clicker_title">Clics persistentes</string>
     <string name="achievement_persistent_clicker_desc">Encuentra el secreto haciendo clic de forma persistente</string>
@@ -1656,7 +1656,7 @@
     <string name="achievement_secret_it_was_me_dio_title">¡Era yo, Dio!</string>
     <string name="achievement_secret_it_was_me_dio_desc">Encuentra el secreto extravagante</string>
     <string name="achievement_secret_king_of_pirates_title">Rey de los piratas</string>
-    <string name="achievement_secret_king_of_pirates_desc">Alcanza la gran ruta de los 1000 puntos</string>
+    <string name="achievement_secret_king_of_pirates_desc">Alcanza la Grand Line de los 1000 puntos</string>
     <string name="achievement_secret_not_even_my_final_form_title">¡Esta ni siquiera es mi forma final!</string>
     <string name="achievement_secret_not_even_my_final_form_desc">Supera los 9000 puntos de logros</string>
     <!-- Treasury rewards -->
@@ -1832,7 +1832,7 @@
     <string name="reels_preload">Precarga</string>
     <string name="reels_preload_wifi_only">Precargar solo con Wi-Fi</string>
     <string name="reels_unmute_hint">Toca para activar el sonido</string>
-    <string name="reels_data_saver_metered">Calidad SD en conexiones medidas</string>
+    <string name="reels_data_saver_metered">SD en redes con datos limitados</string>
     <string name="reels_clear_video_cache">Limpiar la caché de vídeos</string>
     <string name="reels_video_cache_cleared">Se han eliminado %1$s de la caché de vídeos</string>
     <string name="reels_favorites_removed_snackbar">Vídeo eliminado de favoritos</string>
@@ -1874,7 +1874,7 @@
     <string name="reels_custom_feed_search_tags">Buscar etiquetas</string>
     <string name="reels_custom_feed_save">Guardar</string>
     <string name="reels_custom_feed_save_failed">No se ha podido guardar</string>
-    <string name="reels_hide_menu">Más</string>
+    <string name="reels_hide_menu">Ocultar</string>
     <string name="reels_hide_dialog_title">Ajustes de recomendaciones</string>
     <string name="reels_clear_display">Pantalla limpia</string>
     <string name="reels_hide_video">Ocultar este Reel</string>
@@ -1959,7 +1959,7 @@
     <string name="exception_network">No se pudo conectar con la fuente. Comprueba tu conexión a Internet e inténtalo de nuevo.</string>
     <string name="exception_timeout">La fuente no ha respondido a tiempo. Inténtalo más tarde.</string>
     <string name="exception_source_error">No se pudieron cargar los datos de la fuente. Inténtalo más tarde.</string>
-    <string name="reels_action_rotate">Expandir</string>
+    <string name="reels_action_rotate">Rotar</string>
     <string name="reels_action_portrait">Vertical</string>
     <string name="reels_seek_notice_back">-%1$d s</string>
     <string name="reels_seek_notice_forward">+%1$d s</string>
@@ -2059,7 +2059,7 @@
     <string name="crystal_apply">Aplicar</string>
     <string name="crystal_remove">Quitar</string>
     <string name="crystal_cancel">Cancelar</string>
-    <string name="crystal_variant_fold">Orejitas quietas</string>
+    <string name="crystal_variant_fold">Orejitas silenciosas</string>
     <string name="crystal_variant_point">Silueta estelar</string>
     <string name="crystal_variant_thread">Hilo de luz</string>
     <string name="crystal_palette_moon">Seda Lunar</string>
@@ -2071,8 +2071,8 @@
     <string name="crystal_debug_reset">Reiniciar y empezar de nuevo</string>
     <string name="crystal_debug_replay">Repetir sin reiniciar recompensas</string>
     <string name="crystal_debug_reset_failed">Falló el reinicio. No se ha iniciado ninguna escena nueva.</string>
-    <string name="crystal_debug_release">Objetivo de liberación</string>
-    <string name="crystal_debug_skipped">Liberación omitida</string>
+    <string name="crystal_debug_release">Versión objetivo</string>
+    <string name="crystal_debug_skipped">Versión omitida</string>
     <string name="crystal_debug_claimed">Ya recibido</string>
     <string name="crystal_debug_preview">Vista previa visual — sin recompensas</string>
     <string name="crystal_debug_title_input">Título a comprobar</string>
@@ -2085,15 +2085,15 @@
     <string name="crystal_front_heart">Desde el corazón</string>
     <string name="crystal_front_aurora">Onda Aurora</string>
     <string name="unlockable_special_crystal_relic">Estrella de Cristal</string>
-    <string name="unlockable_avatar_frame_crystal_ears">Orejas Silenciosas</string>
+    <string name="unlockable_avatar_frame_crystal_ears">Orejitas silenciosas</string>
     <string name="unlockable_special_background_crystal_warm_paws">Huellas Cálidas</string>
     <string name="unlockable_title_crystal_light_keeper">Guardián de la Luz</string>
     <string name="unlockable_home_badge_crystal_memory_paw">Huella de Memoria</string>
     <string name="unlockable_profile_crystal_moon_silk">Seda Lunar</string>
     <string name="crystal_relic_description">Un cristal vivo que siempre guía de vuelta al recuerdo.</string>
-    <string name="crystal_frame_description">Tres formas suaves para tu retrato. Orejitas que guardan un poco de calor.</string>
+    <string name="crystal_frame_description">Tres formas para el marco de tu avatar. Los colores siguen la paleta Crystal.</string>
     <string name="crystal_paws_description">Pasos ligeros en tu biblioteca. Un silencioso «estoy aquí» entre las páginas. 🐾</string>
-    <string name="crystal_title_description">Mantén tu luz cerca del corazón.</string>
+    <string name="crystal_title_description">Un título opalescente con una suave ola de luz.</string>
     <string name="crystal_badge_description">Una pequeña huella junto a tu nombre, para que un ronroneo cálido siempre te encuentre.</string>
     <string name="crystal_silk_description">Seda, luz de luna y tonos suaves. Un poco de suavidad para tus recuerdos.</string>
     <string name="crystal_palette_title">Paleta Crystal</string>
@@ -2186,21 +2186,21 @@
 <string name="reels_vault_tab_follows">Seguidos</string>
 <string name="reels_unmute_short">Activar sonido</string>
 <string name="reels_hide_dialog_subtitle">Elige qué quitar de tu feed. Puedes restaurarlo cuando quieras en Ocultos.</string>
-<string name="reels_hide_video_subtitle">Quita solo este video</string>
+<string name="reels_hide_video_subtitle">Quita solo este vídeo</string>
 <string name="reels_hide_author_subtitle">Todos los reels de este creador</string>
 <string name="reels_offline_short">Sin conexión</string>
-<string name="reels_album_refresh_added">Se añadieron %1$d videos nuevos</string>
-<string name="reels_album_refresh_no_new">No hay videos nuevos</string>
+<string name="reels_album_refresh_added">Se añadieron %1$d vídeos nuevos</string>
+<string name="reels_album_refresh_no_new">No hay vídeos nuevos</string>
 <string name="reels_album_refresh_error">No se pudo actualizar el álbum</string>
 <string name="reels_album_loaded_count">Cargados: %1$d</string>
 <string name="reels_album_load_batch">+%1$d</string>
 <string name="reels_album_load_more_batch">Cargar más (+%1$d)</string>
-<string name="reels_album_batch_loaded">Se cargaron +%1$d videos</string>
+<string name="reels_album_batch_loaded">Se cargaron +%1$d vídeos</string>
 <string name="reels_album_badge_new">NUEVO</string>
 <string name="reels_album_stop_loading">Detener</string>
 <string name="reels_filter_section_media">Tipo de contenido</string>
 <string name="reels_filter_media_all">Todo</string>
-<string name="reels_filter_media_video_only">Solo videos</string>
+<string name="reels_filter_media_video_only">Solo vídeos</string>
 <string name="reels_filter_media_photo_only">Solo fotos</string>
 <string name="reels_filter_duration_gte_30s">≥ 30 s</string>
 <string name="reels_filter_duration_gte_1m">≥ 1 min</string>
@@ -2218,7 +2218,7 @@
 <string name="reels_drawer_title_player">Ajustes del reproductor</string>
 <string name="reels_drawer_title_offline_network">Tadami: sin conexión y red</string>
 <string name="reels_drawer_title_playlist">Lista de la fuente</string>
-<string name="reels_drawer_section_video_quality">VIDEO Y CALIDAD</string>
+<string name="reels_drawer_section_video_quality">VÍDEO Y CALIDAD</string>
 <string name="reels_quality_hd_title">Alta calidad (HD)</string>
 <string name="reels_quality_hd_subtitle">La mayor calidad disponible</string>
 <string name="reels_quality_sd_subtitle">Calidad estándar • Ahorra datos</string>
@@ -2227,7 +2227,7 @@
 <string name="reels_aspect_mode_fit">Cuadro completo (ajustar)</string>
 <string name="reels_drawer_section_playback_speed">VELOCIDAD DE REPRODUCCIÓN</string>
 <string name="reels_drawer_section_automation_sleep">AUTOMATIZACIÓN Y SUEÑO</string>
-<string name="reels_auto_advance_subtitle">Reproduce el siguiente video al terminar</string>
+<string name="reels_auto_advance_subtitle">Reproduce el siguiente vídeo al terminar</string>
 <string name="reels_sleep_timer_current">Actual: %1$s</string>
 <string name="reels_drawer_section_privacy">PRIVACIDAD DEL FEED</string>
 <string name="reels_incognito_subtitle">No registrar reproducciones en el historial de Tadami</string>
@@ -2236,14 +2236,14 @@
 <string name="reels_data_saver_title">Ahorro de datos</string>
 <string name="reels_data_saver_subtitle">Forzar reproducción en menor calidad</string>
 <string name="reels_drawer_section_offline_storage">ALMACENAMIENTO SIN CONEXIÓN</string>
-<string name="reels_playlist_empty">No hay videos en esta lista</string>
+<string name="reels_playlist_empty">No hay vídeos en esta lista</string>
 <string name="reels_unknown_author">creador</string>
 <string name="reels_duration_seconds">%1$d s</string>
 <string name="reels_untitled">Sin título</string>
 <string name="reels_deck_title">Controles</string>
 <string name="reels_rail_action_options">Opciones</string>
 <string name="reels_deck_tab_now">Reproductor</string>
-<string name="reels_deck_tab_stream">Feed</string>
+<string name="reels_deck_tab_stream">Lista</string>
 <string name="reels_deck_tab_vault">Bóveda</string>
 <string name="reels_cc_auto_short">Auto</string>
 <string name="reels_cc_tap_pause_short">Pausa al tocar</string>

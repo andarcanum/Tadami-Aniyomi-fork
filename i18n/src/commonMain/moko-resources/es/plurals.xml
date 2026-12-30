@@ -99,11 +99,13 @@
     <!-- Plurales adicionales en espanol -->
     <plurals name="reader_finale_chapters">
         <item quantity="one">%1$d capítulo</item>
+        <item quantity="many">%1$d capítulos</item>
         <item quantity="other">%1$d capítulos</item>
     </plurals>
 
     <plurals name="reader_finale_days_on_shelf">
         <item quantity="one">en tu biblioteca desde hace %1$d día</item>
+        <item quantity="many">en tu biblioteca desde hace %1$d días</item>
         <item quantity="other">en tu biblioteca desde hace %1$d días</item>
     </plurals>
 </resources>
