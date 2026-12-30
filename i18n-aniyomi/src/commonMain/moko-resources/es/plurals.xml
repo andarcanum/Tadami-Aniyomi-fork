@@ -16,12 +16,12 @@
         <item quantity="other">Próximos %d episodios</item>
     </plurals>
     <plurals name="notification_new_episodes_summary">
-        <item quantity="one">Para 1 título</item>
+        <item quantity="one">Para %d título</item>
         <item quantity="many">Para %d títulos</item>
         <item quantity="other">Para %d títulos</item>
     </plurals>
     <plurals name="notification_episodes_generic">
-        <item quantity="one">1 nuevo episodio</item>
+        <item quantity="one">%d nuevo episodio</item>
         <item quantity="many">%1$d nuevos episodios</item>
         <item quantity="other">%1$d nuevos episodios</item>
     </plurals>
@@ -31,7 +31,7 @@
         <item quantity="other">%d segundos</item>
     </plurals>
     <plurals name="notification_episodes_multiple_and_more">
-        <item quantity="one">Episodios %1$s y 1 más</item>
+        <item quantity="one">Episodios %1$s y %2$d más</item>
         <item quantity="many">Episodios %1$s y %2$d más</item>
         <item quantity="other">Episodios %1$s y %2$d más</item>
     </plurals>
@@ -128,4 +128,21 @@
         <item quantity="one">Actualizando %1$d título seleccionado</item>
         <item quantity="other">Actualizando %1$d títulos seleccionados</item>
     </plurals>
+
+<plurals name="winter_stat_titles">
+    <item quantity="one">%d título</item>
+    <item quantity="other">%d títulos</item>
+</plurals>
+<plurals name="winter_stat_chapters_episodes">
+    <item quantity="one">%d capítulo o episodio</item>
+    <item quantity="other">%d capítulos y episodios</item>
+</plurals>
+<plurals name="winter_stat_streak_days">
+    <item quantity="one">%d día seguido</item>
+    <item quantity="other">%d días seguidos</item>
+</plurals>
+<plurals name="winter_days_until_new_year">
+    <item quantity="one">Falta %d día para el Año Nuevo</item>
+    <item quantity="other">Faltan %d días para el Año Nuevo</item>
+</plurals>
 </resources>

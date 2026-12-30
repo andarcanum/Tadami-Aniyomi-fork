@@ -3132,6 +3132,12 @@
     <string name="unlockable_aura_void_broadcast_red">Core Melt</string>
     <string name="unlockable_aura_void_broadcast_red_desc">Vibrating crimson scanlines of a dying signal</string>
     <string name="aurora_nickname_effect_glitch_rune_red">Glitch Rune (Crimson)</string>
+    <string name="aurora_nickname_effect_aurora_crown">Aurora Crown (Treasury)</string>
+    <string name="aurora_nickname_effect_glitch_rune">Glitch Rune (Treasury)</string>
+    <string name="aurora_nickname_effect_cipher">Cipher Sigil (Treasury)</string>
+    <string name="aurora_nickname_effect_trinity_prism">Trinity Prism (Treasury)</string>
+    <string name="aurora_nickname_effect_shadow_crown">Shadow Crown (Treasury)</string>
+    <string name="aurora_nickname_effect_rank_sigils">Rank Sigils (Treasury)</string>
     <string name="treasury_reward_glitch_frame_red_title">Crimson Avatar Frame</string>
     <string name="treasury_reward_glitch_frame_red_description">Flickering red static ring with white horizontal block distortions</string>
 

@@ -1765,13 +1765,13 @@ private fun NicknameEffectPreset.label(): String {
         NicknameEffectPreset.Cloud -> stringResource(AYMR.strings.aurora_nickname_effect_cloud)
         NicknameEffectPreset.Ribbon -> stringResource(AYMR.strings.aurora_nickname_effect_ribbon)
         NicknameEffectPreset.Sakura -> stringResource(AYMR.strings.aurora_nickname_effect_sakura)
-        NicknameEffectPreset.AuroraCrown -> "Aurora Crown (Treasury)"
-        NicknameEffectPreset.GlitchRune -> "Glitch Rune (Treasury)"
+        NicknameEffectPreset.AuroraCrown -> stringResource(AYMR.strings.aurora_nickname_effect_aurora_crown)
+        NicknameEffectPreset.GlitchRune -> stringResource(AYMR.strings.aurora_nickname_effect_glitch_rune)
         NicknameEffectPreset.GlitchRuneRed -> stringResource(AYMR.strings.aurora_nickname_effect_glitch_rune_red)
-        NicknameEffectPreset.Cipher -> "Cipher Sigil (Treasury)"
-        NicknameEffectPreset.TrinityPrism -> "Trinity Prism (Treasury)"
-        NicknameEffectPreset.ShadowCrown -> "Shadow Crown (Treasury)"
-        NicknameEffectPreset.RankSigils -> "Rank Sigils (Treasury)"
+        NicknameEffectPreset.Cipher -> stringResource(AYMR.strings.aurora_nickname_effect_cipher)
+        NicknameEffectPreset.TrinityPrism -> stringResource(AYMR.strings.aurora_nickname_effect_trinity_prism)
+        NicknameEffectPreset.ShadowCrown -> stringResource(AYMR.strings.aurora_nickname_effect_shadow_crown)
+        NicknameEffectPreset.RankSigils -> stringResource(AYMR.strings.aurora_nickname_effect_rank_sigils)
     }
 }
 
